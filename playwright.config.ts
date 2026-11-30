@@ -34,18 +34,27 @@ export default defineConfig({
 
   /* Configure projects for major browsers */
   projects: [
+    /* Unit tests for the costing engine: pure math, no browser needed. */
+    {
+      name: 'unit',
+      testMatch: /unit\/.*\.spec\.ts/,
+    },
+
     {
       name: 'chromium',
+      testIgnore: /unit\//,
       use: { ...devices['Desktop Chrome'] },
     },
 
     {
       name: 'firefox',
+      testIgnore: /unit\//,
       use: { ...devices['Desktop Firefox'] },
     },
 
     {
       name: 'webkit',
+      testIgnore: /unit\//,
       use: { ...devices['Desktop Safari'] },
     },
 

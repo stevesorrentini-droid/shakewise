@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "playwright test",
-    "test:ui": "playwright test --ui"
+    "test:ui": "playwright test --ui",
+    "test:unit": "playwright test --project=unit"
   },
   "dependencies": {
     "next": "16.4.6",
