@@ -13,6 +13,10 @@ type Events = {
   beer_mode_changed: { mode: 'draft' | 'package' };
   suggested_price_used: { calculator: CalculatorName; suggested_price: number; target_pct: number };
   cocktail_created: { cocktail_count: number };
+  sign_in_link_requested: Record<string, never>;
+  signed_in: Record<string, never>;
+  price_item_saved: { category: string; is_new: boolean };
+  price_item_deleted: { category: string };
 };
 
 /** Sends an event if PostHog is running; does nothing otherwise (no token, or a test run). */

@@ -1,0 +1,143 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
+
+/**
+ * Signed-in price list, tested without a real inbox or database:
+ * a fake session goes into the browser, and Supabase's API is answered by mocks.
+ */
+
+function supabaseRef(): string | null {
+  const fromEnv = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  let url = fromEnv;
+  if (!url) {
+    const envFile = path.resolve(__dirname, '../.env.local');
+    if (fs.existsSync(envFile)) {
+      url = fs.readFileSync(envFile, 'utf8').match(/^NEXT_PUBLIC_SUPABASE_URL=(.+)$/m)?.[1]?.trim();
+    }
+  }
+  return url?.match(/^https:\/\/([^.]+)\.supabase\.co/)?.[1] ?? null;
+}
+
+const ref = supabaseRef();
+
+type Row = { id: string; name: string; category: string; type: string; size_ml: number; cost: number };
+
+async function signInAs(page: Page, email: string) {
+  const session = {
+    access_token: 'test-access-token',
+    refresh_token: 'test-refresh-token',
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: {
+      id: '00000000-0000-0000-0000-000000000001',
+      aud: 'authenticated',
+      role: 'authenticated',
+      email,
+      app_metadata: { provider: 'email' },
+      user_metadata: {},
+      created_at: new Date().toISOString(),
+    },
+  };
+  await page.addInitScript(
+    ([key, value]) => window.localStorage.setItem(key, value),
+    [`sb-${ref}-auth-token`, JSON.stringify(session)],
+  );
+}
+
+/** A tiny fake of the price_items table behind Supabase's REST API. */
+async function mockPriceItems(page: Page, rows: Row[]) {
+  let next = 100;
+  await page.route(`https://${ref}.supabase.co/rest/v1/price_items**`, async (route: Route) => {
+    const req = route.request();
+    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object');
+    const reply = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
+
+    if (req.method() === 'GET') return reply(rows);
+    if (req.method() === 'POST') {
+      const row = { id: `row-${next++}`, ...req.postDataJSON() } as Row;
+      rows.push(row);
+      return reply(single ? row : [row]);
+    }
+    if (req.method() === 'PATCH') {
+      const row = rows.find((r) => r.id === id)!;
+      Object.assign(row, req.postDataJSON());
+      return reply(single ? row : [row]);
+    }
+    if (req.method() === 'DELETE') {
+      rows.splice(rows.findIndex((r) => r.id === id), 1);
+      return route.fulfill({ status: 204 });
+    }
+    return route.continue();
+  });
+}
+
+test.describe('Price list (signed in)', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  test('saved bottles show first, grouped by type, at your price', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, [
+      { id: 'row-1', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', size_ml: 750, cost: 26.5 },
+    ]);
+    await page.goto('/');
+
+    await expect(page.getByTestId('account-signed-in')).toContainText('manager@testbar.com');
+    await expect(page.getByTestId('my-type-group-name')).toHaveText(['Bourbon']);
+    await page.getByTestId('my-bottle-item').filter({ hasText: 'Buffalo Trace' }).click();
+    // $26.50 for 750 ml = $1.04 per oz
+    await expect(page.getByTestId('cost-per-oz')).toHaveText('$1.04');
+    await expect(page.getByTestId('save-bottle-button')).toHaveText('Update price');
+  });
+
+  test('an example saved with your invoice price joins your list', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, []);
+    await page.goto('/');
+
+    await page.getByTestId('spirit-item').filter({ hasText: "Tito's" }).click();
+    await page.getByTestId('bottle-cost-input').fill('21.99');
+    await page.getByTestId('save-bottle-button').click();
+
+    await expect(page.getByTestId('save-bottle-message')).toHaveText('Saved to your price list.');
+    await expect(page.getByTestId('my-bottle-item').filter({ hasText: "Tito's" })).toContainText('your price $21.99');
+  });
+
+  test('a saved bottle can be removed', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, [
+      { id: 'row-1', name: 'House Pinot', category: 'wine', type: 'Red', size_ml: 750, cost: 14 },
+    ]);
+    await page.goto('/');
+    await page.getByTestId('tab-wine').click();
+
+    await page.getByTestId('my-bottle-item').filter({ hasText: 'House Pinot' }).click();
+    await page.getByTestId('delete-bottle-button').click();
+    await expect(page.getByTestId('my-bottle-item')).toHaveCount(0);
+  });
+});
+
+test.describe('Sign in (signed out)', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  test('a bad email is caught before anything is sent', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('sign-in-open').click();
+    await page.getByTestId('sign-in-email').fill('not-an-email');
+    await page.getByTestId('sign-in-submit').click();
+    await expect(page.getByTestId('sign-in-message')).toHaveText('Enter a valid email address.');
+  });
+
+  test('a good email asks for a link and says to check the inbox', async ({ page }) => {
+    await page.route(`https://${ref}.supabase.co/auth/v1/otp**`, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+    );
+    await page.goto('/');
+    await page.getByTestId('sign-in-open').click();
+    await page.getByTestId('sign-in-email').fill('owner@testbar.com');
+    await page.getByTestId('sign-in-submit').click();
+    await expect(page.getByTestId('sign-in-message')).toHaveText('Check owner@testbar.com for your sign-in link.');
+  });
+});

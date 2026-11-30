@@ -1,0 +1,93 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import { useAuth } from './AuthProvider';
+import { inputClass } from './ui';
+
+/** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
+export default function AccountBar() {
+  const { enabled, email, sendSignInLink, signOut } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [address, setAddress] = useState('');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [message, setMessage] = useState('');
+
+  if (!enabled) return null;
+
+  if (email) {
+    return (
+      <div className="flex items-center gap-3 text-sm" data-testid="account-signed-in">
+        <span className="text-muted">
+          Signed in as <span className="text-cream">{email}</span>
+        </span>
+        <button type="button" onClick={() => signOut()} className="text-brass hover:underline" data-testid="sign-out">
+          Sign out
+        </button>
+      </div>
+    );
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!/^\S+@\S+\.\S+$/.test(address.trim())) {
+      setStatus('error');
+      setMessage('Enter a valid email address.');
+      return;
+    }
+    setStatus('sending');
+    try {
+      await sendSignInLink(address);
+      setStatus('sent');
+      setMessage(`Check ${address.trim()} for your sign-in link.`);
+    } catch (err) {
+      setStatus('error');
+      setMessage(err instanceof Error ? err.message : 'Something went wrong. Try again.');
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="rounded-full border border-brass px-4 py-1.5 text-sm text-brass hover:bg-brass/10"
+        data-testid="sign-in-open"
+      >
+        Sign in to save your prices
+      </button>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="flex w-full max-w-md flex-col gap-2" data-testid="sign-in-form">
+      <label className="text-sm text-muted" htmlFor="sign-in-email">
+        We&apos;ll email you a link. No password needed.
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="sign-in-email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@yourbar.com"
+          className={inputClass}
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          data-testid="sign-in-email"
+        />
+        <button
+          type="submit"
+          disabled={status === 'sending'}
+          className="shrink-0 rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
+          data-testid="sign-in-submit"
+        >
+          {status === 'sending' ? 'Sending…' : 'Email me a link'}
+        </button>
+      </div>
+      {message && (
+        <p className={'text-sm ' + (status === 'error' ? 'text-bad' : 'text-good')} data-testid="sign-in-message">
+          {message}
+        </p>
+      )}
+    </form>
+  );
+}

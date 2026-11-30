@@ -19,7 +19,24 @@ import {
   type BottleCategory,
   type SampleBottle,
 } from '@/lib/sample-bottles';
+import type { PriceItem } from '@/lib/price-list';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
+import { usePriceList } from './usePriceList';
+
+/** A bottle on screen: an example, or one from the venue's saved price list (savedId set). */
+type Bottle = SampleBottle & { savedId?: string };
+
+function fromSaved(item: PriceItem): Bottle {
+  return {
+    id: `mine-${item.id}`,
+    savedId: item.id,
+    name: item.name,
+    type: item.type || 'Other',
+    category: item.category,
+    sizeMl: item.size_ml,
+    cost: item.cost,
+  };
+}
 
 const SIZES_ML = [300, 375, 720, 750, 1000, 1500, 1750, 1800];
 
@@ -41,7 +58,12 @@ export default function PourCalculator({ category }: { category: BottleCategory 
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
-  const [selected, setSelected] = useState<SampleBottle>(first);
+  const [selected, setSelected] = useState<Bottle>(first);
+  const [saveName, setSaveName] = useState(first.name);
+  const [saveType, setSaveType] = useState(first.type);
+  const [saveState, setSaveState] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; message?: string }>({ kind: 'idle' });
+  const priceList = usePriceList();
+  const mine = priceList.items.filter((i) => i.category === category).map(fromSaved);
   const [bottleCost, setBottleCost] = useState(String(first.cost));
   const [sizeMl, setSizeMl] = useState(first.sizeMl);
   const [pourOz, setPourOz] = useState(String(DEFAULT_POUR_OZ[category]));
@@ -49,8 +71,11 @@ export default function PourCalculator({ category }: { category: BottleCategory 
   const [targetPct, setTargetPct] = useState(String(DEFAULT_TARGETS[category] * 100));
   const [sellPrice, setSellPrice] = useState('');
 
-  function choose(bottle: SampleBottle) {
+  function choose(bottle: Bottle) {
     setSelected(bottle);
+    setSaveName(bottle.name);
+    setSaveType(bottle.type);
+    setSaveState({ kind: 'idle' });
     setBottleCost(String(bottle.cost));
     setSizeMl(bottle.sizeMl);
     setPourOz(String(DEFAULT_POUR_OZ[bottle.category]));
@@ -81,9 +106,66 @@ export default function PourCalculator({ category }: { category: BottleCategory 
     pours?.error ??
     null;
 
-  const types = typesOf(inCategory);
-  const matches = searchBottles(query, inCategory).filter((b) => typeFilter === null || b.type === typeFilter);
+  const types = typesOf([...mine, ...inCategory]);
+  const keep = (b: SampleBottle) => typeFilter === null || b.type === typeFilter;
+  const matches = searchBottles(query, inCategory).filter(keep);
   const groups = groupByType(matches);
+  const myGroups = groupByType(searchBottles(query, mine).filter(keep));
+
+  async function saveToList() {
+    if (cost === null) {
+      setSaveState({ kind: 'error', message: 'Enter a bottle cost first.' });
+      return;
+    }
+    setSaveState({ kind: 'saving' });
+    try {
+      const saved = await priceList.save({
+        id: selected.savedId,
+        name: saveName,
+        type: saveType,
+        category,
+        size_ml: sizeMl,
+        cost,
+      });
+      const bottle = fromSaved(saved);
+      setSelected(bottle);
+      setSaveName(bottle.name);
+      setSaveType(bottle.type);
+      setSaveState({ kind: 'saved', message: selected.savedId ? 'Price updated.' : 'Saved to your price list.' });
+    } catch (e) {
+      setSaveState({ kind: 'error', message: e instanceof Error ? e.message : 'Could not save. Try again.' });
+    }
+  }
+
+  async function removeFromList() {
+    const item = priceList.items.find((i) => i.id === selected.savedId);
+    if (!item) return;
+    try {
+      await priceList.remove(item);
+      choose(first);
+    } catch (e) {
+      setSaveState({ kind: 'error', message: e instanceof Error ? e.message : 'Could not delete. Try again.' });
+    }
+  }
+
+  const bottleButton = (b: Bottle, testId: string) => (
+    <li key={b.id}>
+      <button
+        type="button"
+        onClick={() => choose(b)}
+        data-testid={testId}
+        className={
+          'w-full rounded-md border px-3 py-2 text-left transition-colors ' +
+          (b.id === selected.id ? 'border-brass bg-brass/10' : 'border-transparent hover:border-line hover:bg-panel')
+        }
+      >
+        <div className="text-sm text-cream">{b.name}</div>
+        <div className="text-xs text-muted">
+          {sizeLabel(b.sizeMl)} · {b.savedId ? 'your price' : 'example'} {formatMoney(b.cost)}
+        </div>
+      </button>
+    </li>
+  );
 
   const chipClass = (active: boolean) =>
     'rounded-full border px-3 py-1 text-xs transition-colors ' +
@@ -117,36 +199,36 @@ export default function PourCalculator({ category }: { category: BottleCategory 
           ))}
         </div>
         <div className="flex max-h-52 flex-col gap-3 overflow-y-auto pr-1 md:max-h-[420px]">
+          {priceList.signedIn && (
+            <div className="flex flex-col gap-3 border-b border-line pb-3" data-testid="my-price-list">
+              <p className="px-1 text-xs font-medium text-cream">Your price list</p>
+              {priceList.loading && <p className="px-1 text-xs text-muted">Loading your prices…</p>}
+              {priceList.error && <p className="px-1 text-xs text-bad">{priceList.error}</p>}
+              {!priceList.loading && mine.length === 0 && !priceList.error && (
+                <p className="px-1 text-xs text-muted">
+                  Nothing saved yet. Pick an example below, type your invoice price, and save it.
+                </p>
+              )}
+              {myGroups.map((g) => (
+                <section key={g.type}>
+                  <h3 className="px-1 pb-1 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="my-type-group-name">
+                    {g.type}
+                  </h3>
+                  <ul className="flex flex-col gap-1">{g.bottles.map((b) => bottleButton(b, 'my-bottle-item'))}</ul>
+                </section>
+              ))}
+              <p className="px-1 pt-1 text-xs font-medium text-cream">Examples</p>
+            </div>
+          )}
           {groups.map((g) => (
             <section key={g.type} data-testid="type-group">
               <h3 className="sticky top-0 bg-ink px-1 pb-1 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="type-group-name">
                 {g.type}
               </h3>
-              <ul className="flex flex-col gap-1">
-                {g.bottles.map((b) => (
-                  <li key={b.id}>
-                    <button
-                      type="button"
-                      onClick={() => choose(b)}
-                      data-testid="spirit-item"
-                      className={
-                        'w-full rounded-md border px-3 py-2 text-left transition-colors ' +
-                        (b.id === selected.id
-                          ? 'border-brass bg-brass/10'
-                          : 'border-transparent hover:border-line hover:bg-panel')
-                      }
-                    >
-                      <div className="text-sm text-cream">{b.name}</div>
-                      <div className="text-xs text-muted">
-                        {sizeLabel(b.sizeMl)} · example {formatMoney(b.cost)}
-                      </div>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <ul className="flex flex-col gap-1">{g.bottles.map((b) => bottleButton(b, 'spirit-item'))}</ul>
             </section>
           ))}
-          {matches.length === 0 && <p className="px-3 py-2 text-sm text-muted">{copy.empty}</p>}
+          {matches.length === 0 && myGroups.length === 0 && <p className="px-3 py-2 text-sm text-muted">{copy.empty}</p>}
         </div>
       </aside>
 
@@ -156,7 +238,11 @@ export default function PourCalculator({ category }: { category: BottleCategory 
           <h2 className="font-serif text-3xl text-cream" data-testid="calc-spirit-name">
             {selected.name}
           </h2>
-          <p className="mt-1 text-sm text-muted">The bottle price shown is an example. Type your own invoice price.</p>
+          <p className="mt-1 text-sm text-muted">
+            {selected.savedId
+              ? 'From your price list. Change anything and save to update it.'
+              : 'The bottle price shown is an example. Type your own invoice price.'}
+          </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -204,6 +290,61 @@ export default function PourCalculator({ category }: { category: BottleCategory 
         </div>
 
         {otherError && <p className="text-sm text-bad">{otherError}</p>}
+
+        {priceList.signedIn && (
+          <section className="rounded-xl border border-line bg-panel p-4" data-testid="save-bottle">
+            <div className="grid gap-3 sm:grid-cols-[1fr_180px_auto] sm:items-end">
+              <Field label="Name on your list">
+                <input
+                  className={inputClass}
+                  value={saveName}
+                  onChange={(e) => setSaveName(e.target.value)}
+                  data-testid="save-name-input"
+                />
+              </Field>
+              <Field label="Type">
+                <input
+                  className={inputClass}
+                  list={`types-${category}`}
+                  value={saveType}
+                  onChange={(e) => setSaveType(e.target.value)}
+                  data-testid="save-type-input"
+                />
+                <datalist id={`types-${category}`}>
+                  {types.map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+                </datalist>
+              </Field>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={saveToList}
+                  disabled={saveState.kind === 'saving'}
+                  className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
+                  data-testid="save-bottle-button"
+                >
+                  {saveState.kind === 'saving' ? 'Saving…' : selected.savedId ? 'Update price' : 'Save to my price list'}
+                </button>
+                {selected.savedId && (
+                  <button
+                    type="button"
+                    onClick={removeFromList}
+                    className="rounded-md border border-line px-3 py-2 text-sm text-muted hover:text-bad"
+                    data-testid="delete-bottle-button"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+            {saveState.message && (
+              <p className={'mt-2 text-sm ' + (saveState.kind === 'error' ? 'text-bad' : 'text-good')} data-testid="save-bottle-message">
+                {saveState.message}
+              </p>
+            )}
+          </section>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Stat label="Cost per oz" value={perOz?.value != null ? formatMoney(perOz.value) : '—'} testId="cost-per-oz" />
