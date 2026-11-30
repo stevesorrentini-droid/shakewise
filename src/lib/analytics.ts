@@ -1,0 +1,20 @@
+import posthog from 'posthog-js';
+
+/**
+ * Shakewise analytics events. Names and properties are a contract:
+ * PostHog charts depend on them, so add new ones rather than renaming.
+ */
+export type CalculatorName = 'pour' | 'beer' | 'cocktail';
+
+type Events = {
+  calculator_tab_changed: { tab: CalculatorName };
+  bottle_selected: { bottle_id: string; bottle_type: string; category: string };
+  beer_mode_changed: { mode: 'draft' | 'package' };
+  suggested_price_used: { calculator: CalculatorName; suggested_price: number; target_pct: number };
+  cocktail_created: { cocktail_count: number };
+};
+
+/** Sends an event if PostHog is running; does nothing otherwise (no token, or a test run). */
+export function track<E extends keyof Events>(event: E, properties: Events[E]): void {
+  if (posthog.__loaded) posthog.capture(event, properties);
+}

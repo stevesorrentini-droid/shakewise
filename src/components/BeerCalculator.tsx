@@ -10,6 +10,7 @@ import {
   poursPerContainer,
   unitCostFromCase,
 } from '@/lib/costing';
+import { track } from '@/lib/analytics';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 
 const KEGS = [
@@ -49,6 +50,11 @@ export default function BeerCalculator() {
   const cost = mode === 'draft' ? (perPour?.value ?? null) : (perUnit?.value ?? null);
   const error = mode === 'draft' ? (perOz?.error ?? perPour?.error ?? pours?.error) : perUnit?.error;
 
+  function changeMode(next: 'draft' | 'package') {
+    setMode(next);
+    track('beer_mode_changed', { mode: next });
+  }
+
   const tabClass = (active: boolean) =>
     'rounded-full px-4 py-1.5 text-sm transition-colors ' +
     (active ? 'bg-brass text-ink' : 'text-muted hover:text-cream');
@@ -56,10 +62,10 @@ export default function BeerCalculator() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex w-fit gap-1 rounded-full border border-line p-1">
-        <button type="button" className={tabClass(mode === 'draft')} onClick={() => setMode('draft')} data-testid="beer-mode-draft">
+        <button type="button" className={tabClass(mode === 'draft')} onClick={() => changeMode('draft')} data-testid="beer-mode-draft">
           Draft
         </button>
-        <button type="button" className={tabClass(mode === 'package')} onClick={() => setMode('package')} data-testid="beer-mode-package">
+        <button type="button" className={tabClass(mode === 'package')} onClick={() => changeMode('package')} data-testid="beer-mode-package">
           Bottles &amp; cans
         </button>
       </div>

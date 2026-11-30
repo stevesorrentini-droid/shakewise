@@ -9,6 +9,7 @@ import {
   pourCost,
   poursPerContainer,
 } from '@/lib/costing';
+import { track } from '@/lib/analytics';
 import { DEFAULT_POUR_OZ, SAMPLE_BOTTLES, searchBottles, type SampleBottle } from '@/lib/sample-bottles';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 
@@ -37,6 +38,7 @@ export default function PourCalculator() {
     setPourOz(String(DEFAULT_POUR_OZ[bottle.category]));
     setTargetPct(String(DEFAULT_TARGETS[bottle.category] * 100));
     setSellPrice('');
+    track('bottle_selected', { bottle_id: bottle.id, bottle_type: bottle.type, category: bottle.category });
   }
 
   const cost = parseNum(bottleCost);

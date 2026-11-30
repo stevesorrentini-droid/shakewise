@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { track } from '@/lib/analytics';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
 import PourCalculator from './PourCalculator';
@@ -25,7 +26,10 @@ export default function Calculator() {
             type="button"
             role="tab"
             aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
+            onClick={() => {
+              setTab(t.key);
+              track('calculator_tab_changed', { tab: t.key === 'cocktails' ? 'cocktail' : t.key });
+            }}
             data-testid={t.testId}
             className={
               '-mb-px border-b-2 pb-3 text-sm tracking-wide transition-colors ' +

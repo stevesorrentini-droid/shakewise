@@ -8,6 +8,7 @@ import {
   priceCheck,
   type PriceCheck,
 } from '@/lib/costing';
+import { track, type CalculatorName } from '@/lib/analytics';
 
 /** Reads what a person typed ("$12", "8.50", " 20 ") as a number, or null if blank or not a number. */
 export function parseNum(text: string): number | null {
@@ -133,6 +134,7 @@ export function PricePanel({
       ? { value: null, error: target === null ? 'Enter a target cost %.' : null }
       : tryCost(() => priceCheck(cost, target / 100, sell ?? undefined));
   const check = result.value;
+  const calculator: CalculatorName = prefix === 'beer-' ? 'beer' : prefix === 'cocktail-' ? 'cocktail' : 'pour';
 
   return (
     <section className="rounded-xl border border-line bg-panel p-5">
@@ -184,7 +186,14 @@ export function PricePanel({
               <button
                 type="button"
                 className="mt-1 text-xs font-medium text-brass underline-offset-2 hover:underline"
-                onClick={() => onSellPrice(check.suggested.toFixed(2))}
+                onClick={() => {
+                  onSellPrice(check.suggested.toFixed(2));
+                  track('suggested_price_used', {
+                    calculator,
+                    suggested_price: check.suggested,
+                    target_pct: target ?? 0,
+                  });
+                }}
                 data-testid={`${prefix}use-suggested-price`}
               >
                 Use this price

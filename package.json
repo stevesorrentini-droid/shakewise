@@ -15,10 +15,12 @@
   },
   "dependencies": {
     "next": "16.4.6",
+    "posthog-js": "^1.456.2",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^26.6.6",
     "@types/react": "^19",
@@ -26,7 +28,6 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
-    "typescript": "^5",
-    "@playwright/test": "^1.65.1"
+    "typescript": "^5"
   }
 }

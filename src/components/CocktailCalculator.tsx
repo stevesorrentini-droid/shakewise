@@ -8,6 +8,7 @@ import {
   type IngredientUnit,
   type PurchaseUnit,
 } from '@/lib/costing';
+import { track } from '@/lib/analytics';
 import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 
 interface IngredientRow {
@@ -117,6 +118,7 @@ export default function CocktailCalculator() {
     };
     commit([...cocktails, fresh]);
     setSelectedId(fresh.id);
+    track('cocktail_created', { cocktail_count: cocktails.length + 1 });
   }
 
   function deleteSelected() {
