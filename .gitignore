@@ -1,0 +1,20 @@
+
+# Playwright
+node_modules/
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+
+# Secrets: never commit API keys or passwords
+.env
+.env*.local
+
+# Next.js build output
+/.next/
+/out/
+
+# Mac and editor files
+.DS_Store
+*.log
