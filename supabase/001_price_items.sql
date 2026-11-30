@@ -32,6 +32,11 @@ create trigger price_items_set_updated_at
   before update on public.price_items
   for each row execute function public.set_updated_at();
 
+-- Newer Supabase projects don't grant table access automatically.
+-- Signed-in users may use the table; the policies below limit them to their own rows.
+-- Signed-out visitors (anon) get no access at all.
+grant select, insert, update, delete on table public.price_items to authenticated;
+
 -- Row-level security: a signed-in user can only see and change their own rows.
 alter table public.price_items enable row level security;
 
