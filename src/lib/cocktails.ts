@@ -1,0 +1,153 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { DEFAULT_TARGETS, type IngredientUnit, type PurchaseUnit } from './costing';
+
+export interface IngredientRow {
+  id: string;
+  name: string;
+  quantity: string;
+  unit: IngredientUnit;
+  price: string;
+  size: string;
+  buyUnit: PurchaseUnit;
+  /** Set when the ingredient is linked to a bottle on the venue's price list. */
+  priceItemId?: string;
+}
+
+/** A cocktail as the builder keeps it: text fields exactly as typed. */
+export interface SavedCocktail {
+  id: string;
+  name: string;
+  rows: IngredientRow[];
+  sellPrice: string;
+  targetPct: string;
+}
+
+/** A random id in UUID format (the database's id column needs one). */
+export function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  const hex = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16));
+  hex[12] = '4';
+  hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  const h = hex.join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+export function ingredient(
+  name: string,
+  quantity: string,
+  unit: IngredientUnit,
+  price: string,
+  size: string,
+  buyUnit: PurchaseUnit,
+): IngredientRow {
+  return { id: newId(), name, quantity, unit, price, size, buyUnit };
+}
+
+/** Example spec with sample prices, so a first-time guest sees real math. */
+export function exampleOldFashioned(): SavedCocktail {
+  return {
+    id: newId(),
+    name: 'Old Fashioned (example)',
+    rows: [
+      ingredient('Buffalo Trace', '2', 'oz', '28', '750', 'ml'),
+      ingredient('Demerara syrup (house)', '0.25', 'oz', '3.84', '32', 'oz'),
+      ingredient('Angostura bitters', '2', 'dash', '0.025', '1', 'dash'),
+      ingredient('Orange peel', '1', 'each', '0.15', '1', 'each'),
+      ingredient('Luxardo cherry', '1', 'each', '20', '50', 'each'),
+    ],
+    sellPrice: '14',
+    targetPct: String(DEFAULT_TARGETS.cocktail * 100),
+  };
+}
+
+export function blankCocktail(): SavedCocktail {
+  return {
+    id: newId(),
+    name: 'New cocktail',
+    rows: [ingredient('', '', 'oz', '', '750', 'ml')],
+    sellPrice: '',
+    targetPct: String(DEFAULT_TARGETS.cocktail * 100),
+  };
+}
+
+// ---------- This device (signed out) ----------
+
+const STORAGE_KEY = 'shakewise.cocktails.v1';
+
+export function loadLocalCocktails(): SavedCocktail[] {
+  if (typeof window === 'undefined') return [exampleOldFashioned()];
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null');
+    if (Array.isArray(saved) && saved.length > 0) return saved as SavedCocktail[];
+  } catch {
+    // Storage blocked or damaged: start fresh rather than break the page.
+  }
+  return [exampleOldFashioned()];
+}
+
+export function saveLocalCocktails(list: SavedCocktail[]): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // Private browsing can block storage. The calculator still works, it just won't remember.
+  }
+}
+
+// ---------- The account (signed in) ----------
+
+export interface CocktailRow {
+  id: string;
+  name: string;
+  ingredients: IngredientRow[];
+  sell_price: number | null;
+  target_pct: number | null;
+}
+
+function numberOrNull(text: string, min: number, max: number): number | null {
+  const cleaned = text.replace(/[$,%\s]/g, '');
+  if (cleaned === '') return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 100) / 100 : null;
+}
+
+/** Builder -> database. Text that isn't a valid number is stored as empty rather than rejected. */
+export function toCocktailRow(c: SavedCocktail): CocktailRow {
+  return {
+    id: c.id,
+    name: c.name.slice(0, 120),
+    ingredients: c.rows.slice(0, 60),
+    sell_price: numberOrNull(c.sellPrice, 0, 100000),
+    target_pct: numberOrNull(c.targetPct, 0.01, 99.99),
+  };
+}
+
+/** Database -> builder. */
+export function fromCocktailRow(r: CocktailRow): SavedCocktail {
+  return {
+    id: r.id,
+    name: r.name,
+    rows: Array.isArray(r.ingredients) ? r.ingredients : [],
+    sellPrice: r.sell_price === null ? '' : String(Number(r.sell_price)),
+    targetPct: r.target_pct === null ? '' : String(Number(r.target_pct)),
+  };
+}
+
+const COLUMNS = 'id, name, ingredients, sell_price, target_pct';
+
+export async function listAccountCocktails(db: SupabaseClient): Promise<SavedCocktail[]> {
+  const { data, error } = await db.from('cocktails').select(COLUMNS).order('created_at');
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r) => fromCocktailRow(r as CocktailRow));
+}
+
+/** Adds or updates cocktails (matched by id). */
+export async function saveAccountCocktails(db: SupabaseClient, list: SavedCocktail[]): Promise<void> {
+  if (list.length === 0) return;
+  const { error } = await db.from('cocktails').upsert(list.map(toCocktailRow), { onConflict: 'id' });
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteAccountCocktail(db: SupabaseClient, id: string): Promise<void> {
+  const { error } = await db.from('cocktails').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}

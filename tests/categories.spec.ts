@@ -1,10 +1,11 @@
+import { openApp } from './helpers';
 import { test, expect } from '@playwright/test';
 
 // From tester feedback (Nov 30, 2026): spirits, wine and sake each get their own
 // tab, and bottles are grouped by type inside each one.
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
 });
 
 test('spirits open first, grouped by type, with no wine or sake mixed in', async ({ page }) => {

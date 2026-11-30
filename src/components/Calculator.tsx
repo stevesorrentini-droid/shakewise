@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { track } from '@/lib/analytics';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
@@ -16,11 +16,16 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]['key'];
 
+const noSubscription = () => () => {};
+
 export default function Calculator() {
   const [tab, setTab] = useState<TabKey>('spirits');
+  // false in the server's HTML, true once the page is interactive in the browser.
+  // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-8" data-hydrated={hydrated ? 'true' : 'false'}>
       <nav className="flex gap-6 overflow-x-auto border-b border-line" role="tablist">
         {TABS.map((t) => (
           <button

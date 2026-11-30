@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import {
-  DEFAULT_TARGETS,
   formatMoney,
   unitCostFor,
   type IngredientUnit,
@@ -10,78 +9,13 @@ import {
 } from '@/lib/costing';
 import { track } from '@/lib/analytics';
 import type { PriceItem } from '@/lib/price-list';
+import { blankCocktail, exampleOldFashioned, ingredient, type IngredientRow, type SavedCocktail } from '@/lib/cocktails';
+import { useCocktailStore, type Change } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
 import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 
-interface IngredientRow {
-  id: string;
-  name: string;
-  quantity: string;
-  unit: IngredientUnit;
-  price: string;
-  size: string;
-  buyUnit: PurchaseUnit;
-  /** Set when the ingredient is linked to a bottle on the venue's price list. */
-  priceItemId?: string;
-}
-
-interface SavedCocktail {
-  id: string;
-  name: string;
-  rows: IngredientRow[];
-  sellPrice: string;
-  targetPct: string;
-}
-
-const STORAGE_KEY = 'shakewise.cocktails.v1';
 const USE_UNITS: IngredientUnit[] = ['oz', 'ml', 'dash', 'each'];
 const BUY_UNITS: PurchaseUnit[] = ['ml', 'L', 'oz', 'dash', 'each'];
-
-function newId(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function row(name: string, quantity: string, unit: IngredientUnit, price: string, size: string, buyUnit: PurchaseUnit): IngredientRow {
-  return { id: newId(), name, quantity, unit, price, size, buyUnit };
-}
-
-/** Example spec with sample prices, so a first-time guest sees real math. */
-function exampleOldFashioned(): SavedCocktail {
-  return {
-    id: newId(),
-    name: 'Old Fashioned (example)',
-    rows: [
-      row('Buffalo Trace', '2', 'oz', '28', '750', 'ml'),
-      row('Demerara syrup (house)', '0.25', 'oz', '3.84', '32', 'oz'),
-      row('Angostura bitters', '2', 'dash', '0.025', '1', 'dash'),
-      row('Orange peel', '1', 'each', '0.15', '1', 'each'),
-      row('Luxardo cherry', '1', 'each', '20', '50', 'each'),
-    ],
-    sellPrice: '14',
-    targetPct: String(DEFAULT_TARGETS.cocktail * 100),
-  };
-}
-
-function loadCocktails(): SavedCocktail[] {
-  if (typeof window === 'undefined') return [exampleOldFashioned()];
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null');
-    if (Array.isArray(saved) && saved.length > 0) return saved as SavedCocktail[];
-  } catch {
-    // Storage blocked or damaged: start fresh rather than break the page.
-  }
-  return [exampleOldFashioned()];
-}
-
-function saveCocktails(list: SavedCocktail[]): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // Private browsing can block storage. The calculator still works, it just won't remember.
-  }
-}
 
 const CATEGORY_LABEL: Record<PriceItem['category'], string> = { spirit: 'Spirits', wine: 'Wine', sake: 'Sake' };
 
@@ -103,21 +37,25 @@ function rowCost(r: IngredientRow) {
   return tryCost(() => qty * unitCostFor(price, size, r.buyUnit, r.unit));
 }
 
-/** Cocktails: cost a spec ingredient by ingredient. Saved on this device only. */
+/** Cocktails: cost a spec ingredient by ingredient. Synced to the account when signed in. */
 export default function CocktailCalculator() {
-  const [cocktails, setCocktails] = useState<SavedCocktail[]>(loadCocktails);
+  const store = useCocktailStore();
+  const [fallback] = useState(exampleOldFashioned);
+  const cocktails = store.cocktails.length > 0 ? store.cocktails : [fallback];
   const [selectedId, setSelectedId] = useState<string>(() => cocktails[0].id);
 
   const selected = cocktails.find((c) => c.id === selectedId) ?? cocktails[0];
 
-  // Every change is saved straight away, so a refresh never loses work.
-  function commit(next: SavedCocktail[]) {
-    setCocktails(next);
-    saveCocktails(next);
+  // Every change is saved straight away (this device), or shortly after you stop typing (account).
+  function commit(next: SavedCocktail[], change: Change) {
+    store.commit(next, change);
   }
 
   function update(patch: Partial<SavedCocktail>) {
-    commit(cocktails.map((c) => (c.id === selected.id ? { ...c, ...patch } : c)));
+    commit(
+      cocktails.map((c) => (c.id === selected.id ? { ...c, ...patch } : c)),
+      { saved: selected.id },
+    );
   }
 
   function updateRow(id: string, patch: Partial<IngredientRow>) {
@@ -125,14 +63,8 @@ export default function CocktailCalculator() {
   }
 
   function addCocktail() {
-    const fresh: SavedCocktail = {
-      id: newId(),
-      name: 'New cocktail',
-      rows: [row('', '', 'oz', '', '750', 'ml')],
-      sellPrice: '',
-      targetPct: String(DEFAULT_TARGETS.cocktail * 100),
-    };
-    commit([...cocktails, fresh]);
+    const fresh = blankCocktail();
+    commit([...cocktails, fresh], { saved: fresh.id });
     setSelectedId(fresh.id);
     track('cocktail_created', { cocktail_count: cocktails.length + 1 });
   }
@@ -140,7 +72,7 @@ export default function CocktailCalculator() {
   function deleteSelected() {
     if (cocktails.length <= 1) return;
     const next = cocktails.filter((c) => c.id !== selected.id);
-    commit(next);
+    commit(next, { deleted: selected.id });
     setSelectedId(next[0].id);
   }
 
@@ -195,7 +127,7 @@ export default function CocktailCalculator() {
             </li>
           ))}
         </ul>
-        <p className="px-1 text-xs text-muted/70">Saved on this device only.</p>
+        <SyncNote status={store.status} error={store.error} />
       </aside>
 
       <div className="flex flex-col gap-5">
@@ -361,7 +293,7 @@ export default function CocktailCalculator() {
 
         <button
           type="button"
-          onClick={() => update({ rows: [...selected.rows, row('', '', 'oz', '', '750', 'ml')] })}
+          onClick={() => update({ rows: [...selected.rows, ingredient('', '', 'oz', '', '750', 'ml')] })}
           className="w-fit text-sm font-medium text-brass hover:underline"
           data-testid="add-ingredient"
         >
@@ -390,5 +322,20 @@ export default function CocktailCalculator() {
         />
       </div>
     </div>
+  );
+}
+
+function SyncNote({ status, error }: { status: ReturnType<typeof useCocktailStore>['status']; error: string | null }) {
+  const text: Record<typeof status, string> = {
+    device: 'Saved on this device only. Sign in to keep them on every device.',
+    loading: 'Loading your cocktails…',
+    saving: 'Saving to your account…',
+    saved: 'Saved to your account.',
+    error: error ? `Not saved: ${error}` : 'Not saved. Check your connection.',
+  };
+  return (
+    <p className={'px-1 text-xs ' + (status === 'error' ? 'text-bad' : 'text-muted/70')} data-testid="cocktail-sync-status">
+      {text[status]}
+    </p>
   );
 }

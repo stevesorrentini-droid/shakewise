@@ -18,6 +18,7 @@ type Events = {
   price_item_saved: { category: string; is_new: boolean };
   price_item_deleted: { category: string };
   cocktail_ingredient_linked: { category: string };
+  cocktails_moved_to_account: { cocktail_count: number };
 };
 
 /** Sends an event if PostHog is running; does nothing otherwise (no token, or a test run). */

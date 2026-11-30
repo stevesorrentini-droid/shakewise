@@ -1,3 +1,4 @@
+import { openApp, waitForApp } from './helpers';
 import { test, expect } from '@playwright/test';
 
 // The free calculator lives on the home page. Playwright starts the app
@@ -5,7 +6,7 @@ import { test, expect } from '@playwright/test';
 const APP = '/';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(APP);
+  await openApp(page, APP);
 });
 
 test.describe('Spirits: pour calculator', () => {
@@ -59,6 +60,7 @@ test.describe('Cocktails', () => {
     await page.getByTestId('new-cocktail').click();
     await page.getByTestId('cocktail-name').fill('Test Martini');
     await page.reload();
+    await waitForApp(page);
     await page.getByTestId('tab-cocktails').click();
     await expect(page.getByTestId('cocktail-item-name').filter({ hasText: 'Test Martini' })).toBeVisible();
   });

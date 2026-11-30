@@ -1,0 +1,150 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getSupabase } from '@/lib/supabase';
+import {
+  deleteAccountCocktail,
+  listAccountCocktails,
+  loadLocalCocktails,
+  saveAccountCocktails,
+  saveLocalCocktails,
+  type SavedCocktail,
+} from '@/lib/cocktails';
+import { track } from '@/lib/analytics';
+import { useAuth } from './AuthProvider';
+
+export type SyncStatus = 'device' | 'loading' | 'saving' | 'saved' | 'error';
+
+/** Wait this long after the last keystroke before saving to the account. */
+const SAVE_DELAY_MS = 700;
+
+export type Change = { saved?: string; deleted?: string };
+
+/**
+ * Where cocktails live:
+ *  - signed out: this device only (as before);
+ *  - signed in: the account, so they follow you to any device.
+ * The first time an account has no cocktails, this device's cocktails are moved into it.
+ */
+export function useCocktailStore() {
+  const { session } = useAuth();
+  const userId = session?.user.id ?? null;
+
+  const [local, setLocal] = useState<SavedCocktail[]>(loadLocalCocktails);
+  const [account, setAccount] = useState<SavedCocktail[]>([]);
+  const [accountFor, setAccountFor] = useState<string | null>(null);
+  const [status, setStatus] = useState<SyncStatus>('device');
+  const [error, setError] = useState<string | null>(null);
+
+  const latest = useRef<SavedCocktail[]>([]);
+  // This device's list, read once. Uploading the same list (same ids) twice can't create duplicates.
+  const deviceList = useRef(local);
+  const pending = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  // Load (and, the first time, move this device's cocktails into) the account.
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db || !userId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        let list = await listAccountCocktails(db);
+        if (list.length === 0) {
+          const fromDevice = deviceList.current;
+          await saveAccountCocktails(db, fromDevice);
+          list = fromDevice;
+          track('cocktails_moved_to_account', { cocktail_count: fromDevice.length });
+        }
+        if (cancelled) return;
+        latest.current = list;
+        setAccount(list);
+        setAccountFor(userId);
+        setStatus('saved');
+        setError(null);
+      } catch (e) {
+        if (cancelled) return;
+        setStatus('error');
+        setError(e instanceof Error ? e.message : 'Could not load your cocktails.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const usingAccount = Boolean(userId) && accountFor === userId;
+
+  const saveNow = useCallback(async (id: string) => {
+    const db = getSupabase();
+    const cocktail = latest.current.find((c) => c.id === id);
+    pending.current.delete(id);
+    if (!db || !cocktail) return;
+    try {
+      await saveAccountCocktails(db, [cocktail]);
+      if (pending.current.size === 0) setStatus('saved');
+    } catch (e) {
+      setStatus('error');
+      setError(e instanceof Error ? e.message : 'Could not save. Check your connection.');
+    }
+  }, []);
+
+  // Save anything still waiting when the tab is hidden or closed.
+  useEffect(() => {
+    const flush = () => {
+      for (const [id, timer] of pending.current) {
+        clearTimeout(timer);
+        void saveNow(id);
+      }
+    };
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [saveNow]);
+
+  /** Replace the list. `change` says which cocktail was edited or deleted so only that one is sent. */
+  const commit = useCallback(
+    (next: SavedCocktail[], change: Change) => {
+      if (!usingAccount) {
+        setLocal(next);
+        saveLocalCocktails(next);
+        return;
+      }
+      latest.current = next;
+      setAccount(next);
+      setStatus('saving');
+      const db = getSupabase();
+      if (change.deleted && db) {
+        // Cancel any save still waiting for this cocktail so it can't come back after the delete.
+        clearTimeout(pending.current.get(change.deleted));
+        pending.current.delete(change.deleted);
+        deleteAccountCocktail(db, change.deleted)
+          .then(() => pending.current.size === 0 && setStatus('saved'))
+          .catch((e: Error) => {
+            setStatus('error');
+            setError(e.message);
+          });
+      }
+      if (change.saved) {
+        const id = change.saved;
+        clearTimeout(pending.current.get(id));
+        pending.current.set(id, setTimeout(() => void saveNow(id), SAVE_DELAY_MS));
+      }
+    },
+    [usingAccount, saveNow],
+  );
+
+  const loading = Boolean(userId) && !usingAccount && status !== 'error';
+  return {
+    cocktails: usingAccount ? account : local,
+    commit,
+    syncedToAccount: usingAccount,
+    status: !userId ? ('device' as const) : loading ? ('loading' as const) : status,
+    error,
+  };
+}
