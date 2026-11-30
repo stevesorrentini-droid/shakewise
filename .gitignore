@@ -18,3 +18,12 @@ node_modules/
 # Mac and editor files
 .DS_Store
 *.log
+
+# Next.js / Vercel / TypeScript
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+*.pem
+/coverage
+/build
+npm-debug.log*
