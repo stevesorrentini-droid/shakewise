@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
-import path from 'path';
 
-// Opens the app straight from the file next to this tests folder.
-const APP = 'file://' + path.resolve(__dirname, '../shakewise.html');
+// The free calculator lives on the home page. Playwright starts the app
+// for us (see webServer in playwright.config.ts).
+const APP = '/';
 
 test.beforeEach(async ({ page }) => {
   await page.goto(APP);

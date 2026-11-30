@@ -1,26 +1,36 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * Shakewise look: dark by default for behind the bar.
+ * Near-black charcoal, aged brass accents, warm cream text.
+ */
+@theme {
+  --color-ink: #121110;
+  --color-panel: #1b1916;
+  --color-raised: #24211d;
+  --color-line: #36312a;
+  --color-cream: #efe6d2;
+  --color-muted: #a39a88;
+  --color-brass: #c2a061;
+  --color-good: #8fae84;
+  --color-warn: #d2a64a;
+  --color-bad: #d07a70;
+
+  --font-serif: var(--font-cormorant), Georgia, serif;
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-ink);
+  color: var(--color-cream);
+  font-family: var(--font-sans);
+}
+
+select option {
+  background: var(--color-raised);
+  color: var(--color-cream);
 }

@@ -16,6 +16,7 @@ import {
   suggestedPrice,
   targetStatus,
   unitCostFromCase,
+  unitCostFor,
   type Ingredient,
 } from '../../src/lib/costing';
 
@@ -139,5 +140,23 @@ test.describe('Rounding', () => {
     const check = priceCheck(1.66, 0.2);
     expect(check.pct).toBeNull();
     expect(formatMoney(check.suggested)).toBe('$8.50');
+  });
+});
+
+test.describe('Buying units', () => {
+  test('$28 for 750 ml used by the oz matches the bottle math', () => {
+    expect(unitCostFor(28, 750, 'ml', 'oz')).toBeCloseTo(costPerOz(28, 750), 10);
+  });
+
+  test('a 1 L bottle used by the ml', () => {
+    expect(unitCostFor(24, 1, 'L', 'ml')).toBeCloseTo(0.024, 10);
+  });
+
+  test('$20 for a jar of 50 cherries = $0.40 each', () => {
+    expect(formatMoney(unitCostFor(20, 50, 'each', 'each'))).toBe('$0.40');
+  });
+
+  test('buying by the each but pouring by the oz is rejected', () => {
+    expect(() => unitCostFor(20, 50, 'each', 'oz')).toThrow(CostingError);
   });
 });

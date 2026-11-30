@@ -140,6 +140,42 @@ export interface Ingredient {
   unitCost: number;
 }
 
+/** How an ingredient is bought: by volume (ml, oz, L) or by count (dash, each). */
+export type PurchaseUnit = 'ml' | 'oz' | 'L' | 'dash' | 'each';
+
+const ML_PER_PURCHASE_UNIT: Partial<Record<PurchaseUnit, number>> = {
+  ml: 1,
+  oz: ML_PER_OZ,
+  L: 1000,
+};
+
+/**
+ * Cost of one recipe unit from how the item is bought.
+ * Example: $28 for 750 ml, used in oz -> cost per oz.
+ * Example: $20 for 50 cherries, used each -> $0.40 each.
+ */
+export function unitCostFor(
+  purchaseCost: number,
+  purchaseSize: number,
+  purchaseUnit: PurchaseUnit,
+  useUnit: IngredientUnit,
+): number {
+  assertNotNegative(purchaseCost, "Price can't be negative.");
+  assertPositive(purchaseSize, 'Size must be more than zero.');
+  if (useUnit === 'oz' || useUnit === 'ml') {
+    const mlPerUnit = ML_PER_PURCHASE_UNIT[purchaseUnit];
+    if (mlPerUnit === undefined) {
+      throw new CostingError(`Can't turn ${purchaseUnit} into ${useUnit}. Buy it by ml, oz or L.`);
+    }
+    const costPerMl = purchaseCost / (purchaseSize * mlPerUnit);
+    return useUnit === 'ml' ? costPerMl : costPerMl * ML_PER_OZ;
+  }
+  if (purchaseUnit !== useUnit) {
+    throw new CostingError(`Can't turn ${purchaseUnit} into ${useUnit}. Use the same unit for both.`);
+  }
+  return purchaseCost / purchaseSize;
+}
+
 export function ingredientCost(ingredient: Ingredient): number {
   assertNotNegative(ingredient.quantity, `${ingredient.name}: quantity can't be negative.`);
   assertNotNegative(ingredient.unitCost, `${ingredient.name}: cost can't be negative.`);
