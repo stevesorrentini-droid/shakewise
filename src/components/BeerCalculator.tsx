@@ -124,6 +124,7 @@ export default function BeerCalculator() {
         sellPrice={sellPrice}
         onSellPrice={setSellPrice}
         prefix="beer-"
+        calculator="beer"
       />
     </div>
   );

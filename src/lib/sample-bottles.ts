@@ -31,10 +31,16 @@ export const SAMPLE_BOTTLES: SampleBottle[] = [
   { id: 'tanqueray', name: 'Tanqueray', type: 'Gin', category: 'spirit', sizeMl: 1000, cost: 30 },
   { id: 'hendricks', name: "Hendrick's", type: 'Gin', category: 'spirit', sizeMl: 750, cost: 34 },
   { id: 'bacardi', name: 'Bacardí Superior', type: 'Rum', category: 'spirit', sizeMl: 1000, cost: 15 },
-  { id: 'house-cab', name: 'House Cabernet', type: 'Red wine', category: 'wine', sizeMl: 750, cost: 12 },
-  { id: 'house-prosecco', name: 'House Prosecco', type: 'Sparkling wine', category: 'wine', sizeMl: 750, cost: 11 },
-  { id: 'junmai', name: 'Junmai Sake', type: 'Sake', category: 'sake', sizeMl: 720, cost: 22 },
-  { id: 'junmai-ginjo', name: 'Junmai Ginjo Sake', type: 'Sake', category: 'sake', sizeMl: 300, cost: 12 },
+  { id: 'house-cab', name: 'House Cabernet', type: 'Red', category: 'wine', sizeMl: 750, cost: 12 },
+  { id: 'house-pinot', name: 'House Pinot Noir', type: 'Red', category: 'wine', sizeMl: 750, cost: 16 },
+  { id: 'house-chard', name: 'House Chardonnay', type: 'White', category: 'wine', sizeMl: 750, cost: 11 },
+  { id: 'house-sauv-blanc', name: 'House Sauvignon Blanc', type: 'White', category: 'wine', sizeMl: 750, cost: 10 },
+  { id: 'house-rose', name: 'House Rosé', type: 'Rosé', category: 'wine', sizeMl: 750, cost: 12 },
+  { id: 'house-prosecco', name: 'House Prosecco', type: 'Sparkling', category: 'wine', sizeMl: 750, cost: 11 },
+  { id: 'junmai', name: 'House Junmai', type: 'Junmai', category: 'sake', sizeMl: 720, cost: 22 },
+  { id: 'junmai-ginjo', name: 'House Junmai Ginjo', type: 'Ginjo', category: 'sake', sizeMl: 300, cost: 12 },
+  { id: 'junmai-daiginjo', name: 'House Junmai Daiginjo', type: 'Daiginjo', category: 'sake', sizeMl: 720, cost: 45 },
+  { id: 'nigori', name: 'House Nigori', type: 'Nigori', category: 'sake', sizeMl: 720, cost: 20 },
 ];
 
 /** Usual pour size by category, in ounces. */
@@ -50,4 +56,21 @@ export function searchBottles(query: string, bottles: SampleBottle[] = SAMPLE_BO
   const q = clean(query.trim());
   if (!q) return bottles;
   return bottles.filter((b) => clean(b.name).includes(q) || clean(b.type).includes(q));
+}
+
+export type BottleCategory = SampleBottle['category'];
+
+/** All example bottles in one category (spirits, wine or sake). */
+export function bottlesIn(category: BottleCategory, bottles: SampleBottle[] = SAMPLE_BOTTLES): SampleBottle[] {
+  return bottles.filter((b) => b.category === category);
+}
+
+/** The types in a list, in the order they first appear (e.g. Bourbon, Rye, Scotch, Tequila...). */
+export function typesOf(bottles: SampleBottle[]): string[] {
+  return [...new Set(bottles.map((b) => b.type))];
+}
+
+/** Bottles grouped under their type, keeping the list order. Empty groups are left out. */
+export function groupByType(bottles: SampleBottle[]): { type: string; bottles: SampleBottle[] }[] {
+  return typesOf(bottles).map((type) => ({ type, bottles: bottles.filter((b) => b.type === type) }));
 }

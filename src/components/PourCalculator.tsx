@@ -9,26 +9,44 @@ import {
   pourCost,
   poursPerContainer,
 } from '@/lib/costing';
-import { track } from '@/lib/analytics';
-import { DEFAULT_POUR_OZ, SAMPLE_BOTTLES, searchBottles, type SampleBottle } from '@/lib/sample-bottles';
+import { track, type CalculatorName } from '@/lib/analytics';
+import {
+  DEFAULT_POUR_OZ,
+  bottlesIn,
+  groupByType,
+  searchBottles,
+  typesOf,
+  type BottleCategory,
+  type SampleBottle,
+} from '@/lib/sample-bottles';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 
 const SIZES_ML = [300, 375, 720, 750, 1000, 1500, 1750, 1800];
+
+const COPY: Record<BottleCategory, { calculator: CalculatorName; search: string; empty: string }> = {
+  spirit: { calculator: 'spirits', search: 'Search spirits (e.g. tequila)', empty: 'No spirits match.' },
+  wine: { calculator: 'wine', search: 'Search wines (e.g. rosé)', empty: 'No wines match.' },
+  sake: { calculator: 'sake', search: 'Search sake (e.g. nigori)', empty: 'No sake matches.' },
+};
 
 function sizeLabel(ml: number): string {
   return ml >= 1000 ? `${ml / 1000} L` : `${ml} ml`;
 }
 
-/** Spirits, wine and sake: cost of a pour from a bottle. */
-export default function PourCalculator() {
-  const first = SAMPLE_BOTTLES[0];
+/** Cost of a pour from a bottle, for one category: spirits, wine or sake. */
+export default function PourCalculator({ category }: { category: BottleCategory }) {
+  const inCategory = bottlesIn(category);
+  const copy = COPY[category];
+  const first = inCategory[0];
+
   const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<string | null>(null);
   const [selected, setSelected] = useState<SampleBottle>(first);
   const [bottleCost, setBottleCost] = useState(String(first.cost));
   const [sizeMl, setSizeMl] = useState(first.sizeMl);
-  const [pourOz, setPourOz] = useState(String(DEFAULT_POUR_OZ[first.category]));
+  const [pourOz, setPourOz] = useState(String(DEFAULT_POUR_OZ[category]));
   const [wastePct, setWastePct] = useState('0');
-  const [targetPct, setTargetPct] = useState(String(DEFAULT_TARGETS[first.category] * 100));
+  const [targetPct, setTargetPct] = useState(String(DEFAULT_TARGETS[category] * 100));
   const [sellPrice, setSellPrice] = useState('');
 
   function choose(bottle: SampleBottle) {
@@ -41,6 +59,11 @@ export default function PourCalculator() {
     track('bottle_selected', { bottle_id: bottle.id, bottle_type: bottle.type, category: bottle.category });
   }
 
+  function filterType(type: string | null) {
+    setTypeFilter(type);
+    if (type) track('bottle_type_filtered', { calculator: copy.calculator, bottle_type: type });
+  }
+
   const cost = parseNum(bottleCost);
   const pour = parseNum(pourOz);
   const waste = (parseNum(wastePct) ?? 0) / 100;
@@ -51,48 +74,80 @@ export default function PourCalculator() {
     perOz?.value != null && pour !== null ? tryCost(() => pourCost(perOz.value as number, pour)) : null;
   const pours = pour !== null ? tryCost(() => poursPerContainer(mlToOz(sizeMl), pour, waste)) : null;
 
-  // Show one message for anything other than the bottle cost (that one shows under its own box).
+  // One message for anything other than the bottle cost (that one shows under its own box).
   const otherError =
     (perOz?.error && perOz.error !== bottleCostCheck.error ? perOz.error : null) ??
     perPour?.error ??
     pours?.error ??
     null;
 
-  const matches = searchBottles(query);
+  const types = typesOf(inCategory);
+  const matches = searchBottles(query, inCategory).filter((b) => typeFilter === null || b.type === typeFilter);
+  const groups = groupByType(matches);
+
+  const chipClass = (active: boolean) =>
+    'rounded-full border px-3 py-1 text-xs transition-colors ' +
+    (active ? 'border-brass bg-brass text-ink' : 'border-line text-muted hover:border-brass hover:text-cream');
 
   return (
     <div className="grid gap-6 md:grid-cols-[260px_1fr]">
       <aside className="flex flex-col gap-3">
         <input
           className={inputClass}
-          placeholder="Search bottles (e.g. tequila)"
+          placeholder={copy.search}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           data-testid="spirit-search"
         />
-        <ul className="flex max-h-52 flex-col gap-1 overflow-y-auto pr-1 md:max-h-[420px]">
-          {matches.map((b) => (
-            <li key={b.id}>
-              <button
-                type="button"
-                onClick={() => choose(b)}
-                data-testid="spirit-item"
-                className={
-                  'w-full rounded-md border px-3 py-2 text-left transition-colors ' +
-                  (b.id === selected.id
-                    ? 'border-brass bg-brass/10'
-                    : 'border-transparent hover:border-line hover:bg-panel')
-                }
-              >
-                <div className="text-sm text-cream">{b.name}</div>
-                <div className="text-xs text-muted">
-                  {b.type} · {sizeLabel(b.sizeMl)} · example {formatMoney(b.cost)}
-                </div>
-              </button>
-            </li>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by type">
+          <button type="button" className={chipClass(typeFilter === null)} onClick={() => filterType(null)} data-testid="type-filter-all">
+            All
+          </button>
+          {types.map((t) => (
+            <button
+              key={t}
+              type="button"
+              className={chipClass(typeFilter === t)}
+              onClick={() => filterType(typeFilter === t ? null : t)}
+              aria-pressed={typeFilter === t}
+              data-testid="type-filter"
+            >
+              {t}
+            </button>
           ))}
-          {matches.length === 0 && <li className="px-3 py-2 text-sm text-muted">No bottles match.</li>}
-        </ul>
+        </div>
+        <div className="flex max-h-52 flex-col gap-3 overflow-y-auto pr-1 md:max-h-[420px]">
+          {groups.map((g) => (
+            <section key={g.type} data-testid="type-group">
+              <h3 className="sticky top-0 bg-ink px-1 pb-1 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="type-group-name">
+                {g.type}
+              </h3>
+              <ul className="flex flex-col gap-1">
+                {g.bottles.map((b) => (
+                  <li key={b.id}>
+                    <button
+                      type="button"
+                      onClick={() => choose(b)}
+                      data-testid="spirit-item"
+                      className={
+                        'w-full rounded-md border px-3 py-2 text-left transition-colors ' +
+                        (b.id === selected.id
+                          ? 'border-brass bg-brass/10'
+                          : 'border-transparent hover:border-line hover:bg-panel')
+                      }
+                    >
+                      <div className="text-sm text-cream">{b.name}</div>
+                      <div className="text-xs text-muted">
+                        {sizeLabel(b.sizeMl)} · example {formatMoney(b.cost)}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {matches.length === 0 && <p className="px-3 py-2 text-sm text-muted">{copy.empty}</p>}
+        </div>
       </aside>
 
       <div className="flex flex-col gap-5">
@@ -167,6 +222,7 @@ export default function PourCalculator() {
           onTargetPct={setTargetPct}
           sellPrice={sellPrice}
           onSellPrice={setSellPrice}
+          calculator={copy.calculator}
         />
       </div>
     </div>

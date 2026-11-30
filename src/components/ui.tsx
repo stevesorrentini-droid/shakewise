@@ -118,6 +118,7 @@ export function PricePanel({
   sellPrice,
   onSellPrice,
   prefix = '',
+  calculator,
 }: {
   cost: number | null;
   itemName: string;
@@ -126,6 +127,8 @@ export function PricePanel({
   sellPrice: string;
   onSellPrice: (v: string) => void;
   prefix?: string;
+  /** Which calculator this panel belongs to, for analytics. */
+  calculator: CalculatorName;
 }) {
   const target = parseNum(targetPct);
   const sell = parseNum(sellPrice);
@@ -134,7 +137,6 @@ export function PricePanel({
       ? { value: null, error: target === null ? 'Enter a target cost %.' : null }
       : tryCost(() => priceCheck(cost, target / 100, sell ?? undefined));
   const check = result.value;
-  const calculator: CalculatorName = prefix === 'beer-' ? 'beer' : prefix === 'cocktail-' ? 'cocktail' : 'pour';
 
   return (
     <section className="rounded-xl border border-line bg-panel p-5">

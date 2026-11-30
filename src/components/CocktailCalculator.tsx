@@ -314,6 +314,7 @@ export default function CocktailCalculator() {
           sellPrice={selected.sellPrice}
           onSellPrice={(v) => update({ sellPrice: v })}
           prefix="cocktail-"
+          calculator="cocktail"
         />
       </div>
     </div>

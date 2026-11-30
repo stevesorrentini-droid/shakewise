@@ -7,7 +7,9 @@ import CocktailCalculator from './CocktailCalculator';
 import PourCalculator from './PourCalculator';
 
 const TABS = [
-  { key: 'pour', label: 'Spirits, wine & sake', testId: 'tab-pour' },
+  { key: 'spirits', label: 'Spirits', testId: 'tab-spirits' },
+  { key: 'wine', label: 'Wine', testId: 'tab-wine' },
+  { key: 'sake', label: 'Sake', testId: 'tab-sake' },
   { key: 'beer', label: 'Beer', testId: 'tab-beer' },
   { key: 'cocktails', label: 'Cocktails', testId: 'tab-cocktails' },
 ] as const;
@@ -15,11 +17,11 @@ const TABS = [
 type TabKey = (typeof TABS)[number]['key'];
 
 export default function Calculator() {
-  const [tab, setTab] = useState<TabKey>('pour');
+  const [tab, setTab] = useState<TabKey>('spirits');
 
   return (
     <div className="flex flex-col gap-8">
-      <nav className="flex gap-6 border-b border-line" role="tablist">
+      <nav className="flex gap-6 overflow-x-auto border-b border-line" role="tablist">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -32,7 +34,7 @@ export default function Calculator() {
             }}
             data-testid={t.testId}
             className={
-              '-mb-px border-b-2 pb-3 text-sm tracking-wide transition-colors ' +
+              '-mb-px shrink-0 border-b-2 pb-3 text-sm tracking-wide transition-colors ' +
               (tab === t.key ? 'border-brass text-cream' : 'border-transparent text-muted hover:text-cream')
             }
           >
@@ -41,7 +43,10 @@ export default function Calculator() {
         ))}
       </nav>
 
-      {tab === 'pour' && <PourCalculator />}
+      {/* key= gives each category its own fresh calculator */}
+      {tab === 'spirits' && <PourCalculator key="spirit" category="spirit" />}
+      {tab === 'wine' && <PourCalculator key="wine" category="wine" />}
+      {tab === 'sake' && <PourCalculator key="sake" category="sake" />}
       {tab === 'beer' && <BeerCalculator />}
       {tab === 'cocktails' && <CocktailCalculator />}
     </div>
