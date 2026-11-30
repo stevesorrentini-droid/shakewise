@@ -9,6 +9,8 @@ import {
   type PurchaseUnit,
 } from '@/lib/costing';
 import { track } from '@/lib/analytics';
+import type { PriceItem } from '@/lib/price-list';
+import { usePriceList } from './usePriceList';
 import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 
 interface IngredientRow {
@@ -19,6 +21,8 @@ interface IngredientRow {
   price: string;
   size: string;
   buyUnit: PurchaseUnit;
+  /** Set when the ingredient is linked to a bottle on the venue's price list. */
+  priceItemId?: string;
 }
 
 interface SavedCocktail {
@@ -79,6 +83,18 @@ function saveCocktails(list: SavedCocktail[]): void {
   }
 }
 
+const CATEGORY_LABEL: Record<PriceItem['category'], string> = { spirit: 'Spirits', wine: 'Wine', sake: 'Sake' };
+
+/**
+ * A linked ingredient always uses the bottle's current price and size from the
+ * price list, so a price change there reprices every cocktail that uses it.
+ */
+function withListPrice(r: IngredientRow, byId: Map<string, PriceItem>): IngredientRow {
+  const item = r.priceItemId ? byId.get(r.priceItemId) : undefined;
+  if (!item) return r;
+  return { ...r, price: String(item.cost), size: String(item.size_ml), buyUnit: 'ml' };
+}
+
 function rowCost(r: IngredientRow) {
   const qty = parseNum(r.quantity);
   const price = parseNum(r.price);
@@ -128,7 +144,25 @@ export default function CocktailCalculator() {
     setSelectedId(next[0].id);
   }
 
-  const costs = selected.rows.map(rowCost);
+  const priceList = usePriceList();
+  const byId = new Map(priceList.items.map((item) => [item.id, item]));
+  const rows = selected.rows.map((r) => withListPrice(r, byId));
+  const costs = rows.map(rowCost);
+
+  function linkRow(rowId: string, itemId: string) {
+    const item = byId.get(itemId);
+    if (!item) return;
+    const current = selected.rows.find((x) => x.id === rowId);
+    updateRow(rowId, {
+      priceItemId: item.id,
+      name: item.name,
+      price: String(item.cost),
+      size: String(item.size_ml),
+      buyUnit: 'ml',
+      unit: current && (current.unit === 'oz' || current.unit === 'ml') ? current.unit : 'oz',
+    });
+    track('cocktail_ingredient_linked', { category: item.category });
+  }
   const firstError = costs.find((c) => c.error)?.error ?? null;
   const allFilled = costs.length > 0 && costs.every((c) => c.value !== null);
   const total = allFilled ? costs.reduce((sum, c) => sum + (c.value as number), 0) : null;
@@ -198,7 +232,7 @@ export default function CocktailCalculator() {
               </tr>
             </thead>
             <tbody>
-              {selected.rows.map((r, i) => (
+              {rows.map((r, i) => (
                 <tr key={r.id} className="border-t border-line align-middle" data-testid="ingredient-row">
                   <td className="px-3 py-2">
                     <input
@@ -208,6 +242,44 @@ export default function CocktailCalculator() {
                       onChange={(e) => updateRow(r.id, { name: e.target.value })}
                       aria-label={`Ingredient ${i + 1} name`}
                     />
+                    {priceList.signedIn && priceList.items.length > 0 && (
+                      r.priceItemId && byId.has(r.priceItemId) ? (
+                        <div className="mt-1 flex items-center gap-2 text-xs" data-testid="linked-bottle">
+                          <span className="text-good">Linked to your price list</span>
+                          <button
+                            type="button"
+                            className="text-muted hover:text-cream"
+                            onClick={() => updateRow(r.id, { priceItemId: undefined, price: r.price, size: r.size, buyUnit: r.buyUnit })}
+                            data-testid="unlink-bottle"
+                          >
+                            Unlink
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          className="mt-1 w-full bg-transparent text-xs text-brass focus:outline-none"
+                          value=""
+                          onChange={(e) => linkRow(r.id, e.target.value)}
+                          aria-label={`Ingredient ${i + 1}: use a bottle from my price list`}
+                          data-testid="link-bottle-select"
+                        >
+                          <option value="">Use a bottle from my list…</option>
+                          {(['spirit', 'wine', 'sake'] as const).map((cat) => {
+                            const options = priceList.items.filter((item) => item.category === cat);
+                            if (options.length === 0) return null;
+                            return (
+                              <optgroup key={cat} label={CATEGORY_LABEL[cat]}>
+                                {options.map((item) => (
+                                  <option key={item.id} value={item.id}>
+                                    {item.name} · {formatMoney(item.cost)}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            );
+                          })}
+                        </select>
+                      )
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex gap-1.5">
@@ -241,7 +313,7 @@ export default function CocktailCalculator() {
                         inputMode="decimal"
                         placeholder="28"
                         value={r.price}
-                        onChange={(e) => updateRow(r.id, { price: e.target.value })}
+                        onChange={(e) => updateRow(r.id, { price: e.target.value, priceItemId: undefined })}
                         aria-label={`Ingredient ${i + 1} price`}
                       />
                       <span className="text-muted">for</span>
@@ -250,13 +322,13 @@ export default function CocktailCalculator() {
                         inputMode="decimal"
                         placeholder="750"
                         value={r.size}
-                        onChange={(e) => updateRow(r.id, { size: e.target.value })}
+                        onChange={(e) => updateRow(r.id, { size: e.target.value, priceItemId: undefined })}
                         aria-label={`Ingredient ${i + 1} purchase size`}
                       />
                       <select
                         className={inputClass + ' w-24 min-w-[88px]'}
                         value={r.buyUnit}
-                        onChange={(e) => updateRow(r.id, { buyUnit: e.target.value as PurchaseUnit })}
+                        onChange={(e) => updateRow(r.id, { buyUnit: e.target.value as PurchaseUnit, priceItemId: undefined })}
                         aria-label={`Ingredient ${i + 1} purchase unit`}
                       >
                         {BUY_UNITS.map((u) => (

@@ -141,3 +141,37 @@ test.describe('Sign in (signed out)', () => {
     await expect(page.getByTestId('sign-in-message')).toHaveText('Check owner@testbar.com for your sign-in link.');
   });
 });
+
+test.describe('Cocktails use your price list', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  test('linking an ingredient pulls your bottle price into the spec', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, [
+      { id: 'row-1', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', size_ml: 750, cost: 26.5 },
+    ]);
+    await page.goto('/');
+    await page.getByTestId('tab-cocktails').click();
+
+    // The example Old Fashioned costs $2.84 with the $28 example bottle.
+    await expect(page.getByTestId('cocktail-cost-per-serving')).toHaveText('$2.84');
+
+    // Link the bourbon to the saved $26.50 bottle: 2 oz now costs $2.09, so the drink is $2.72.
+    await page.getByTestId('link-bottle-select').first().selectOption({ label: 'Buffalo Trace · $26.50' });
+    await expect(page.getByTestId('linked-bottle')).toBeVisible();
+    await expect(page.getByTestId('cocktail-cost-per-serving')).toHaveText('$2.72');
+  });
+
+  test('typing a price by hand unlinks the ingredient', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, [
+      { id: 'row-1', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', size_ml: 750, cost: 26.5 },
+    ]);
+    await page.goto('/');
+    await page.getByTestId('tab-cocktails').click();
+    await page.getByTestId('link-bottle-select').first().selectOption({ label: 'Buffalo Trace · $26.50' });
+
+    await page.getByLabel('Ingredient 1 price').fill('30');
+    await expect(page.getByTestId('linked-bottle')).toHaveCount(0);
+  });
+});
