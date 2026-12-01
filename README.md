@@ -2,7 +2,7 @@
 
 **Beverage costing for every pour.** A web app for bar managers, beverage directors and independent bar owners: cost any spirit, wine, sake, beer or cocktail, see the pour cost %, and get the menu price that hits your target.
 
-**Live:** [shakewise.vercel.app](https://shakewise.vercel.app)
+**Live:** [www.shakewise.app](https://www.shakewise.app)
 
 Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ownership, SOPs, beverage programs) moving into QA / SDET. Shakewise is the tool I wanted behind the bar, built test-first.
 
