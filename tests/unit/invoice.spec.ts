@@ -9,7 +9,7 @@ import {
   summaryText,
   toPriceItemInput,
 } from '../../src/lib/invoice';
-import { invoiceFromResponse } from '../../src/lib/server/invoice-ai';
+import { INVOICE_SCHEMA, invoiceFromResponse } from '../../src/lib/server/invoice-ai';
 import type { PriceItem } from '../../src/lib/price-list';
 
 const saved = (o: Partial<PriceItem>): PriceItem => ({
@@ -111,12 +111,34 @@ test.describe('Matching invoice lines to your saved bottles', () => {
 });
 
 test.describe("Claude's reply", () => {
-  test('the invoice comes from the record_invoice tool call', () => {
-    const input = { lines: [] };
-    expect(invoiceFromResponse({ content: [{ type: 'text' }, { type: 'tool_use', name: 'record_invoice', input }] })).toBe(input);
+  test('the invoice is the JSON in the text block (any thinking before it is skipped)', () => {
+    const reply = { content: [{ type: 'thinking' }, { type: 'text', text: '{"vendor":"RNDC","lines":[]}' }], stop_reason: 'end_turn' };
+    expect(invoiceFromResponse(reply)).toEqual({ vendor: 'RNDC', lines: [] });
   });
 
-  test('a reply without the tool call is an error, not an empty invoice', () => {
-    expect(() => invoiceFromResponse({ content: [{ type: 'text' }] })).toThrow('The invoice could not be read.');
+  test('null fields from the AI become blanks to check, not made-up numbers', () => {
+    const read = cleanInvoice({
+      vendor: null,
+      invoice_date: null,
+      lines: [{ name: 'Mystery Gin', category: 'spirit', type: null, size_ml: null, format: 'bottle', price: null, units_per_case: null, quantity: null, note: 'price hard to read' }],
+    });
+    expect(read.vendor).toBe('');
+    expect(read.lines[0]).toMatchObject({ type: '', size_ml: null, cost: null, note: 'price hard to read', include: false });
+  });
+
+  test('no text, broken JSON or a cut-off reply is an error, not an empty invoice', () => {
+    expect(() => invoiceFromResponse({ content: [{ type: 'thinking' }] })).toThrow('The invoice could not be read.');
+    expect(() => invoiceFromResponse({ content: [{ type: 'text', text: '{"lines": [' }] })).toThrow('The invoice could not be read.');
+    expect(() => invoiceFromResponse({ content: [{ type: 'text', text: '{}' }], stop_reason: 'max_tokens' })).toThrow(
+      'The invoice was too long to read in one go.',
+    );
+  });
+
+  test('every object in the schema forbids extra fields (required by structured outputs)', () => {
+    expect(INVOICE_SCHEMA.additionalProperties).toBe(false);
+    expect(INVOICE_SCHEMA.properties.lines.items.additionalProperties).toBe(false);
+    expect([...INVOICE_SCHEMA.properties.lines.items.required].sort()).toEqual(
+      Object.keys(INVOICE_SCHEMA.properties.lines.items.properties).sort(),
+    );
   });
 });

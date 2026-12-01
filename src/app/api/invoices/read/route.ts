@@ -51,6 +51,19 @@ export async function POST(req: Request) {
     return Response.json(invoice);
   } catch (err) {
     console.error('Invoice read failed', err);
-    return errorResponse(502, "Couldn't read that invoice. Try a clearer, flatter photo, or the PDF.");
+    return errorResponse(502, readFailureMessage(err));
   }
+}
+
+/** Says what actually went wrong, so a setup problem never blames the photo. */
+function readFailureMessage(err: unknown): string {
+  const status = (err as { status?: number })?.status;
+  if (status === 429 || status === 529 || status === 503) return 'The invoice reader is busy. Try again in a minute.';
+  if (status && status >= 400 && status < 500 && status !== 413) {
+    return "Invoice scanning isn't working right now (a problem on Shakewise's side, not your photo). Use + Add a bottle for now.";
+  }
+  if (err instanceof Error && err.message.startsWith('The invoice was too long')) {
+    return 'That invoice is too long to read at once. Try one page at a time.';
+  }
+  return "Couldn't read that invoice. Try a clearer, flatter photo, or the PDF.";
 }

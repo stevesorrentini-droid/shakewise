@@ -30,44 +30,55 @@ Rules:
 - units_per_case: bottles or cans per case, only for format "case".
 - quantity: how many were ordered (bottles, cases or kegs), if shown.
 - note: a few plain words when something is unclear (e.g. "price hard to read", "size not shown"). Empty otherwise.
-Never invent a price or size you cannot see; leave it out and say so in note.`;
+Never invent a price or size you cannot see; use null and say so in note.`;
 
-export const INVOICE_TOOL = {
-  name: 'record_invoice',
-  description: 'Record the vendor, date and every product line read from the invoice.',
-  input_schema: {
-    type: 'object' as const,
-    properties: {
-      vendor: { type: 'string', description: 'Distributor name' },
-      invoice_date: { type: 'string', description: 'Invoice date as printed' },
-      lines: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            name: { type: 'string' },
-            category: { type: 'string', enum: ['spirit', 'wine', 'sake', 'beer', 'other'] },
-            type: { type: 'string' },
-            size_ml: { type: 'number' },
-            format: { type: 'string', enum: ['bottle', 'case', 'keg'] },
-            price: { type: 'number' },
-            units_per_case: { type: 'integer' },
-            quantity: { type: 'number' },
-            note: { type: 'string' },
-          },
-          required: ['name', 'category', 'format'],
+const nullable = (type: 'string' | 'number' | 'integer') => ({ anyOf: [{ type }, { type: 'null' }] });
+
+/**
+ * The JSON Claude must return (structured outputs: works on every model).
+ * Unknown values are null rather than guessed; cleanInvoice() turns them into "needs a check".
+ */
+export const INVOICE_SCHEMA = {
+  type: 'object',
+  properties: {
+    vendor: nullable('string'),
+    invoice_date: nullable('string'),
+    lines: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          category: { type: 'string', enum: ['spirit', 'wine', 'sake', 'beer', 'other'] },
+          type: nullable('string'),
+          size_ml: nullable('number'),
+          format: { type: 'string', enum: ['bottle', 'case', 'keg'] },
+          price: nullable('number'),
+          units_per_case: nullable('integer'),
+          quantity: nullable('number'),
+          note: nullable('string'),
         },
+        required: ['name', 'category', 'type', 'size_ml', 'format', 'price', 'units_per_case', 'quantity', 'note'],
+        additionalProperties: false,
       },
     },
-    required: ['lines'],
   },
-};
+  required: ['vendor', 'invoice_date', 'lines'],
+  additionalProperties: false,
+} as const;
 
-/** Pulls the tool input out of Claude's reply. Throws when there isn't one. */
-export function invoiceFromResponse(message: { content: Array<{ type: string; name?: string; input?: unknown }> }) {
-  const block = message.content.find((b) => b.type === 'tool_use' && b.name === INVOICE_TOOL.name);
-  if (!block) throw new Error('The invoice could not be read.');
-  return block.input;
+type ReplyBlock = { type: string; text?: string; input?: unknown };
+
+/** Pulls the invoice JSON out of Claude's reply (the text block). Throws when there isn't any. */
+export function invoiceFromResponse(message: { content: ReplyBlock[]; stop_reason?: string | null }): unknown {
+  if (message.stop_reason === 'max_tokens') throw new Error('The invoice was too long to read in one go.');
+  const text = message.content.find((b) => b.type === 'text' && b.text)?.text;
+  if (!text) throw new Error('The invoice could not be read.');
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('The invoice could not be read.');
+  }
 }
 
 export async function readInvoiceWithAI(
@@ -81,10 +92,9 @@ export async function readInvoiceWithAI(
 
   const message = await ai.messages.create({
     model: process.env.INVOICE_AI_MODEL || DEFAULT_INVOICE_MODEL,
-    max_tokens: 8000,
+    max_tokens: 16000,
     system: SYSTEM,
-    tools: [INVOICE_TOOL],
-    tool_choice: { type: 'tool', name: INVOICE_TOOL.name },
+    output_config: { format: { type: 'json_schema', schema: INVOICE_SCHEMA } },
     messages: [{ role: 'user', content: [source, { type: 'text', text: 'Read this invoice.' }] }],
   });
   return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);

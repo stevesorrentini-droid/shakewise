@@ -28,11 +28,11 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**265 automated tests**, run with [Playwright](https://playwright.dev):
+**267 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 96 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
+| Unit tests | 98 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
 | End-to-end tests | 55 × 3 browsers = 165 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 4 | The real payment and invoice routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
@@ -54,6 +54,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 6. **Safari-only flaky tests.** Three WebKit tests typed before React finished hydrating, so keystrokes were lost. The page now sets `data-hydrated="true"` once it's interactive, and every test waits for it (`tests/helpers.ts`).
 7. **Cocktail builder was too small on phones.** A tester couldn't add bottles to a cocktail. Two causes: example bottles were never offered there, and the ingredient table (920 px wide) stretched the whole page, so phones zoomed out and the bottle picker became a tiny link. A CSS grid item defaults to `min-width: auto`; adding `min-w-0` fixed the page width, and on phones each ingredient is now a stacked card instead of a table row. Phone tests now check every tab at 360, 390 and 820 px.
 8. **Cancelled plans didn't show an end date.** The first real test-mode cancellation kept showing plain "Pro". The code only read Stripe's `cancel_at_period_end`, but Stripe's billing page now records a cancellation as a `cancel_at` date instead. Both are now read (`planEndsAt` in `lib/billing.ts`), with unit tests for each. The fix also showed that a database error made a paying customer look unpaid ("Upgrade to Pro"); the app now says it couldn't check the plan instead, and reads `select('*')` so a column added later can't break it. Same lesson as #2: mocks built from the docs pass; the real service shows what it actually sends.
+9. **Every invoice scan failed on the live site.** All tests passed because they mock the AI. The Vercel runtime logs showed the real cause: `tool_choice: type "tool" ... not supported for this model`. The newer model doesn't allow forcing a tool call, so reading now uses structured outputs (a JSON schema, where unknown values are `null` instead of guessed). Error messages now match the cause, so a server-side problem no longer tells the user to retake a good photo.
 
 ### Release checklist
 
@@ -97,7 +98,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 265 tests
+npm test                      # all 267 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```
