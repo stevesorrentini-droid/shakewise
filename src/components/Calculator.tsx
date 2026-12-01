@@ -8,6 +8,7 @@ import AddBottleDialog from './AddBottleDialog';
 import { usePriceList } from './usePriceList';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
+import MenuCheck from './MenuCheck';
 import PourCalculator from './PourCalculator';
 
 const TABS = [
@@ -16,6 +17,7 @@ const TABS = [
   { key: 'sake', label: 'Sake', testId: 'tab-sake' },
   { key: 'beer', label: 'Beer', testId: 'tab-beer' },
   { key: 'cocktails', label: 'Cocktails', testId: 'tab-cocktails' },
+  { key: 'menu', label: 'Menu check-up', testId: 'tab-menu' },
 ] as const;
 
 type TabKey = (typeof TABS)[number]['key'];
@@ -27,6 +29,7 @@ const CATEGORY_FOR: Record<TabKey, PriceCategory> = {
   sake: 'sake',
   beer: 'beer',
   cocktails: 'spirit',
+  menu: 'spirit',
 };
 
 const noSubscription = () => () => {};
@@ -102,6 +105,7 @@ export default function Calculator() {
       {tab === 'sake' && <PourCalculator key={tabKey('sake')} category="sake" initialSaved={addedHere('sake')} />}
       {tab === 'beer' && <BeerCalculator key={tabKey('beer')} initialSaved={addedHere('beer')} />}
       {tab === 'cocktails' && <CocktailCalculator />}
+      {tab === 'menu' && <MenuCheck />}
 
       {adding && <AddBottleDialog initialCategory={CATEGORY_FOR[tab]} onClose={() => setAdding(false)} onSaved={added} />}
     </div>

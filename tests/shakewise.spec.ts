@@ -107,7 +107,7 @@ test.describe('Phones', () => {
     for (const width of [360, 390, 820]) {
       await page.setViewportSize({ width, height: 844 });
       await openApp(page);
-      for (const tab of ['spirits', 'wine', 'sake', 'beer', 'cocktails']) {
+      for (const tab of ['spirits', 'wine', 'sake', 'beer', 'cocktails', 'menu']) {
         await page.getByTestId(`tab-${tab}`).click();
         const tooWide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(tooWide, `${tab} tab at ${width}px overflows by ${tooWide}px`).toBeLessThanOrEqual(0);

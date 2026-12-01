@@ -107,3 +107,26 @@ test.describe('Database errors are shown in plain language', () => {
     expect(friendlyDbError('Something unusual')).toBe('Something unusual');
   });
 });
+
+test.describe('Menu prices on the price list', () => {
+  const bottle = {
+    name: 'Buffalo Trace',
+    category: 'spirit' as const,
+    type: 'Bourbon',
+    format: 'bottle' as const,
+    size_ml: 750,
+    cost: 26.5,
+    units_per_case: null,
+  };
+
+  test('a menu price and pour size pass; a negative price or a 100 oz pour do not', () => {
+    expect(validatePriceItem({ ...bottle, menu_price: 9, pour_oz: 2 })).toBeNull();
+    expect(validatePriceItem({ ...bottle, menu_price: -1 })).toBe("Menu price can't be negative.");
+    expect(validatePriceItem({ ...bottle, pour_oz: 100 })).toBe('That pour looks too big (64 oz max).');
+  });
+
+  test('menu price is rounded to cents, and left out when not set (older databases)', () => {
+    expect(normalizePriceItem({ ...bottle, menu_price: 9.999 }).menu_price).toBe(10);
+    expect('menu_price' in normalizePriceItem(bottle)).toBe(false);
+  });
+});

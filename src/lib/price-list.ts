@@ -18,6 +18,10 @@ export interface PriceItem {
   cost: number;
   /** Only for a case. */
   units_per_case: number | null;
+  /** What you charge for one pour (or one can/bottle of beer). Used by Menu check-up. */
+  menu_price?: number | null;
+  /** Pour size in oz when it isn't the usual one for the category. */
+  pour_oz?: number | null;
 }
 
 export type PriceItemInput = Omit<PriceItem, 'id'> & { id?: string };
@@ -43,6 +47,14 @@ export function validatePriceItem(input: PriceItemInput): string | null {
     if (units === null || !Number.isInteger(units) || units < 1) return 'Enter how many bottles or cans are in the case.';
     if (units > 500) return 'That case size looks too big.';
   }
+  if (input.menu_price != null) {
+    if (!Number.isFinite(input.menu_price) || input.menu_price < 0) return "Menu price can't be negative.";
+    if (input.menu_price > 100000) return 'That menu price looks too high.';
+  }
+  if (input.pour_oz != null) {
+    if (!Number.isFinite(input.pour_oz) || input.pour_oz <= 0) return 'Pour must be more than zero.';
+    if (input.pour_oz > 64) return 'That pour looks too big (64 oz max).';
+  }
   return null;
 }
 
@@ -54,6 +66,7 @@ export function normalizePriceItem(input: PriceItemInput): PriceItemInput {
     type: input.type.trim(),
     cost: Math.round(input.cost * 100) / 100,
     units_per_case: input.format === 'case' ? input.units_per_case : null,
+    ...(input.menu_price != null ? { menu_price: Math.round(input.menu_price * 100) / 100 } : {}),
   };
 }
 
@@ -71,18 +84,27 @@ export function unitPriceOf(item: Pick<PriceItem, 'format' | 'cost' | 'size_ml' 
   return { cost: item.cost, sizeMl: item.size_ml };
 }
 
+const numOrNull = (v: unknown) => (v == null ? null : Number(v));
+
 /** Database row -> PriceItem (numbers come back as strings from numeric columns). */
 function toItem(row: Record<string, unknown>): PriceItem {
   return {
-    ...(row as unknown as PriceItem),
-    format: ((row.format as PriceFormat | undefined) ?? 'bottle'),
+    id: String(row.id),
+    name: String(row.name),
+    category: row.category as PriceCategory,
+    type: String(row.type ?? ''),
+    format: (row.format as PriceFormat | undefined) ?? 'bottle',
     size_ml: Number(row.size_ml),
     cost: Number(row.cost),
-    units_per_case: row.units_per_case == null ? null : Number(row.units_per_case),
+    units_per_case: numOrNull(row.units_per_case),
+    // Left out (not null) when the database doesn't have these columns yet, so saving never sends them.
+    ...('menu_price' in row ? { menu_price: numOrNull(row.menu_price) } : {}),
+    ...('pour_oz' in row ? { pour_oz: numOrNull(row.pour_oz) } : {}),
   };
 }
 
-const COLUMNS = 'id, name, category, type, format, size_ml, cost, units_per_case';
+// '*' keeps reading working even when a newer column hasn't been added to the database yet.
+const COLUMNS = '*';
 
 /**
  * Turns database errors into messages a bar manager can act on.

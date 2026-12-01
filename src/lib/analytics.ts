@@ -4,7 +4,7 @@ import posthog from 'posthog-js';
  * Shakewise analytics events. Names and properties are a contract:
  * PostHog charts depend on them, so add new ones rather than renaming.
  */
-export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail';
+export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu';
 
 type Events = {
   calculator_tab_changed: { tab: CalculatorName };
@@ -21,6 +21,7 @@ type Events = {
   cocktails_moved_to_account: { cocktail_count: number };
   add_bottle_opened: { from_tab: string };
   cocktail_bottle_added: { source: 'price_list' | 'example'; category: string };
+  menu_price_set: { source: 'cocktail' | 'price_list'; how: 'typed' | 'suggested' };
   upgrade_clicked: Record<string, never>;
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

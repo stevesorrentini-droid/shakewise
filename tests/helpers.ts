@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import fs from 'fs';
 import nodePath from 'path';
 
@@ -53,4 +53,46 @@ export async function signInAs(page: Page, email: string) {
     ([key, value]) => window.localStorage.setItem(key, value),
     [`sb-${ref}-auth-token`, JSON.stringify(session)],
   );
+}
+
+/** A saved price-list row as the database returns it (beer and menu fields optional). */
+export type Row = {
+  id: string;
+  name: string;
+  category: string;
+  type: string;
+  size_ml: number;
+  cost: number;
+  format?: string;
+  units_per_case?: number | null;
+  menu_price?: number | null;
+  pour_oz?: number | null;
+};
+
+/** A tiny fake of the price_items table: GET, insert, update and delete, kept in `rows`. */
+export async function mockPriceItems(page: Page, rows: Row[]) {
+  let next = 100;
+  await page.route(`https://${ref}.supabase.co/rest/v1/price_items**`, async (route: Route) => {
+    const req = route.request();
+    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object');
+    const reply = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
+
+    if (req.method() === 'GET') return reply(rows);
+    if (req.method() === 'POST') {
+      const row = { id: `row-${next++}`, ...req.postDataJSON() } as Row;
+      rows.push(row);
+      return reply(single ? row : [row]);
+    }
+    if (req.method() === 'PATCH') {
+      const row = rows.find((r) => r.id === id)!;
+      Object.assign(row, req.postDataJSON());
+      return reply(single ? row : [row]);
+    }
+    if (req.method() === 'DELETE') {
+      rows.splice(rows.findIndex((r) => r.id === id), 1);
+      return route.fulfill({ status: 204 });
+    }
+    return route.continue();
+  });
 }

@@ -1,0 +1,346 @@
+'use client';
+
+import { useMemo, useState, type KeyboardEvent } from 'react';
+import { track } from '@/lib/analytics';
+import { exampleOldFashioned } from '@/lib/cocktails';
+import { formatMoney, formatPct } from '@/lib/costing';
+import {
+  cocktailLine,
+  pourOf,
+  priceItemLine,
+  soldByTheUnit,
+  sortLines,
+  summarize,
+  type MenuLine,
+  type MenuStatus,
+} from '@/lib/menu-check';
+import { inputClass } from './ui';
+import { useCocktailStore } from './useCocktailStore';
+import { usePriceList } from './usePriceList';
+
+type Filter = 'all' | 'over' | 'no_price';
+
+const STATUS_BADGE: Record<MenuStatus, { text: string; className: string }> = {
+  over: { text: 'Over target', className: 'border-bad/50 text-bad' },
+  on: { text: 'On target', className: 'border-good/50 text-good' },
+  no_price: { text: 'Needs a menu price', className: 'border-warn/50 text-warn' },
+  no_cost: { text: 'Missing a cost', className: 'border-line text-muted' },
+};
+
+const fieldClass = inputClass.replace('w-full ', '');
+
+/** A number box that saves when you leave it or press Enter (not on every keystroke). */
+function NumberField(props: {
+  value: number | null;
+  label: string;
+  placeholder: string;
+  prefix?: string;
+  suffix?: string;
+  testId: string;
+  onCommit: (value: number | null) => void;
+}) {
+  const [draft, setDraft] = useState(props.value === null ? '' : String(props.value));
+
+  function commit() {
+    const t = draft.trim();
+    const next = t === '' ? null : Number(t);
+    if (next !== null && (!Number.isFinite(next) || next < 0)) {
+      setDraft(props.value === null ? '' : String(props.value));
+      return;
+    }
+    if (next !== props.value) props.onCommit(next);
+  }
+
+  return (
+    <div className="flex items-center gap-1.5">
+      {props.prefix && <span className="text-muted">{props.prefix}</span>}
+      <input
+        className={fieldClass + ' w-full min-w-0 py-1.5'}
+        inputMode="decimal"
+        placeholder={props.placeholder}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        }}
+        aria-label={props.label}
+        data-testid={props.testId}
+      />
+      {props.suffix && <span className="text-muted">{props.suffix}</span>}
+    </div>
+  );
+}
+
+function Stat({ label, value, hint, tone, testId }: { label: string; value: string; hint?: string; tone?: string; testId: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-panel p-4">
+      <p className="text-xs uppercase tracking-wider text-muted">{label}</p>
+      <p className={'mt-1 text-2xl font-semibold tabular-nums ' + (tone ?? 'text-cream')} data-testid={testId}>
+        {value}
+      </p>
+      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+/**
+ * Menu check-up: every cocktail and every saved bottle with a menu price, worst cost % first,
+ * with the price that brings each one back to target.
+ */
+export default function MenuCheck() {
+  const priceList = usePriceList();
+  const store = useCocktailStore();
+  const [fallback] = useState(exampleOldFashioned);
+  const cocktails = useMemo(
+    () => (store.cocktails.length > 0 ? store.cocktails : [fallback]),
+    [store.cocktails, fallback],
+  );
+  const [filter, setFilter] = useState<Filter>('all');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const byId = useMemo(() => new Map(priceList.items.map((i) => [i.id, i])), [priceList.items]);
+  const lines = useMemo(
+    () =>
+      sortLines([
+        ...cocktails.map((c) => cocktailLine(c, byId)),
+        ...(priceList.signedIn ? priceList.items.map(priceItemLine) : []),
+      ]),
+    [cocktails, byId, priceList.signedIn, priceList.items],
+  );
+  const summary = summarize(lines);
+  const shown = lines.filter((l) => filter === 'all' || l.status === filter);
+
+  function setError(key: string, text: string | null) {
+    setErrors((prev) => {
+      const next = { ...prev };
+      if (text) next[key] = text;
+      else delete next[key];
+      return next;
+    });
+  }
+
+  async function saveLine(line: MenuLine, patch: { menuPrice?: number | null; pourOz?: number | null }) {
+    if (line.source === 'cocktail') {
+      if (patch.menuPrice === undefined) return;
+      const value = patch.menuPrice;
+      store.commit(
+        cocktails.map((c) => (c.id === line.id ? { ...c, sellPrice: value === null ? '' : String(value) } : c)),
+        { saved: line.id },
+      );
+      return;
+    }
+    const item = byId.get(line.id);
+    if (!item) return;
+    try {
+      await priceList.save({
+        ...item,
+        ...(patch.menuPrice !== undefined ? { menu_price: patch.menuPrice } : {}),
+        ...(patch.pourOz !== undefined ? { pour_oz: patch.pourOz } : {}),
+      });
+      setError(line.key, null);
+    } catch (e) {
+      setError(line.key, e instanceof Error ? e.message : 'Could not save. Try again.');
+    }
+  }
+
+  function setMenuPrice(line: MenuLine, value: number | null) {
+    track('menu_price_set', { source: line.source, how: 'typed' });
+    void saveLine(line, { menuPrice: value });
+  }
+
+  function applySuggested(line: MenuLine) {
+    if (line.suggested === null) return;
+    track('suggested_price_used', { calculator: 'menu', suggested_price: line.suggested, target_pct: line.target * 100 });
+    track('menu_price_set', { source: line.source, how: 'suggested' });
+    void saveLine(line, { menuPrice: line.suggested });
+  }
+
+  const chips: { key: Filter; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: summary.total },
+    { key: 'over', label: 'Over target', count: summary.over },
+    { key: 'no_price', label: 'Needs a menu price', count: summary.needsPrice },
+  ];
+
+  return (
+    <section className="flex flex-col gap-6" data-testid="menu-check">
+      <div>
+        <h2 className="font-serif text-3xl text-cream">Menu check-up</h2>
+        <p className="mt-1 max-w-2xl text-sm text-muted">
+          Every drink on your menu, worst cost % first. Type what you charge; anything over target shows the price that
+          fixes it.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat
+          label="Over target"
+          value={`${summary.over} of ${summary.checked}`}
+          tone={summary.over > 0 ? 'text-bad' : 'text-good'}
+          hint="drinks with a menu price"
+          testId="menu-over-count"
+        />
+        <Stat
+          label="Overall cost %"
+          value={summary.overallPct === null ? '—' : formatPct(summary.overallPct)}
+          hint="one of each drink sold"
+          testId="menu-overall-pct"
+        />
+        <Stat
+          label="Needs a price"
+          value={String(summary.needsPrice)}
+          tone={summary.needsPrice > 0 ? 'text-warn' : 'text-cream'}
+          hint="add what you charge"
+          testId="menu-needs-price"
+        />
+        <Stat
+          label="Repricing adds"
+          value={`+${formatMoney(summary.gainPerRound)}`}
+          tone={summary.gainPerRound > 0 ? 'text-good' : 'text-cream'}
+          hint="per round of the over-target drinks"
+          testId="menu-gain"
+        />
+      </div>
+
+      {!priceList.signedIn && (
+        <p className="text-sm text-muted" data-testid="menu-sign-in-note">
+          Showing your cocktails. Sign in to add your spirits, wine, sake and beer to the check-up.
+        </p>
+      )}
+      {priceList.signedIn && priceList.items.length === 0 && (
+        <p className="text-sm text-muted">
+          Save bottles on the Spirits, Wine, Sake and Beer tabs, then add their menu prices here.
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {chips.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            onClick={() => setFilter(c.key)}
+            className={
+              'rounded-full border px-3 py-1 text-sm ' +
+              (filter === c.key ? 'border-brass bg-brass text-ink' : 'border-line text-muted hover:text-cream')
+            }
+            data-testid={`menu-filter-${c.key}`}
+          >
+            {c.label} · {c.count}
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="rounded-xl border border-line p-6 text-sm text-muted" data-testid="menu-empty">
+          {filter === 'over' ? 'Nothing over target. Nice work.' : 'Nothing here yet.'}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {shown.map((line) => {
+            const badge = STATUS_BADGE[line.status];
+            const item = line.source === 'price_list' ? byId.get(line.id) : undefined;
+            return (
+              <li
+                key={line.key}
+                className="rounded-xl border border-line bg-panel p-4"
+                data-testid="menu-line"
+                data-status={line.status}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium text-cream" data-testid="menu-line-name">
+                      {line.name}
+                    </p>
+                    <p className="text-xs text-muted">{line.detail}</p>
+                  </div>
+                  <span className={'rounded-full border px-2.5 py-0.5 text-xs ' + badge.className} data-testid="menu-line-status">
+                    {badge.text}
+                  </span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  <div>
+                    <p className="text-xs text-muted">Cost</p>
+                    <p className="mt-1 tabular-nums text-cream" data-testid="menu-line-cost">
+                      {line.cost === null ? '—' : formatMoney(line.cost)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">Menu price</p>
+                    <div className="mt-1">
+                      <NumberField
+                        key={`${line.key}-${line.menuPrice}`}
+                        value={line.menuPrice}
+                        label={`${line.name} menu price`}
+                        placeholder="e.g. 12"
+                        prefix="$"
+                        testId="menu-line-price"
+                        onCommit={(v) => setMenuPrice(line, v)}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">Cost % (target {Math.round(line.target * 100)}%)</p>
+                    <p
+                      className={'mt-1 tabular-nums ' + (line.status === 'over' ? 'text-bad' : 'text-cream')}
+                      data-testid="menu-line-pct"
+                    >
+                      {line.pct === null ? '—' : formatPct(line.pct)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">Price for target</p>
+                    {line.suggested === null ? (
+                      <p className="mt-1 text-muted">—</p>
+                    ) : line.status === 'on' ? (
+                      <p className="mt-1 tabular-nums text-muted">{formatMoney(line.suggested)}</p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => applySuggested(line)}
+                        className="mt-1 rounded-md bg-brass px-2.5 py-1 text-sm font-medium text-ink"
+                        data-testid="menu-line-use-suggested"
+                      >
+                        Use {formatMoney(line.suggested)}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {item && !soldByTheUnit(item) && (
+                  <div className="mt-3 flex items-center gap-2 text-xs text-muted">
+                    <span>Pour</span>
+                    <div className="w-24">
+                      <NumberField
+                        key={`${line.key}-pour-${item.pour_oz ?? ''}`}
+                        value={pourOf(item)}
+                        label={`${line.name} pour size`}
+                        placeholder="1.5"
+                        suffix="oz"
+                        testId="menu-line-pour"
+                        onCommit={(v) => void saveLine(line, { pourOz: v })}
+                      />
+                    </div>
+                  </div>
+                )}
+                {line.status === 'over' && line.gain !== null && (
+                  <p className="mt-2 text-xs text-good" data-testid="menu-line-gain">
+                    +{formatMoney(line.gain)} per sale at {formatMoney(line.suggested as number)}
+                  </p>
+                )}
+                {line.status === 'no_cost' && (
+                  <p className="mt-2 text-xs text-muted">Finish this cocktail&apos;s ingredients on the Cocktails tab.</p>
+                )}
+                {errors[line.key] && (
+                  <p className="mt-2 text-xs text-bad" data-testid="menu-line-error">
+                    {errors[line.key]}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

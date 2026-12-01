@@ -1,40 +1,10 @@
-import { openApp, waitForApp, ref, signInAs } from './helpers';
+import { openApp, waitForApp, ref, signInAs, mockPriceItems } from './helpers';
 import { test, expect, type Page, type Route } from '@playwright/test';
 
 /**
  * Signed-in price list, tested without a real inbox or database:
  * a fake session goes into the browser, and Supabase's API is answered by mocks.
  */
-
-type Row = { id: string; name: string; category: string; type: string; size_ml: number; cost: number };
-
-/** A tiny fake of the price_items table behind Supabase's REST API. */
-async function mockPriceItems(page: Page, rows: Row[]) {
-  let next = 100;
-  await page.route(`https://${ref}.supabase.co/rest/v1/price_items**`, async (route: Route) => {
-    const req = route.request();
-    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object');
-    const reply = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-    const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
-
-    if (req.method() === 'GET') return reply(rows);
-    if (req.method() === 'POST') {
-      const row = { id: `row-${next++}`, ...req.postDataJSON() } as Row;
-      rows.push(row);
-      return reply(single ? row : [row]);
-    }
-    if (req.method() === 'PATCH') {
-      const row = rows.find((r) => r.id === id)!;
-      Object.assign(row, req.postDataJSON());
-      return reply(single ? row : [row]);
-    }
-    if (req.method() === 'DELETE') {
-      rows.splice(rows.findIndex((r) => r.id === id), 1);
-      return route.fulfill({ status: 204 });
-    }
-    return route.continue();
-  });
-}
 
 test.describe('Price list (signed in)', () => {
   test.skip(!ref, 'Supabase is not configured in .env.local');
