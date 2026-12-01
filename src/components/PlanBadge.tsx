@@ -7,7 +7,7 @@ import { track } from '@/lib/analytics';
 import { applyBillingPreviewParam, billingTurnedOn, planEndsAt, planFor, PRO_PRICE_LABEL } from '@/lib/billing';
 
 type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null };
-type Loaded = { userId: string; sub: Sub | null };
+type Loaded = { userId: string; sub: Sub | null; failed?: boolean };
 type Note = { tone: 'good' | 'bad' | 'muted'; text: string } | null;
 
 /** Reads ?checkout=success|cancelled once, then tidies the address bar. */
@@ -60,12 +60,15 @@ export default function PlanBadge() {
     let tries = checkoutResult === 'success' ? 8 : 1;
 
     async function load() {
-      const { data } = await db!
-        .from('subscriptions')
-        .select('status, cancel_at_period_end, current_period_end, cancel_at')
-        .eq('user_id', userId!)
-        .limit(1);
+      // select('*') keeps working while a new column is still being added to the database.
+      const { data, error } = await db!.from('subscriptions').select('*').eq('user_id', userId!).limit(1);
       if (cancelled) return;
+      if (error) {
+        // Don't guess: someone who already pays must never be shown "Upgrade" because of a hiccup.
+        setLoaded({ userId: userId!, sub: null, failed: true });
+        setConfirming(false);
+        return;
+      }
       const sub = (data?.[0] as Sub | undefined) ?? null;
       setLoaded({ userId: userId!, sub });
       tries -= 1;
@@ -120,6 +123,13 @@ export default function PlanBadge() {
 
   const current = loaded && loaded.userId === userId ? loaded : null;
   if (!current) return noteLine || null;
+  if (current.failed) {
+    return (
+      <p className="text-xs text-muted" data-testid="plan-unavailable">
+        Couldn&apos;t check your plan right now. Refresh in a minute.
+      </p>
+    );
+  }
   const plan = planFor(true, current.sub?.status);
   if (plan !== 'pro' && confirming) return noteLine;
 

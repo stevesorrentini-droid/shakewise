@@ -26,12 +26,12 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**189 automated tests**, run with [Playwright](https://playwright.dev):
+**192 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
 | Unit tests | 66 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 40 × 3 browsers = 120 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| End-to-end tests | 41 × 3 browsers = 123 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 3 | The real payment routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 
@@ -51,7 +51,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 5. **Deployed code before the database update.** A new release read a `format` column that didn't exist yet, so saved prices stopped loading on the live site. No data was lost. I ran the migration and the site recovered without a redeploy. Two changes since: migrations run **before** the push (see the checklist below), and database errors now show a plain message ("Shakewise is being updated. Your saved prices are safe.") instead of a raw SQL error.
 6. **Safari-only flaky tests.** Three WebKit tests typed before React finished hydrating, so keystrokes were lost. The page now sets `data-hydrated="true"` once it's interactive, and every test waits for it (`tests/helpers.ts`).
 7. **Cocktail builder was too small on phones.** A tester couldn't add bottles to a cocktail. Two causes: example bottles were never offered there, and the ingredient table (920 px wide) stretched the whole page, so phones zoomed out and the bottle picker became a tiny link. A CSS grid item defaults to `min-width: auto`; adding `min-w-0` fixed the page width, and on phones each ingredient is now a stacked card instead of a table row. Phone tests now check every tab at 360, 390 and 820 px.
-8. **Cancelled plans didn't show an end date.** The first real test-mode cancellation kept showing plain "Pro". The code only read Stripe's `cancel_at_period_end`, but Stripe's billing page now records a cancellation as a `cancel_at` date instead. Both are now read (`planEndsAt` in `lib/billing.ts`), with unit tests for each. Same lesson as #2: mocks built from the docs pass; the real service shows what it actually sends.
+8. **Cancelled plans didn't show an end date.** The first real test-mode cancellation kept showing plain "Pro". The code only read Stripe's `cancel_at_period_end`, but Stripe's billing page now records a cancellation as a `cancel_at` date instead. Both are now read (`planEndsAt` in `lib/billing.ts`), with unit tests for each. The fix also showed that a database error made a paying customer look unpaid ("Upgrade to Pro"); the app now says it couldn't check the plan instead, and reads `select('*')` so a column added later can't break it. Same lesson as #2: mocks built from the docs pass; the real service shows what it actually sends.
 
 ### Release checklist
 
@@ -95,7 +95,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 189 tests
+npm test                      # all 192 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```

@@ -97,6 +97,18 @@ test.describe('Shakewise Pro (signed in)', () => {
     await expect(page.getByTestId('upgrade-button')).toBeVisible();
   });
 
+  test('if the plan cannot be read, a paying customer is never told to upgrade', async ({ page }) => {
+    await signInAs(page, 'owner@testbar.com');
+    await turnOnBillingPreview(page);
+    await page.route(`https://${ref}.supabase.co/rest/v1/subscriptions**`, (route) =>
+      route.fulfill({ status: 400, json: { code: '42703', message: 'column subscriptions.cancel_at does not exist' } }),
+    );
+    await openApp(page);
+
+    await expect(page.getByTestId('plan-unavailable')).toBeVisible();
+    await expect(page.getByTestId('upgrade-button')).toHaveCount(0);
+  });
+
   test('a checkout problem is explained in plain words', async ({ page }) => {
     await signInAs(page, 'owner@testbar.com');
     await turnOnBillingPreview(page);
