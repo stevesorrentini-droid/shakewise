@@ -82,3 +82,13 @@ test.describe('Adding bottles to a cocktail', () => {
     expect(hasExamplePrice({ ...row, priceItemId: 'row-1' })).toBe(false);
   });
 });
+
+test.describe('Saving pasted numbers and padded names', () => {
+  test('"$13" and "20%" save as numbers; "12,50" saves as empty, not $1,250', () => {
+    const base = { ...exampleOldFashioned(), name: '  Margarita  ' };
+    expect(toCocktailRow({ ...base, sellPrice: '$13', targetPct: '20%' })).toMatchObject({ name: 'Margarita', sell_price: 13, target_pct: 20 });
+    expect(toCocktailRow({ ...base, sellPrice: '12,50' }).sell_price).toBeNull();
+    expect(toCocktailRow({ ...base, sellPrice: '$1,250' }).sell_price).toBe(1250);
+  });
+});
+

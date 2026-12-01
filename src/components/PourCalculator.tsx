@@ -21,6 +21,7 @@ import {
 } from '@/lib/sample-bottles';
 import type { PriceItem } from '@/lib/price-list';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
+import { amountProblem } from '@/lib/parse';
 import { usePriceList } from './usePriceList';
 
 /** A bottle on screen: an example, or one from the venue's saved price list (savedId set). */
@@ -250,7 +251,7 @@ export default function PourCalculator({ category, initialSaved }: { category: B
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Bottle cost ($)" error={bottleCostCheck.error} errorTestId="bottle-cost-error">
+          <Field label="Bottle cost ($)" error={amountProblem(bottleCost) ?? bottleCostCheck.error} errorTestId="bottle-cost-error">
             <input
               className={inputClass}
               inputMode="decimal"
@@ -273,7 +274,7 @@ export default function PourCalculator({ category, initialSaved }: { category: B
               ))}
             </select>
           </Field>
-          <Field label="Pour (oz)">
+          <Field label="Pour (oz)" error={amountProblem(pourOz)}>
             <input
               className={inputClass}
               inputMode="decimal"
@@ -282,7 +283,7 @@ export default function PourCalculator({ category, initialSaved }: { category: B
               data-testid="pour-oz-input"
             />
           </Field>
-          <Field label="Waste %" hint="Spills, over-pours, comps">
+          <Field label="Waste %" hint="Spills, over-pours, comps" error={amountProblem(wastePct)}>
             <input
               className={inputClass}
               inputMode="decimal"
@@ -302,6 +303,7 @@ export default function PourCalculator({ category, initialSaved }: { category: B
                 <input
                   className={inputClass}
                   value={saveName}
+                  maxLength={120}
                   onChange={(e) => setSaveName(e.target.value)}
                   data-testid="save-name-input"
                 />
@@ -311,6 +313,7 @@ export default function PourCalculator({ category, initialSaved }: { category: B
                   className={inputClass}
                   list={`types-${category}`}
                   value={saveType}
+                  maxLength={60}
                   onChange={(e) => setSaveType(e.target.value)}
                   data-testid="save-type-input"
                 />

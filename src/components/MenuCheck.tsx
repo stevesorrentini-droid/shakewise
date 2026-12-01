@@ -15,6 +15,7 @@ import {
   type MenuStatus,
 } from '@/lib/menu-check';
 import { inputClass } from './ui';
+import { parseAmount } from '@/lib/parse';
 import { useCocktailStore } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
 
@@ -43,8 +44,8 @@ function NumberField(props: {
 
   function commit() {
     const t = draft.trim();
-    const next = t === '' ? null : Number(t);
-    if (next !== null && (!Number.isFinite(next) || next < 0)) {
+    const next = t === '' ? null : parseAmount(t);
+    if (t !== '' && (next === null || next < 0)) {
       setDraft(props.value === null ? '' : String(props.value));
       return;
     }

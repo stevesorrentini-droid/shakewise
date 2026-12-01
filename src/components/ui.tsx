@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import {
   CostingError,
   formatMoney,
@@ -8,14 +8,13 @@ import {
   priceCheck,
   type PriceCheck,
 } from '@/lib/costing';
+import { amountProblem, parseAmount } from '@/lib/parse';
 import { track, type CalculatorName } from '@/lib/analytics';
 
 /** Reads what a person typed ("$12", "8.50", " 20 ") as a number, or null if blank or not a number. */
+/** Text a person typed -> number (see parseAmount for the rules). */
 export function parseNum(text: string): number | null {
-  const cleaned = text.replace(/[$,%\s]/g, '');
-  if (cleaned === '') return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : null;
+  return parseAmount(text);
 }
 
 /** Runs a costing step and turns a CostingError into a message for the screen. */
@@ -142,7 +141,7 @@ export function PricePanel({
     <section className="rounded-xl border border-line bg-panel p-5">
       <h3 className="font-serif text-xl text-cream">Price it</h3>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <Field label="Target cost %">
+        <Field label="Target cost %" error={amountProblem(targetPct)}>
           <input
             className={inputClass}
             inputMode="decimal"
@@ -151,7 +150,7 @@ export function PricePanel({
             data-testid={`${prefix}target-pct-input`}
           />
         </Field>
-        <Field label="Your sell price ($)" hint="Leave blank to just see the suggested price.">
+        <Field label="Your sell price ($)" hint="Leave blank to just see the suggested price." error={amountProblem(sellPrice)}>
           <input
             className={inputClass}
             inputMode="decimal"
@@ -210,3 +209,48 @@ export function PricePanel({
     </section>
   );
 }
+
+/**
+ * A number box that keeps exactly what you type and reports the number it reads.
+ * Turning every keystroke straight into a number loses the "." in "27." and turns "27.75" into "2775".
+ */
+export function AmountInput({
+  value,
+  onValue,
+  problemTestId,
+  ...rest
+}: {
+  value: number | null;
+  onValue: (n: number | null) => void;
+  problemTestId?: string;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+  const [draft, setDraft] = useState(value === null ? '' : String(value));
+  const [seen, setSeen] = useState(value);
+  // When the number changes from outside (not from typing here), show the new number.
+  if (value !== seen) {
+    setSeen(value);
+    if (parseAmount(draft) !== value) setDraft(value === null ? '' : String(value));
+  }
+  const problem = amountProblem(draft);
+  return (
+    <>
+      <input
+        {...rest}
+        inputMode="decimal"
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const n = parseAmount(e.target.value);
+          setSeen(n);
+          onValue(n);
+        }}
+      />
+      {problem && (
+        <span className="text-xs text-bad" data-testid={problemTestId}>
+          {problem}
+        </span>
+      )}
+    </>
+  );
+}
+

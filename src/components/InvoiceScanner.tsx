@@ -14,7 +14,7 @@ import {
 } from '@/lib/invoice';
 import { validatePriceItem, type PriceFormat } from '@/lib/price-list';
 import { useAuth } from './AuthProvider';
-import { inputClass } from './ui';
+import { AmountInput, inputClass } from './ui';
 import { usePriceList } from './usePriceList';
 
 type Step =
@@ -116,7 +116,14 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
     for (const line of chosen) {
       const match = findMatch(line, priceList.items);
       const input = toPriceItemInput(line, match);
-      const problem = line.category === 'other' ? 'Pick spirit, wine, sake or beer.' : validatePriceItem(input);
+      const problem =
+        line.category === 'other'
+          ? 'Pick spirit, wine, sake or beer.'
+          : line.cost === null
+            ? 'Enter the price.'
+            : line.size_ml === null
+              ? 'Enter the size.'
+              : validatePriceItem(input);
       if (problem) {
         errors[line.id] = problem;
         summary.failed += 1;
@@ -237,6 +244,7 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                           <input
                             className={field}
                             value={line.name}
+                            maxLength={120}
                             onChange={(e) => update(line.id, { name: e.target.value })}
                             aria-label={`Line ${i + 1} name`}
                           />
@@ -290,23 +298,23 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                             </label>
                             <label className="flex flex-col gap-1 text-xs text-muted">
                               Size (ml{line.format === 'case' ? ', one can' : ''})
-                              <input
+                              <AmountInput
                                 className={field}
-                                inputMode="decimal"
-                                value={line.size_ml ?? ''}
-                                onChange={(e) => update(line.id, { size_ml: e.target.value === '' ? null : Number(e.target.value) })}
+                                value={line.size_ml}
+                                onValue={(n) => update(line.id, { size_ml: n })}
                                 aria-label={`Line ${i + 1} size`}
+                                problemTestId="invoice-line-size-problem"
                               />
                             </label>
                             <label className="flex flex-col gap-1 text-xs text-muted">
                               {COST_LABEL[line.format]}
-                              <input
+                              <AmountInput
                                 className={field}
-                                inputMode="decimal"
-                                value={line.cost ?? ''}
-                                onChange={(e) => update(line.id, { cost: e.target.value === '' ? null : Number(e.target.value) })}
+                                value={line.cost}
+                                onValue={(n) => update(line.id, { cost: n })}
                                 aria-label={`Line ${i + 1} price`}
                                 data-testid="invoice-line-price"
+                                problemTestId="invoice-line-price-problem"
                               />
                             </label>
                             {line.category === 'beer' && (
@@ -330,13 +338,10 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                             {line.format === 'case' && (
                               <label className="flex flex-col gap-1 text-xs text-muted">
                                 Cans per case
-                                <input
+                                <AmountInput
                                   className={field}
-                                  inputMode="numeric"
-                                  value={line.units_per_case ?? ''}
-                                  onChange={(e) =>
-                                    update(line.id, { units_per_case: e.target.value === '' ? null : Number(e.target.value) })
-                                  }
+                                  value={line.units_per_case}
+                                  onValue={(n) => update(line.id, { units_per_case: n })}
                                   aria-label={`Line ${i + 1} units per case`}
                                 />
                               </label>

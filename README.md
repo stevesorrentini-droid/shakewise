@@ -28,13 +28,13 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**288 automated tests**, run with [Playwright](https://playwright.dev):
+**319 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 107 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 59 × 3 browsers = 177 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
-| API tests | 4 | The real payment and invoice routes refuse signed-out requests and forged webhooks |
+| Unit tests | 115 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 64 × 3 browsers = 192 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| API tests | 4 × 3 browsers = 12 | The real payment and invoice routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 
 **How the tests are built**
@@ -57,6 +57,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 9. **Every invoice scan failed on the live site.** All tests passed because they mock the AI. The Vercel runtime logs showed the real cause: `tool_choice: type "tool" ... not supported for this model`. The newer model doesn't allow forcing a tool call, so reading now uses structured outputs (a JSON schema, where unknown values are `null` instead of guessed). Error messages now match the cause, so a server-side problem no longer tells the user to retake a good photo.
 10. **A cost % could contradict its own label.** From a classmate's test plan: check a drink exactly at its target. Exactly-at-target was already right (including float sums like 1.3 + 1.1 + 0.2 = 2.6000000000000005, proved by removing the tolerance and watching the test fail). But 20.04% displayed as "20.0%" next to "Over target". Within 0.1 point of the target the app now shows two decimals (`formatPctVsTarget`).
 11. **Target cost % edges didn't match the error message.** The message says 1% to 99%, but 0.5% and 99.5% were accepted (0.5% suggested a $331.25 pour). Both ends are now enforced inclusively (`isValidTarget`). Menu check-up also quietly swapped an invalid cocktail target (0%, 150%, blank) for 20% and labeled it as if the user chose it; it now says "target 20%, default" and points to the fix. Target labels no longer round 18.5% to 19%.
+12. **Each screen read typed numbers its own way.** From a classmate's test plan: type the messy things people paste. A cocktail priced "$28.00" / "$13" showed 17% on the Cocktails tab but "Missing a cost" in Menu check-up. A menu price typed as "$14" was silently erased. "12,50" became $1,250 and "1,5" became 15 (100× and 10× money errors). In invoice review, typing 27.75 key by key saved **2775**, and "$27.75" became NaN. Every field now uses one reader (`parseAmount`): it accepts "$", spaces and thousands commas, refuses anything ambiguous with a plain message ("Use a period for cents…"), and never guesses. Adding a bottle that is already on the list now says so instead of making a duplicate, and names stop at the 120 characters the database keeps instead of being cut off silently.
 
 ### Release checklist
 
@@ -100,7 +101,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 288 tests
+npm test                      # all 319 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```

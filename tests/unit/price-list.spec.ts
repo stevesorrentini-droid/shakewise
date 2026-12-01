@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { friendlyDbError, normalizePriceItem, unitPriceOf, validatePriceItem, type PriceItemInput } from '../../src/lib/price-list';
+import { friendlyDbError, normalizePriceItem, unitPriceOf, validatePriceItem, type PriceItemInput,
+  duplicateMessage,
+  findDuplicate,
+} from '../../src/lib/price-list';
 
 const good: PriceItemInput = {
   name: 'Buffalo Trace',
@@ -128,5 +131,23 @@ test.describe('Menu prices on the price list', () => {
   test('menu price is rounded to cents, and left out when not set (older databases)', () => {
     expect(normalizePriceItem({ ...bottle, menu_price: 9.999 }).menu_price).toBe(10);
     expect('menu_price' in normalizePriceItem(bottle)).toBe(false);
+  });
+});
+
+test.describe('Duplicate bottles', () => {
+  const saved = [
+    { id: 'bt', name: 'Buffalo Trace', category: 'spirit' as const, type: 'Bourbon', format: 'bottle' as const, size_ml: 750, cost: 26.5, units_per_case: null },
+  ];
+  const input = { name: 'Buffalo Trace', category: 'spirit' as const, type: 'Bourbon', format: 'bottle' as const, size_ml: 750, cost: 27, units_per_case: null };
+
+  test('the same bottle with different case or spacing is a duplicate', () => {
+    expect(findDuplicate({ ...input, name: '  buffalo   TRACE ' }, saved)?.id).toBe('bt');
+    expect(duplicateMessage(saved[0])).toBe('Buffalo Trace (750 ml) is already on your list. Pick it to update its price instead.');
+  });
+
+  test('a different size, a different category, or updating the bottle itself is not', () => {
+    expect(findDuplicate({ ...input, size_ml: 1750 }, saved)).toBeNull();
+    expect(findDuplicate({ ...input, category: 'wine' }, saved)).toBeNull();
+    expect(findDuplicate({ ...input, id: 'bt' }, saved)).toBeNull();
   });
 });

@@ -176,3 +176,21 @@ test.describe('Menu check-up: exactly at target (the boundary)', () => {
     }
   });
 });
+
+test.describe('Menu check-up reads prices the same way the Cocktails tab does', () => {
+  test('a cocktail typed with "$28.00" and "$13" is checked, not "missing a cost"', () => {
+    const c: SavedCocktail = {
+      id: 'p',
+      name: 'Pasted',
+      sellPrice: '$13',
+      targetPct: '20',
+      rows: [ingredient('Whiskey', '2', 'oz', '$28.00', '750', 'ml')],
+    };
+    const line = cocktailLine(c);
+    expect(line.status).toBe('on'); // $2.21 at $13 = 17.0%, the same as the Cocktails tab shows
+    expect(line.pct).toBeCloseTo(0.1699, 3);
+    expect(line.cost).toBeCloseTo(2.2086, 3);
+    expect(line.menuPrice).toBe(13);
+  });
+});
+

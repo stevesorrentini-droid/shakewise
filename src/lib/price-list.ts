@@ -130,6 +130,31 @@ export async function listPriceItems(db: SupabaseClient): Promise<PriceItem[]> {
   return (data ?? []).map(toItem);
 }
 
+const sameName = (a: string, b: string) =>
+  a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Another saved bottle that is the same thing: same name (ignoring case and extra spaces),
+ * category, format and size. Saving it again would make two rows that look identical in every picker.
+ */
+export function findDuplicate(input: PriceItemInput, items: PriceItem[]): PriceItem | null {
+  return (
+    items.find(
+      (i) =>
+        i.id !== input.id &&
+        i.category === input.category &&
+        i.format === input.format &&
+        Math.abs(i.size_ml - input.size_ml) < 1 &&
+        sameName(i.name, input.name),
+    ) ?? null
+  );
+}
+
+export function duplicateMessage(existing: PriceItem): string {
+  const size = existing.format === 'keg' ? 'keg' : `${Math.round(existing.size_ml)} ml`;
+  return `${existing.name} (${size}) is already on your list. Pick it to update its price instead.`;
+}
+
 /** Adds a new bottle, or updates it when it already has an id. Returns the saved row. */
 export async function savePriceItem(db: SupabaseClient, input: PriceItemInput): Promise<PriceItem> {
   const problem = validatePriceItem(input);

@@ -98,7 +98,7 @@ test.describe('Scan an invoice', () => {
     await page.getByTestId('invoice-save').click();
 
     await expect(page.getByTestId('invoice-line')).toHaveCount(1);
-    await expect(page.getByTestId('invoice-line-error')).toHaveText('Size must be more than zero.');
+    await expect(page.getByTestId('invoice-line-error')).toHaveText('Enter the size.');
     expect(rows).toHaveLength(3); // the other three were saved
   });
 

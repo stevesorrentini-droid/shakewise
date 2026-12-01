@@ -16,6 +16,7 @@ import { groupByType } from '@/lib/sample-bottles';
 import type { PriceItem } from '@/lib/price-list';
 import { usePriceList } from './usePriceList';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
+import { amountProblem } from '@/lib/parse';
 
 const KEGS = [
   { key: 'halfBarrel', label: '1/2 barrel (15.5 gal)' },
@@ -204,22 +205,22 @@ export default function BeerCalculator({ initialSaved }: { initialSaved?: PriceI
               ))}
             </select>
           </Field>
-          <Field label="Keg cost ($)">
+          <Field label="Keg cost ($)" error={amountProblem(kegCost)}>
             <input className={inputClass} inputMode="decimal" value={kegCost} onChange={(e) => setKegCost(e.target.value)} data-testid="keg-cost-input" />
           </Field>
-          <Field label="Pour (oz)">
+          <Field label="Pour (oz)" error={amountProblem(pourOz)}>
             <input className={inputClass} inputMode="decimal" value={pourOz} onChange={(e) => setPourOz(e.target.value)} data-testid="beer-pour-oz-input" />
           </Field>
-          <Field label="Foam & line loss %" hint="Often the biggest hidden cost on draft">
+          <Field label="Foam & line loss %" hint="Often the biggest hidden cost on draft" error={amountProblem(wastePct)}>
             <input className={inputClass} inputMode="decimal" value={wastePct} onChange={(e) => setWastePct(e.target.value)} data-testid="beer-waste-pct-input" />
           </Field>
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Case cost ($)">
+          <Field label="Case cost ($)" error={amountProblem(caseCost)}>
             <input className={inputClass} inputMode="decimal" value={caseCost} onChange={(e) => setCaseCost(e.target.value)} data-testid="case-cost-input" />
           </Field>
-          <Field label="Bottles or cans per case">
+          <Field label="Bottles or cans per case" error={amountProblem(unitsPerCase)}>
             <input className={inputClass} inputMode="numeric" value={unitsPerCase} onChange={(e) => setUnitsPerCase(e.target.value)} data-testid="units-per-case-input" />
           </Field>
         </div>

@@ -12,6 +12,7 @@ import {
 } from '@/lib/bottle-types';
 import { unitPriceOf, type PriceCategory, type PriceFormat, type PriceItem } from '@/lib/price-list';
 import { Field, inputClass, parseNum } from './ui';
+import { amountProblem } from '@/lib/parse';
 import { usePriceList } from './usePriceList';
 
 const OTHER = '__other';
@@ -177,6 +178,7 @@ export default function AddBottleDialog({
                 className={inputClass}
                 placeholder="e.g. Amaro"
                 value={customType}
+                maxLength={60}
                 onChange={(e) => setCustomType(e.target.value)}
                 data-testid="add-type-custom"
                 autoFocus
@@ -190,6 +192,7 @@ export default function AddBottleDialog({
             className={inputClass}
             placeholder={category === 'beer' ? 'e.g. Cigar City Jai Alai' : 'e.g. Old Forester 1920'}
             value={name}
+            maxLength={120}
             onChange={(e) => setName(e.target.value)}
             data-testid="add-name"
           />
@@ -244,7 +247,7 @@ export default function AddBottleDialog({
             </Field>
           )}
           {format !== 'keg' && sizeChoice === OTHER && (
-            <Field label="Size in ml">
+            <Field label="Size in ml" error={amountProblem(customSize)}>
               <input
                 className={inputClass}
                 inputMode="decimal"
@@ -256,7 +259,7 @@ export default function AddBottleDialog({
             </Field>
           )}
           {format === 'case' && (
-            <Field label="Bottles or cans per case">
+            <Field label="Bottles or cans per case" error={amountProblem(unitsPerCase)}>
               <input
                 className={inputClass}
                 inputMode="numeric"
@@ -269,6 +272,7 @@ export default function AddBottleDialog({
           <Field
             label={format === 'keg' ? 'Keg cost ($)' : format === 'case' ? 'Case cost ($)' : 'Bottle cost ($)'}
             hint={perUnit !== null ? `${formatMoney(perUnit)} per bottle or can` : 'From your invoice'}
+            error={amountProblem(cost)}
           >
             <input
               className={inputClass}

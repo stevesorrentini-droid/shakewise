@@ -1,8 +1,16 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getSupabase } from '@/lib/supabase';
-import { deletePriceItem, listPriceItems, savePriceItem, type PriceItem, type PriceItemInput } from '@/lib/price-list';
+import {
+  deletePriceItem,
+  duplicateMessage,
+  findDuplicate,
+  listPriceItems,
+  savePriceItem,
+  type PriceItem,
+  type PriceItemInput,
+} from '@/lib/price-list';
 import { track } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
 
@@ -59,9 +67,17 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
     };
   }, [userId]);
 
+  // The latest list, for the duplicate check (save itself never changes identity).
+  const itemsRef = useRef<PriceItem[]>([]);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
   const save = useCallback(async (input: PriceItemInput): Promise<PriceItem> => {
     const db = getSupabase();
     if (!db) throw new Error('Accounts are not available right now.');
+    const duplicate = findDuplicate(input, itemsRef.current);
+    if (duplicate) throw new Error(duplicateMessage(duplicate));
     const saved = await savePriceItem(db, input);
     setItems((prev) => [...prev.filter((i) => i.id !== saved.id), saved]);
     track('price_item_saved', { category: saved.category, is_new: !input.id });

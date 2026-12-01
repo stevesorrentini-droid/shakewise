@@ -17,6 +17,7 @@ import {
   type PurchaseUnit,
 } from './costing';
 import { unitPriceOf, type PriceCategory, type PriceItem } from './price-list';
+import { parseAmount } from './parse';
 import type { IngredientRow, SavedCocktail } from './cocktails';
 
 export type MenuStatus = 'over' | 'on' | 'no_price' | 'no_cost';
@@ -47,12 +48,7 @@ export interface MenuLine {
 /** The usual pour when none is saved. Beer in cans or bottles is sold one at a time (no pour). */
 export const DEFAULT_MENU_POUR_OZ: Record<PriceCategory, number> = { spirit: 1.5, wine: 5, sake: 3, beer: 16 };
 
-const num = (s: string): number | null => {
-  const t = s.trim();
-  if (t === '') return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-};
+const num = (s: string): number | null => parseAmount(s);
 
 function finish(
   base: Omit<MenuLine, 'pct' | 'status' | 'suggested' | 'gain'>,
@@ -85,7 +81,7 @@ export function rowCost(r: IngredientRow, byId: Map<string, PriceItem>): number 
 export function cocktailLine(c: SavedCocktail, byId: Map<string, PriceItem> = new Map()): MenuLine {
   const costs = c.rows.map((r) => rowCost(r, byId));
   const cost = costs.length > 0 && costs.every((x) => x !== null) ? costs.reduce((a, b) => a + (b as number), 0) : null;
-  const targetPct = num(c.targetPct.replace('%', ''));
+  const targetPct = num(c.targetPct);
   const ownTarget = targetPct === null ? null : targetPct / 100;
   const targetOk = ownTarget !== null && isValidTarget(ownTarget);
   return finish({

@@ -23,6 +23,7 @@ import { SAMPLE_BOTTLES, hasExamplePrice } from '@/lib/sample-bottles';
 import { useCocktailStore, type Change } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
 import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
+import { amountProblem } from '@/lib/parse';
 
 const USE_UNITS: IngredientUnit[] = ['oz', 'ml', 'dash', 'each'];
 const BUY_UNITS: PurchaseUnit[] = ['ml', 'L', 'oz', 'dash', 'each'];
@@ -213,6 +214,7 @@ export default function CocktailCalculator() {
             <input
               className={inputClass + ' font-serif text-2xl'}
               value={selected.name}
+              maxLength={120}
               onChange={(e) => update({ name: e.target.value })}
               data-testid="cocktail-name"
             />
@@ -251,6 +253,7 @@ export default function CocktailCalculator() {
                   className={inputClass}
                   placeholder="e.g. Lime juice"
                   value={r.name}
+                  maxLength={120}
                   onChange={(e) => updateRow(r.id, { name: e.target.value })}
                   aria-label={`Ingredient ${i + 1} name`}
                 />
@@ -353,6 +356,11 @@ export default function CocktailCalculator() {
                 </div>
               </div>
 
+              {(amountProblem(r.quantity) ?? amountProblem(r.price) ?? amountProblem(r.size)) && (
+                <p className="text-xs text-bad xl:col-span-5" data-testid="ingredient-problem">
+                  {amountProblem(r.quantity) ?? amountProblem(r.price) ?? amountProblem(r.size)}
+                </p>
+              )}
               <div className="flex items-center justify-between xl:contents">
                 <span className="tabular-nums text-cream xl:text-right">
                   <span className="text-muted xl:hidden">Cost </span>

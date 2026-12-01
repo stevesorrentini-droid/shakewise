@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { parseAmount } from './parse';
 import { DEFAULT_TARGETS, type IngredientUnit, type PurchaseUnit } from './costing';
 import { friendlyDbError } from './price-list';
 
@@ -105,17 +106,15 @@ export interface CocktailRow {
 }
 
 function numberOrNull(text: string, min: number, max: number): number | null {
-  const cleaned = text.replace(/[$,%\s]/g, '');
-  if (cleaned === '') return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 100) / 100 : null;
+  const n = parseAmount(text);
+  return n !== null && n >= min && n <= max ? Math.round(n * 100) / 100 : null;
 }
 
 /** Builder -> database. Text that isn't a valid number is stored as empty rather than rejected. */
 export function toCocktailRow(c: SavedCocktail): CocktailRow {
   return {
     id: c.id,
-    name: c.name.slice(0, 120),
+    name: c.name.trim().slice(0, 120),
     ingredients: c.rows.slice(0, 60),
     sell_price: numberOrNull(c.sellPrice, 0, 100000),
     target_pct: numberOrNull(c.targetPct, 0.01, 99.99),
