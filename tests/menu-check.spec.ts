@@ -139,3 +139,24 @@ test.describe('Menu check-up (signed in)', () => {
     );
   });
 });
+
+test.describe('Menu check-up: the exact-target boundary', () => {
+  test('a cocktail at exactly its target cost % shows On target and no fix button', async ({ page }) => {
+    // Seed one cocktail on this device: $1.30 + $1.10 + $0.20 = $2.60 at $13 = exactly 20%
+    // (in JavaScript the sum is 2.6000000000000005, a float hair over).
+    await page.addInitScript(() => {
+      const ing = (id: string, name: string, price: string) => ({ id, name, quantity: '1', unit: 'each', price, size: '1', buyUnit: 'each' });
+      localStorage.setItem(
+        'shakewise.cocktails.v1',
+        JSON.stringify([{ id: 'edge', name: 'Exactly 20%', sellPrice: '13', targetPct: '20', rows: [ing('a', 'A', '1.3'), ing('b', 'B', '1.1'), ing('c', 'C', '0.2')] }]),
+      );
+    });
+    await openMenuCheck(page);
+    const edge = line(page, 'Exactly 20%');
+
+    await expect(edge.getByTestId('menu-line-pct')).toHaveText('20.0%');
+    await expect(edge.getByTestId('menu-line-status')).toHaveText('On target');
+    await expect(edge.getByTestId('menu-line-use-suggested')).toHaveCount(0);
+    await expect(page.getByTestId('menu-over-count')).toHaveText('0 of 1');
+  });
+});

@@ -130,3 +130,38 @@ test.describe('Menu check-up: ordering and totals', () => {
     expect(summarize([])).toMatchObject({ total: 0, checked: 0, overallPct: null, gainPerRound: 0 });
   });
 });
+
+test.describe('Menu check-up: exactly at target (the boundary)', () => {
+  // A drink AT its target cost % is on target, not over. Floating-point sums like
+  // 1.1 + 1.2 + 0.3 = 2.6000000000000005 must not tip it over (2.6 / 13 = 20%).
+  const atTarget: SavedCocktail = {
+    id: 'edge',
+    name: 'Exactly 20%',
+    sellPrice: '13',
+    targetPct: '20',
+    rows: [
+      ingredient('A', '1', 'each', '1.3', '1', 'each'),
+      ingredient('B', '1', 'each', '1.1', '1', 'each'),
+      ingredient('C', '1', 'each', '0.2', '1', 'each'),
+    ],
+  };
+
+  test('a cocktail whose cost is exactly 20% of its price is on target', () => {
+    const line = cocktailLine(atTarget);
+    expect(line.cost).toBe(2.6000000000000005); // a float hair over $2.60, so 20.000000000000004%
+    expect(line.status).toBe('on');
+    expect(line.gain).toBeNull();
+    expect(line.suggested).toBe(13); // already the right price
+  });
+
+  test('one cent over the target price point is over', () => {
+    const line = cocktailLine({ ...atTarget, sellPrice: '12.99' });
+    expect(line.status).toBe('over');
+    expect(line.suggested).toBe(13);
+  });
+
+  test('0% and 100%+ targets fall back to the 20% default instead of breaking', () => {
+    expect(cocktailLine({ ...atTarget, targetPct: '0' }).target).toBe(0.2);
+    expect(cocktailLine({ ...atTarget, targetPct: '150' }).target).toBe(0.2);
+  });
+});

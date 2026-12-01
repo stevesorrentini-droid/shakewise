@@ -28,12 +28,12 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**267 automated tests**, run with [Playwright](https://playwright.dev):
+**273 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 98 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 55 × 3 browsers = 165 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 101 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 56 × 3 browsers = 168 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 4 | The real payment and invoice routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 
@@ -98,7 +98,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 267 tests
+npm test                      # all 273 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```
