@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { normalizePriceItem, unitPriceOf, validatePriceItem, type PriceItemInput } from '../../src/lib/price-list';
+import { friendlyDbError, normalizePriceItem, unitPriceOf, validatePriceItem, type PriceItemInput } from '../../src/lib/price-list';
 
 const good: PriceItemInput = {
   name: 'Buffalo Trace',
@@ -89,5 +89,21 @@ test.describe('Beer on the price list', () => {
 
   test('units per case is dropped for anything that is not a case', () => {
     expect(normalizePriceItem({ ...good, units_per_case: 12 }).units_per_case).toBeNull();
+  });
+});
+
+test.describe('Database errors are shown in plain language', () => {
+  test('a missing column (code deployed before the database update) says the data is safe', () => {
+    expect(friendlyDbError('column price_items.format does not exist')).toBe(
+      'Shakewise is being updated. Your saved prices are safe. Try again in a few minutes.',
+    );
+  });
+
+  test('a permission error suggests signing in again', () => {
+    expect(friendlyDbError('permission denied for table price_items')).toContain('signing out and back in');
+  });
+
+  test('anything else passes through unchanged', () => {
+    expect(friendlyDbError('Something unusual')).toBe('Something unusual');
   });
 });

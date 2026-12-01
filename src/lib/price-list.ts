@@ -84,9 +84,27 @@ function toItem(row: Record<string, unknown>): PriceItem {
 
 const COLUMNS = 'id, name, category, type, format, size_ml, cost, units_per_case';
 
+/**
+ * Turns database errors into messages a bar manager can act on.
+ * A missing column or table means the app was deployed before the database was updated:
+ * the data is safe, it just can't be read until the update runs.
+ */
+export function friendlyDbError(message: string): string {
+  if (/column .* does not exist|relation .* does not exist|could not find the .* column/i.test(message)) {
+    return 'Shakewise is being updated. Your saved prices are safe. Try again in a few minutes.';
+  }
+  if (/permission denied/i.test(message)) {
+    return "Your account can't reach saved prices right now. Try signing out and back in.";
+  }
+  if (/failed to fetch|network/i.test(message)) {
+    return 'No connection. Check your internet and try again.';
+  }
+  return message;
+}
+
 export async function listPriceItems(db: SupabaseClient): Promise<PriceItem[]> {
   const { data, error } = await db.from('price_items').select(COLUMNS).order('type').order('name');
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyDbError(error.message));
   return (data ?? []).map(toItem);
 }
 
@@ -99,11 +117,11 @@ export async function savePriceItem(db: SupabaseClient, input: PriceItemInput): 
     ? db.from('price_items').update(fields).eq('id', id).select(COLUMNS).single()
     : db.from('price_items').insert(fields).select(COLUMNS).single();
   const { data, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyDbError(error.message));
   return toItem(data);
 }
 
 export async function deletePriceItem(db: SupabaseClient, id: string): Promise<void> {
   const { error } = await db.from('price_items').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyDbError(error.message));
 }

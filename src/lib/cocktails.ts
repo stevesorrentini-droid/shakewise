@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DEFAULT_TARGETS, type IngredientUnit, type PurchaseUnit } from './costing';
+import { friendlyDbError } from './price-list';
 
 export interface IngredientRow {
   id: string;
@@ -136,7 +137,7 @@ const COLUMNS = 'id, name, ingredients, sell_price, target_pct';
 
 export async function listAccountCocktails(db: SupabaseClient): Promise<SavedCocktail[]> {
   const { data, error } = await db.from('cocktails').select(COLUMNS).order('created_at');
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyDbError(error.message));
   return (data ?? []).map((r) => fromCocktailRow(r as CocktailRow));
 }
 
@@ -144,10 +145,10 @@ export async function listAccountCocktails(db: SupabaseClient): Promise<SavedCoc
 export async function saveAccountCocktails(db: SupabaseClient, list: SavedCocktail[]): Promise<void> {
   if (list.length === 0) return;
   const { error } = await db.from('cocktails').upsert(list.map(toCocktailRow), { onConflict: 'id' });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyDbError(error.message));
 }
 
 export async function deleteAccountCocktail(db: SupabaseClient, id: string): Promise<void> {
   const { error } = await db.from('cocktails').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(friendlyDbError(error.message));
 }

@@ -45,7 +45,15 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 2. **Database permission error the mocks couldn't catch.** All unit and mocked tests passed, but the first real sign-in failed with `permission denied for table price_items`. Newer Supabase projects don't grant table access automatically. I added the `grant` to the setup SQL, so a fresh environment works the first time. **Mocks prove your code; only the real system proves your setup.**
 3. **Duplicate cocktails caught by a test.** On first sign-in, device cocktails move into the account. A test found that a double page load uploaded two copies of the example, because each load created a new random id. Fixed by uploading one stable device list (same ids, so a second upload can't duplicate), with a regression test that reloads the page.
 4. **Silent email validation on phones.** The browser's built-in email check blocked the form without showing the app's error message. The test failed because the message never appeared. Fixed with `noValidate` so the app's own message always shows.
-5. **Safari-only flaky tests.** Three WebKit tests typed before React finished hydrating, so keystrokes were lost. The page now sets `data-hydrated="true"` once it's interactive, and every test waits for it (`tests/helpers.ts`).
+5. **Deployed code before the database update.** A new release read a `format` column that didn't exist yet, so saved prices stopped loading on the live site. No data was lost. I ran the migration and the site recovered without a redeploy. Two changes since: migrations run **before** the push (see the checklist below), and database errors now show a plain message ("Shakewise is being updated. Your saved prices are safe.") instead of a raw SQL error.
+6. **Safari-only flaky tests.** Three WebKit tests typed before React finished hydrating, so keystrokes were lost. The page now sets `data-hydrated="true"` once it's interactive, and every test waits for it (`tests/helpers.ts`).
+
+### Release checklist
+
+1. Run any new `supabase/*.sql` file in the Supabase SQL Editor **first**
+2. `npm test`: everything passes in all three browsers
+3. `git push` (Vercel deploys automatically)
+4. `npm run test:live`: smoke test the live site
 
 ## Tech stack
 
