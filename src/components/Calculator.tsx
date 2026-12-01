@@ -5,6 +5,7 @@ import { track } from '@/lib/analytics';
 import { CATEGORY_LABELS } from '@/lib/bottle-types';
 import type { PriceCategory, PriceItem } from '@/lib/price-list';
 import AddBottleDialog from './AddBottleDialog';
+import InvoiceScanner from './InvoiceScanner';
 import { usePriceList } from './usePriceList';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
@@ -17,7 +18,7 @@ const TABS = [
   { key: 'sake', label: 'Sake', testId: 'tab-sake' },
   { key: 'beer', label: 'Beer', testId: 'tab-beer' },
   { key: 'cocktails', label: 'Cocktails', testId: 'tab-cocktails' },
-  { key: 'menu', label: 'Menu check-up', testId: 'tab-menu' },
+  { key: 'menu', label: 'Menu check-up', short: 'Menu', testId: 'tab-menu' },
 ] as const;
 
 type TabKey = (typeof TABS)[number]['key'];
@@ -41,6 +42,7 @@ export default function Calculator() {
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   const priceList = usePriceList();
   const [adding, setAdding] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [justAdded, setJustAdded] = useState<PriceItem | null>(null);
 
   function openAdd() {
@@ -60,7 +62,30 @@ export default function Calculator() {
 
   return (
     <div className="flex flex-col gap-8" data-hydrated={hydrated ? 'true' : 'false'}>
-      <nav className="flex gap-6 overflow-x-auto border-b border-line" role="tablist">
+      {priceList.signedIn && (
+        <div className="-mb-4 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setScanning(true);
+              track('invoice_scan_opened', { from_tab: tab });
+            }}
+            className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
+            data-testid="invoice-open"
+          >
+            Scan an invoice
+          </button>
+          <button
+            type="button"
+            onClick={openAdd}
+            className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
+            data-testid="add-bottle-open"
+          >
+            + Add a bottle
+          </button>
+        </div>
+      )}
+      <nav className="flex gap-4 overflow-x-auto border-b border-line sm:gap-6" role="tablist">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -74,23 +99,20 @@ export default function Calculator() {
             }}
             data-testid={t.testId}
             className={
-              '-mb-px shrink-0 border-b-2 pb-3 text-sm tracking-wide transition-colors ' +
+              '-mb-px shrink-0 border-b-2 pb-3 text-sm transition-colors sm:tracking-wide ' +
               (tab === t.key ? 'border-brass text-cream' : 'border-transparent text-muted hover:text-cream')
             }
           >
-            {t.label}
+            {'short' in t ? (
+              <>
+                <span className="sm:hidden">{t.short}</span>
+                <span className="hidden sm:inline">{t.label}</span>
+              </>
+            ) : (
+              t.label
+            )}
           </button>
         ))}
-        {priceList.signedIn && (
-          <button
-            type="button"
-            onClick={openAdd}
-            className="mb-2 ml-auto shrink-0 rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
-            data-testid="add-bottle-open"
-          >
-            + Add a bottle
-          </button>
-        )}
       </nav>
 
       {/* key= gives each category its own fresh calculator */}
@@ -107,6 +129,7 @@ export default function Calculator() {
       {tab === 'cocktails' && <CocktailCalculator />}
       {tab === 'menu' && <MenuCheck />}
 
+      {scanning && <InvoiceScanner onClose={() => setScanning(false)} />}
       {adding && <AddBottleDialog initialCategory={CATEGORY_FOR[tab]} onClose={() => setAdding(false)} onSaved={added} />}
     </div>
   );

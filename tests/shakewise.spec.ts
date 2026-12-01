@@ -115,6 +115,14 @@ test.describe('Phones', () => {
     }
   });
 
+  test('all six tabs fit across an iPhone screen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page);
+    const [scroll, visible] = await page.getByRole('tablist').evaluate((e) => [e.scrollWidth, e.clientWidth]);
+    expect(scroll).toBeLessThanOrEqual(visible);
+    expect(await page.getByTestId('tab-menu').innerText()).toBe('Menu'); // the visible label on phones
+  });
+
   test('every cocktail ingredient field fits on a phone without scrolling sideways', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await openApp(page);

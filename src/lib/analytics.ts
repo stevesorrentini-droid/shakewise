@@ -22,6 +22,10 @@ type Events = {
   add_bottle_opened: { from_tab: string };
   cocktail_bottle_added: { source: 'price_list' | 'example'; category: string };
   menu_price_set: { source: 'cocktail' | 'price_list'; how: 'typed' | 'suggested' };
+  invoice_scan_opened: { from_tab: string };
+  invoice_scan_started: { kind: 'photo' | 'pdf' };
+  invoice_scan_read: { lines: number; seconds: number };
+  invoice_scan_saved: { added: number; updated: number; failed: number };
   upgrade_clicked: Record<string, never>;
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

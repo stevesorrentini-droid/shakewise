@@ -1,0 +1,91 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type { InvoiceMediaType } from '../invoice';
+
+/**
+ * Reads a distributor invoice (photo or PDF) with Claude and returns the raw lines.
+ * Server only: needs ANTHROPIC_API_KEY (secret). INVOICE_AI_MODEL can switch models.
+ * The result is cleaned by cleanInvoice() in src/lib/invoice.ts before anyone sees it.
+ */
+
+export const DEFAULT_INVOICE_MODEL = 'claude-sonnet-5-5';
+
+let client: Anthropic | null = null;
+export function getAnthropic(): Anthropic | null {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  client ??= new Anthropic({ apiKey: key });
+  return client;
+}
+
+const SYSTEM = `You read beverage distributor invoices for a bar or restaurant and copy out every product line.
+
+Rules:
+- One entry per product line. Skip totals, taxes, deposits and delivery fees, or mark them category "other".
+- name: brand and product as a bartender would say it (e.g. "Buffalo Trace", "Tito's Vodka", "Kim Crawford Sauvignon Blanc"). Leave out sizes, pack counts and item codes.
+- category: spirit, wine, sake, beer, or other (mixers, syrups, garnish, non-drinks, fees).
+- type: the style a bar groups it by, e.g. Bourbon, Tequila, Gin, Red, White, Sparkling, Junmai, IPA, Lager. Empty if unknown.
+- size_ml: size of ONE bottle or can in millilitres (1.75L = 1750, 1L = 1000, 12 oz = 355). For a keg, the keg size (1/2 bbl = 58673.84, 1/4 bbl = 29336.92, 1/6 bbl = 19534.43).
+- format: "keg" for draft kegs; "case" for beer bought as a case/pack of cans or bottles; otherwise "bottle".
+- price: for format "bottle", the price of ONE bottle (if only a case price is shown, divide by the bottles per case). For "case", the price of the whole case. For "keg", the price of one keg. Use the price after any line discount, before tax and deposits. A plain number, no $ sign.
+- units_per_case: bottles or cans per case, only for format "case".
+- quantity: how many were ordered (bottles, cases or kegs), if shown.
+- note: a few plain words when something is unclear (e.g. "price hard to read", "size not shown"). Empty otherwise.
+Never invent a price or size you cannot see; leave it out and say so in note.`;
+
+export const INVOICE_TOOL = {
+  name: 'record_invoice',
+  description: 'Record the vendor, date and every product line read from the invoice.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      vendor: { type: 'string', description: 'Distributor name' },
+      invoice_date: { type: 'string', description: 'Invoice date as printed' },
+      lines: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            category: { type: 'string', enum: ['spirit', 'wine', 'sake', 'beer', 'other'] },
+            type: { type: 'string' },
+            size_ml: { type: 'number' },
+            format: { type: 'string', enum: ['bottle', 'case', 'keg'] },
+            price: { type: 'number' },
+            units_per_case: { type: 'integer' },
+            quantity: { type: 'number' },
+            note: { type: 'string' },
+          },
+          required: ['name', 'category', 'format'],
+        },
+      },
+    },
+    required: ['lines'],
+  },
+};
+
+/** Pulls the tool input out of Claude's reply. Throws when there isn't one. */
+export function invoiceFromResponse(message: { content: Array<{ type: string; name?: string; input?: unknown }> }) {
+  const block = message.content.find((b) => b.type === 'tool_use' && b.name === INVOICE_TOOL.name);
+  if (!block) throw new Error('The invoice could not be read.');
+  return block.input;
+}
+
+export async function readInvoiceWithAI(
+  ai: Anthropic,
+  file: { base64: string; mediaType: InvoiceMediaType },
+): Promise<unknown> {
+  const source =
+    file.mediaType === 'application/pdf'
+      ? ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.base64 } } as const)
+      : ({ type: 'image', source: { type: 'base64', media_type: file.mediaType, data: file.base64 } } as const);
+
+  const message = await ai.messages.create({
+    model: process.env.INVOICE_AI_MODEL || DEFAULT_INVOICE_MODEL,
+    max_tokens: 8000,
+    system: SYSTEM,
+    tools: [INVOICE_TOOL],
+    tool_choice: { type: 'tool', name: INVOICE_TOOL.name },
+    messages: [{ role: 'user', content: [source, { type: 'text', text: 'Read this invoice.' }] }],
+  });
+  return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);
+}
