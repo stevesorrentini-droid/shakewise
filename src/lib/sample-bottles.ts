@@ -74,3 +74,11 @@ export function typesOf(bottles: SampleBottle[]): string[] {
 export function groupByType(bottles: SampleBottle[]): { type: string; bottles: SampleBottle[] }[] {
   return typesOf(bottles).map((type) => ({ type, bottles: bottles.filter((b) => b.type === type) }));
 }
+
+/** True when a row still has an example bottle's made-up price (so the screen can say "enter yours"). */
+export function hasExamplePrice(r: { name: string; price: string; size: string; priceItemId?: string }): boolean {
+  if (r.priceItemId) return false;
+  return SAMPLE_BOTTLES.some(
+    (b) => b.name === r.name.trim() && Number(r.price) === b.cost && Number(r.size) === b.sizeMl,
+  );
+}

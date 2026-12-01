@@ -1,5 +1,15 @@
 import { test, expect } from '@playwright/test';
-import { exampleOldFashioned, fromCocktailRow, newId, toCocktailRow } from '../../src/lib/cocktails';
+import {
+  addBottleToRows,
+  blankCocktail,
+  exampleOldFashioned,
+  fillFromBottle,
+  fromCocktailRow,
+  ingredient,
+  newId,
+  toCocktailRow,
+} from '../../src/lib/cocktails';
+import { hasExamplePrice } from '../../src/lib/sample-bottles';
 
 test.describe('Cocktail sync: builder <-> database', () => {
   test('a cocktail survives the round trip unchanged', () => {
@@ -29,5 +39,46 @@ test.describe('Cocktail sync: builder <-> database', () => {
 
   test('new ids are UUIDs, which the database requires', () => {
     expect(newId()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
+test.describe('Adding bottles to a cocktail', () => {
+  const bourbon = { name: 'Buffalo Trace', category: 'spirit', cost: 28, sizeMl: 750 };
+
+  test('a bottle fills a blank row with 1.5 oz of a spirit and the bottle price', () => {
+    const row = fillFromBottle(ingredient('', '', 'oz', '', '750', 'ml'), bourbon);
+    expect(row).toMatchObject({ name: 'Buffalo Trace', quantity: '1.5', unit: 'oz', price: '28', size: '750', buyUnit: 'ml' });
+    expect(row.priceItemId).toBeUndefined();
+  });
+
+  test('an amount already typed is kept, and non-spirits default to 1 oz', () => {
+    expect(fillFromBottle(ingredient('', '2', 'oz', '', '', 'ml'), bourbon).quantity).toBe('2');
+    expect(fillFromBottle(ingredient('', '', 'oz', '', '', 'ml'), { ...bourbon, category: 'wine' }).quantity).toBe('1');
+  });
+
+  test('a dash or each amount switches to oz, since a bottle is poured', () => {
+    expect(fillFromBottle(ingredient('', '', 'dash', '', '', 'dash'), bourbon).unit).toBe('oz');
+  });
+
+  test('your own bottle stays linked to the price list', () => {
+    expect(fillFromBottle(ingredient('', '', 'oz', '', '', 'ml'), { ...bourbon, priceItemId: 'row-1' }).priceItemId).toBe(
+      'row-1',
+    );
+  });
+
+  test('"+ Add" fills the blank row a new cocktail starts with, then adds new rows', () => {
+    const start = blankCocktail().rows;
+    const once = addBottleToRows(start, bourbon);
+    expect(once).toHaveLength(1);
+    expect(once[0].name).toBe('Buffalo Trace');
+    const twice = addBottleToRows(once, { ...bourbon, name: 'Tanqueray' });
+    expect(twice.map((r) => r.name)).toEqual(['Buffalo Trace', 'Tanqueray']);
+  });
+
+  test('example prices are recognized until you type your own', () => {
+    const row = fillFromBottle(ingredient('', '', 'oz', '', '', 'ml'), bourbon);
+    expect(hasExamplePrice(row)).toBe(true);
+    expect(hasExamplePrice({ ...row, price: '26.5' })).toBe(false);
+    expect(hasExamplePrice({ ...row, priceItemId: 'row-1' })).toBe(false);
   });
 });

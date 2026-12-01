@@ -152,3 +152,42 @@ export async function deleteAccountCocktail(db: SupabaseClient, id: string): Pro
   const { error } = await db.from('cocktails').delete().eq('id', id);
   if (error) throw new Error(friendlyDbError(error.message));
 }
+
+// ---------- Adding bottles to a spec ----------
+
+/** A bottle chosen for a cocktail: from the venue's price list (linked) or an example. */
+export interface BottleChoice {
+  name: string;
+  category: string;
+  /** Cost of one unit (a bottle, a keg, or one can from a case) and that unit's size. */
+  cost: number;
+  sizeMl: number;
+  /** Set for the venue's own bottles: the ingredient then follows price-list changes. */
+  priceItemId?: string;
+}
+
+/** A row nobody has typed into yet (a new cocktail starts with one). */
+export function isBlankRow(r: IngredientRow): boolean {
+  return !r.name.trim() && !r.quantity.trim() && !r.price.trim();
+}
+
+/** Fills a row from a bottle. Keeps an amount already typed; otherwise 1.5 oz of a spirit, 1 oz of anything else. */
+export function fillFromBottle(r: IngredientRow, b: BottleChoice): IngredientRow {
+  return {
+    ...r,
+    name: b.name,
+    price: String(Math.round(b.cost * 10000) / 10000),
+    size: String(b.sizeMl),
+    buyUnit: 'ml',
+    unit: r.unit === 'oz' || r.unit === 'ml' ? r.unit : 'oz',
+    quantity: r.quantity.trim() ? r.quantity : b.category === 'spirit' ? '1.5' : '1',
+    priceItemId: b.priceItemId,
+  };
+}
+
+/** "+ Add a bottle": fills the last row if it's still blank, otherwise adds a new row. */
+export function addBottleToRows(rows: IngredientRow[], b: BottleChoice): IngredientRow[] {
+  const last = rows[rows.length - 1];
+  if (last && isBlankRow(last)) return [...rows.slice(0, -1), fillFromBottle(last, b)];
+  return [...rows, fillFromBottle(ingredient('', '', 'oz', '', '750', 'ml'), b)];
+}

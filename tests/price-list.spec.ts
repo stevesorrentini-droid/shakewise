@@ -124,6 +124,23 @@ test.describe('Cocktails use your price list', () => {
     await expect(page.getByTestId('cocktail-cost-per-serving')).toHaveText('$2.72');
   });
 
+  test('"+ Add from your bottles" adds your saved bottle, linked, at your price', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, [
+      { id: 'row-1', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', size_ml: 750, cost: 26.5 },
+    ]);
+    await openApp(page);
+    await page.getByTestId('tab-cocktails').click();
+    await page.getByTestId('new-cocktail').click();
+
+    await expect(page.getByTestId('add-bottle-to-cocktail')).toContainText('+ Add from your bottles');
+    await page.getByTestId('add-bottle-to-cocktail').selectOption({ label: 'Buffalo Trace · $26.50' });
+
+    // 1.5 oz at $26.50 per 750 ml = $1.57, and it follows price-list changes.
+    await expect(page.getByTestId('linked-bottle')).toBeVisible();
+    await expect(page.getByTestId('cocktail-cost-per-serving')).toHaveText('$1.57');
+  });
+
   test('typing a price by hand unlinks the ingredient', async ({ page }) => {
     await signInAs(page, 'manager@testbar.com');
     await mockPriceItems(page, [

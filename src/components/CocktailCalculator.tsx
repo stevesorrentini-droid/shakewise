@@ -9,7 +9,17 @@ import {
 } from '@/lib/costing';
 import { track } from '@/lib/analytics';
 import { unitPriceOf, type PriceItem } from '@/lib/price-list';
-import { blankCocktail, exampleOldFashioned, ingredient, type IngredientRow, type SavedCocktail } from '@/lib/cocktails';
+import {
+  addBottleToRows,
+  blankCocktail,
+  exampleOldFashioned,
+  fillFromBottle,
+  ingredient,
+  type BottleChoice,
+  type IngredientRow,
+  type SavedCocktail,
+} from '@/lib/cocktails';
+import { SAMPLE_BOTTLES, hasExamplePrice } from '@/lib/sample-bottles';
 import { useCocktailStore, type Change } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
 import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
@@ -17,7 +27,51 @@ import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 const USE_UNITS: IngredientUnit[] = ['oz', 'ml', 'dash', 'each'];
 const BUY_UNITS: PurchaseUnit[] = ['ml', 'L', 'oz', 'dash', 'each'];
 
-const CATEGORY_LABEL: Record<PriceItem['category'], string> = { spirit: 'Spirits', wine: 'Wine', sake: 'Sake', beer: 'Beer' };
+const CATEGORY_LABEL: Record<PriceItem['category'], string> = { spirit: 'spirits', wine: 'wine', sake: 'sake', beer: 'beer' };
+const CATEGORIES = ['spirit', 'wine', 'sake', 'beer'] as const;
+
+/** Input style without the full-width rule, for fields that set their own width. */
+const fieldClass = inputClass.replace('w-full ', '');
+
+/** Columns of one ingredient on wide screens: name, amount, purchase, cost, remove. */
+const ROW_GRID = 'xl:grid-cols-[minmax(0,1fr)_160px_280px_64px_24px] xl:gap-2';
+
+/**
+ * The bottles you can add to a spec: your price list first (when signed in), then the examples.
+ * Option values are "mine:<id>" or "example:<id>".
+ */
+function BottleOptions({ mine }: { mine: PriceItem[] }) {
+  return (
+    <>
+      {CATEGORIES.map((cat) => {
+        const options = mine.filter((item) => item.category === cat);
+        if (options.length === 0) return null;
+        return (
+          <optgroup key={`mine-${cat}`} label={`Your ${CATEGORY_LABEL[cat]}`}>
+            {options.map((item) => (
+              <option key={item.id} value={`mine:${item.id}`}>
+                {item.name} · {formatMoney(item.cost)}
+              </option>
+            ))}
+          </optgroup>
+        );
+      })}
+      {CATEGORIES.map((cat) => {
+        const options = SAMPLE_BOTTLES.filter((b) => b.category === cat);
+        if (options.length === 0) return null;
+        return (
+          <optgroup key={`example-${cat}`} label={`Example ${CATEGORY_LABEL[cat]} (sample prices)`}>
+            {options.map((b) => (
+              <option key={b.id} value={`example:${b.id}`}>
+                {b.name} · {formatMoney(b.cost)} (example)
+              </option>
+            ))}
+          </optgroup>
+        );
+      })}
+    </>
+  );
+}
 
 /**
  * A linked ingredient always uses the bottle's current price and size from the
@@ -82,20 +136,39 @@ export default function CocktailCalculator() {
   const rows = selected.rows.map((r) => withListPrice(r, byId));
   const costs = rows.map(rowCost);
 
-  function linkRow(rowId: string, itemId: string) {
-    const item = byId.get(itemId);
-    if (!item) return;
+  /** Turns a picker value ("mine:<id>" / "example:<id>") into a bottle. */
+  function choiceFrom(value: string): BottleChoice | null {
+    const split = value.indexOf(':');
+    const source = value.slice(0, split);
+    const id = value.slice(split + 1);
+    if (source === 'mine') {
+      const item = byId.get(id);
+      if (!item) return null;
+      const unit = unitPriceOf(item);
+      return { name: item.name, category: item.category, cost: unit.cost, sizeMl: unit.sizeMl, priceItemId: item.id };
+    }
+    const sample = SAMPLE_BOTTLES.find((b) => b.id === id);
+    return sample ? { name: sample.name, category: sample.category, cost: sample.cost, sizeMl: sample.sizeMl } : null;
+  }
+
+  function trackChoice(b: BottleChoice) {
+    track('cocktail_bottle_added', { source: b.priceItemId ? 'price_list' : 'example', category: b.category });
+    if (b.priceItemId) track('cocktail_ingredient_linked', { category: b.category });
+  }
+
+  function chooseForRow(rowId: string, value: string) {
+    const b = choiceFrom(value);
     const current = selected.rows.find((x) => x.id === rowId);
-    const unit = unitPriceOf(item);
-    updateRow(rowId, {
-      priceItemId: item.id,
-      name: item.name,
-      price: String(unit.cost),
-      size: String(unit.sizeMl),
-      buyUnit: 'ml',
-      unit: current && (current.unit === 'oz' || current.unit === 'ml') ? current.unit : 'oz',
-    });
-    track('cocktail_ingredient_linked', { category: item.category });
+    if (!b || !current) return;
+    updateRow(rowId, fillFromBottle(current, b));
+    trackChoice(b);
+  }
+
+  function addBottle(value: string) {
+    const b = choiceFrom(value);
+    if (!b) return;
+    update({ rows: addBottleToRows(selected.rows, b) });
+    trackChoice(b);
   }
   const firstError = costs.find((c) => c.error)?.error ?? null;
   const allFilled = costs.length > 0 && costs.every((c) => c.value !== null);
@@ -132,7 +205,8 @@ export default function CocktailCalculator() {
         <SyncNote status={store.status} error={store.error} />
       </aside>
 
-      <div className="flex flex-col gap-5">
+      {/* min-w-0 lets the ingredient table scroll inside its box instead of widening the whole page on phones. */}
+      <div className="flex min-w-0 flex-col gap-5">
         <div className="flex items-end gap-3">
           <label className="flex flex-1 flex-col gap-1.5 text-sm">
             <span className="text-muted">Cocktail name</span>
@@ -154,153 +228,173 @@ export default function CocktailCalculator() {
           </button>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-line">
-          <table className="w-full min-w-[920px] text-sm">
-            <thead className="bg-panel text-left text-xs uppercase tracking-wider text-muted">
-              <tr>
-                <th className="px-3 py-2 font-medium">Ingredient</th>
-                <th className="px-3 py-2 font-medium">Amount</th>
-                <th className="px-3 py-2 font-medium">You buy it at</th>
-                <th className="px-3 py-2 text-right font-medium">Cost</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={r.id} className="border-t border-line align-middle" data-testid="ingredient-row">
-                  <td className="px-3 py-2">
-                    <input
-                      className={inputClass + ' min-w-[200px]'}
-                      placeholder="e.g. Lime juice"
-                      value={r.name}
-                      onChange={(e) => updateRow(r.id, { name: e.target.value })}
-                      aria-label={`Ingredient ${i + 1} name`}
-                    />
-                    {priceList.signedIn && priceList.items.length > 0 && (
-                      r.priceItemId && byId.has(r.priceItemId) ? (
-                        <div className="mt-1 flex items-center gap-2 text-xs" data-testid="linked-bottle">
-                          <span className="text-good">Linked to your price list</span>
-                          <button
-                            type="button"
-                            className="text-muted hover:text-cream"
-                            onClick={() => updateRow(r.id, { priceItemId: undefined, price: r.price, size: r.size, buyUnit: r.buyUnit })}
-                            data-testid="unlink-bottle"
-                          >
-                            Unlink
-                          </button>
-                        </div>
-                      ) : (
-                        <select
-                          className="mt-1 w-full bg-transparent text-xs text-brass focus:outline-none"
-                          value=""
-                          onChange={(e) => linkRow(r.id, e.target.value)}
-                          aria-label={`Ingredient ${i + 1}: use a bottle from my price list`}
-                          data-testid="link-bottle-select"
-                        >
-                          <option value="">Use a bottle from my list…</option>
-                          {(['spirit', 'wine', 'sake', 'beer'] as const).map((cat) => {
-                            const options = priceList.items.filter((item) => item.category === cat);
-                            if (options.length === 0) return null;
-                            return (
-                              <optgroup key={cat} label={CATEGORY_LABEL[cat]}>
-                                {options.map((item) => (
-                                  <option key={item.id} value={item.id}>
-                                    {item.name} · {formatMoney(item.cost)}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            );
-                          })}
-                        </select>
-                      )
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex gap-1.5">
-                      <input
-                        className={inputClass + ' w-20'}
-                        inputMode="decimal"
-                        placeholder="0.75"
-                        value={r.quantity}
-                        onChange={(e) => updateRow(r.id, { quantity: e.target.value })}
-                        aria-label={`Ingredient ${i + 1} amount`}
-                      />
-                      <select
-                        className={inputClass + ' w-24 min-w-[88px]'}
-                        value={r.unit}
-                        onChange={(e) => updateRow(r.id, { unit: e.target.value as IngredientUnit })}
-                        aria-label={`Ingredient ${i + 1} unit`}
-                      >
-                        {USE_UNITS.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-muted">$</span>
-                      <input
-                        className={inputClass + ' w-24 min-w-[88px]'}
-                        inputMode="decimal"
-                        placeholder="28"
-                        value={r.price}
-                        onChange={(e) => updateRow(r.id, { price: e.target.value, priceItemId: undefined })}
-                        aria-label={`Ingredient ${i + 1} price`}
-                      />
-                      <span className="text-muted">for</span>
-                      <input
-                        className={inputClass + ' w-20'}
-                        inputMode="decimal"
-                        placeholder="750"
-                        value={r.size}
-                        onChange={(e) => updateRow(r.id, { size: e.target.value, priceItemId: undefined })}
-                        aria-label={`Ingredient ${i + 1} purchase size`}
-                      />
-                      <select
-                        className={inputClass + ' w-24 min-w-[88px]'}
-                        value={r.buyUnit}
-                        onChange={(e) => updateRow(r.id, { buyUnit: e.target.value as PurchaseUnit, priceItemId: undefined })}
-                        aria-label={`Ingredient ${i + 1} purchase unit`}
-                      >
-                        {BUY_UNITS.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums text-cream">
-                    {costs[i].value !== null ? formatMoney(costs[i].value as number) : '—'}
-                  </td>
-                  <td className="px-3 py-2 text-right">
+        {/* Phones and tablets: one card per ingredient. Wide screens: a table-like grid. */}
+        <div className="flex flex-col gap-3 xl:gap-0 xl:overflow-hidden xl:rounded-xl xl:border xl:border-line">
+          <div className={'hidden bg-panel px-3 py-2 text-xs uppercase tracking-wider text-muted xl:grid ' + ROW_GRID}>
+            <span>Ingredient</span>
+            <span>Amount</span>
+            <span>You buy it at</span>
+            <span className="text-right">Cost</span>
+            <span />
+          </div>
+          {rows.map((r, i) => (
+            <div
+              key={r.id}
+              className={
+                'grid grid-cols-1 gap-3 rounded-xl border border-line bg-ink p-3 text-sm xl:items-center xl:rounded-none xl:border-0 xl:border-t xl:px-3 xl:py-2 ' +
+                ROW_GRID
+              }
+              data-testid="ingredient-row"
+            >
+              <div className="min-w-0">
+                <input
+                  className={inputClass}
+                  placeholder="e.g. Lime juice"
+                  value={r.name}
+                  onChange={(e) => updateRow(r.id, { name: e.target.value })}
+                  aria-label={`Ingredient ${i + 1} name`}
+                />
+                {r.priceItemId && byId.has(r.priceItemId) ? (
+                  <div className="mt-1 flex items-center gap-2 text-xs" data-testid="linked-bottle">
+                    <span className="text-good">Linked to your price list</span>
                     <button
                       type="button"
-                      onClick={() => update({ rows: selected.rows.filter((x) => x.id !== r.id) })}
-                      disabled={selected.rows.length <= 1}
-                      className="px-2 text-muted hover:text-bad disabled:opacity-30"
-                      aria-label={`Remove ingredient ${i + 1}`}
+                      className="text-muted hover:text-cream"
+                      onClick={() => updateRow(r.id, { priceItemId: undefined, price: r.price, size: r.size, buyUnit: r.buyUnit })}
+                      data-testid="unlink-bottle"
                     >
-                      ×
+                      Unlink
                     </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                ) : (
+                  <>
+                    <select
+                      className="mt-1.5 w-full min-w-0 rounded-md border border-line bg-panel px-2 py-1 text-xs text-brass focus:border-brass focus:outline-none"
+                      value=""
+                      onChange={(e) => chooseForRow(r.id, e.target.value)}
+                      aria-label={`Ingredient ${i + 1}: choose a bottle`}
+                      data-testid="link-bottle-select"
+                    >
+                      <option value="">
+                        {priceList.signedIn && priceList.items.length > 0
+                          ? 'Choose from your bottles or examples…'
+                          : 'Choose an example bottle…'}
+                      </option>
+                      <BottleOptions mine={priceList.signedIn ? priceList.items : []} />
+                    </select>
+                    {hasExamplePrice(r) && (
+                      <p className="mt-1 text-xs text-warn" data-testid="example-price-note">
+                        Example price. Enter your invoice price.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div>
+                <span className="mb-1 block text-xs text-muted xl:hidden">Amount</span>
+                <div className="flex gap-1.5">
+                  <input
+                    className={fieldClass + ' min-w-0 flex-1'}
+                    inputMode="decimal"
+                    placeholder="0.75"
+                    value={r.quantity}
+                    onChange={(e) => updateRow(r.id, { quantity: e.target.value })}
+                    aria-label={`Ingredient ${i + 1} amount`}
+                  />
+                  <select
+                    className={fieldClass + ' w-24 shrink-0'}
+                    value={r.unit}
+                    onChange={(e) => updateRow(r.id, { unit: e.target.value as IngredientUnit })}
+                    aria-label={`Ingredient ${i + 1} unit`}
+                  >
+                    {USE_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <span className="mb-1 block text-xs text-muted xl:hidden">You buy it at</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-muted">$</span>
+                  <input
+                    className={fieldClass + ' min-w-0 flex-1'}
+                    inputMode="decimal"
+                    placeholder="28"
+                    value={r.price}
+                    onChange={(e) => updateRow(r.id, { price: e.target.value, priceItemId: undefined })}
+                    aria-label={`Ingredient ${i + 1} price`}
+                  />
+                  <span className="text-muted">for</span>
+                  <input
+                    className={fieldClass + ' min-w-0 flex-1'}
+                    inputMode="decimal"
+                    placeholder="750"
+                    value={r.size}
+                    onChange={(e) => updateRow(r.id, { size: e.target.value, priceItemId: undefined })}
+                    aria-label={`Ingredient ${i + 1} purchase size`}
+                  />
+                  <select
+                    className={fieldClass + ' w-20 shrink-0'}
+                    value={r.buyUnit}
+                    onChange={(e) => updateRow(r.id, { buyUnit: e.target.value as PurchaseUnit, priceItemId: undefined })}
+                    aria-label={`Ingredient ${i + 1} purchase unit`}
+                  >
+                    {BUY_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between xl:contents">
+                <span className="tabular-nums text-cream xl:text-right">
+                  <span className="text-muted xl:hidden">Cost </span>
+                  {costs[i].value !== null ? formatMoney(costs[i].value as number) : '—'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => update({ rows: selected.rows.filter((x) => x.id !== r.id) })}
+                  disabled={selected.rows.length <= 1}
+                  className="px-2 text-muted hover:text-bad disabled:opacity-30 xl:px-0"
+                  aria-label={`Remove ingredient ${i + 1}`}
+                >
+                  <span className="xl:hidden">Remove</span>
+                  <span className="hidden text-lg xl:inline">×</span>
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => update({ rows: [...selected.rows, ingredient('', '', 'oz', '', '750', 'ml')] })}
-          className="w-fit text-sm font-medium text-brass hover:underline"
-          data-testid="add-ingredient"
-        >
-          + Add ingredient
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            className="w-full min-w-0 rounded-md border border-brass/60 bg-panel px-3 py-2.5 text-sm font-medium text-brass focus:border-brass focus:outline-none sm:w-72"
+            value=""
+            onChange={(e) => addBottle(e.target.value)}
+            aria-label="Add a bottle to this cocktail"
+            data-testid="add-bottle-to-cocktail"
+          >
+            <option value="">
+              {priceList.signedIn && priceList.items.length > 0 ? '+ Add from your bottles' : '+ Add an example bottle'}
+            </option>
+            <BottleOptions mine={priceList.signedIn ? priceList.items : []} />
+          </select>
+          <button
+            type="button"
+            onClick={() => update({ rows: [...selected.rows, ingredient('', '', 'oz', '', '750', 'ml')] })}
+            className="w-fit text-sm font-medium text-brass hover:underline"
+            data-testid="add-ingredient"
+          >
+            + Add ingredient by hand
+          </button>
+        </div>
 
         {firstError && <p className="text-sm text-bad">{firstError}</p>}
 

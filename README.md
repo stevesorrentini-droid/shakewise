@@ -19,19 +19,19 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Sign in with an email link** | No passwords |
 | **Saved price list** | Save bottles at your real invoice price; private to each account |
 | **Add a bottle** | Pick spirits, wine, sake or beer, then the type (or type your own), name, size and cost. Beer can be a draft keg or a case of bottles/cans |
-| **Linked cocktail specs** | Ingredients can link to the price list, so a distributor price change reprices every cocktail that uses that bottle |
+| **Linked cocktail specs** | Add bottles from your price list or the examples in one tap. Your own bottles stay linked, so a distributor price change reprices every cocktail that uses them. *Built from tester feedback.* |
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
 | **Branded sign-in email** | Sent from `login@shakewise.app` through Resend (SPF, DKIM, DMARC; 10/10 on mail-tester) |
 | **Shakewise Pro (beta)** | Stripe subscription, $29/month per venue. Built and tested, but switched off: Pro is free during the beta |
 
 ## Testing
 
-**159 automated tests**, run with [Playwright](https://playwright.dev):
+**180 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 57 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 33 × 3 browsers = 99 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 63 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 38 × 3 browsers = 114 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 3 | The real payment routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 
@@ -50,6 +50,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 4. **Silent email validation on phones.** The browser's built-in email check blocked the form without showing the app's error message. The test failed because the message never appeared. Fixed with `noValidate` so the app's own message always shows.
 5. **Deployed code before the database update.** A new release read a `format` column that didn't exist yet, so saved prices stopped loading on the live site. No data was lost. I ran the migration and the site recovered without a redeploy. Two changes since: migrations run **before** the push (see the checklist below), and database errors now show a plain message ("Shakewise is being updated. Your saved prices are safe.") instead of a raw SQL error.
 6. **Safari-only flaky tests.** Three WebKit tests typed before React finished hydrating, so keystrokes were lost. The page now sets `data-hydrated="true"` once it's interactive, and every test waits for it (`tests/helpers.ts`).
+7. **Cocktail builder was too small on phones.** A tester couldn't add bottles to a cocktail. Two causes: example bottles were never offered there, and the ingredient table (920 px wide) stretched the whole page, so phones zoomed out and the bottle picker became a tiny link. A CSS grid item defaults to `min-width: auto`; adding `min-w-0` fixed the page width, and on phones each ingredient is now a stacked card instead of a table row. Phone tests now check every tab at 360, 390 and 820 px.
 
 ### Release checklist
 
@@ -93,7 +94,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 159 tests
+npm test                      # all 180 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```

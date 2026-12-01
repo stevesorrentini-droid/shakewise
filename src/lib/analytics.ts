@@ -20,6 +20,7 @@ type Events = {
   cocktail_ingredient_linked: { category: string };
   cocktails_moved_to_account: { cocktail_count: number };
   add_bottle_opened: { from_tab: string };
+  cocktail_bottle_added: { source: 'price_list' | 'example'; category: string };
   upgrade_clicked: Record<string, never>;
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;
