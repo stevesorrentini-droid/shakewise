@@ -1,36 +1,108 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Shakewise
 
-## Getting Started
+**Beverage costing for every pour.** A web app for bar managers, beverage directors and independent bar owners: cost any spirit, wine, sake, beer or cocktail, see the pour cost %, and get the menu price that hits your target.
 
-First, run the development server:
+**Live:** [shakewise.vercel.app](https://shakewise.vercel.app)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ownership, SOPs, beverage programs) moving into QA / SDET. Shakewise is the tool I wanted behind the bar, built test-first.
+
+---
+
+## What it does
+
+| Feature | Details |
+|---|---|
+| **Free calculator** (no login) | Spirits, wine and sake by the pour; draft beer by the keg (with foam and line loss); bottles and cans by the case; cocktails ingredient by ingredient |
+| **Price to a target** | Enter a target cost % and get the suggested price, rounded **up** to the next $0.25 so a drink never lands over target |
+| **Owner summary** | Plain-language result, e.g. *"At $6.00, Buffalo Trace runs 27.6%, over your 20% target. Raising it to $8.50 adds $2.50 per drink."* |
+| **Grouped by type** | Spirits, wine and sake each have their own tab, grouped by type (Bourbon, Tequila, Red, Sparkling, Junmai…), with type filters. *Built from tester feedback.* |
+| **Sign in with an email link** | No passwords |
+| **Saved price list** | Save bottles at your real invoice price; private to each account |
+| **Linked cocktail specs** | Ingredients can link to the price list, so a distributor price change reprices every cocktail that uses that bottle |
+| **Cocktails sync** | Specs follow your account across devices, with auto-save |
+
+## Testing
+
+**102 automated tests**, run with [Playwright](https://playwright.dev):
+
+| Layer | Count | What it covers |
+|---|---|---|
+| Unit tests | 36 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion |
+| End-to-end tests | 22 × 3 browsers = 66 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
+
+**How the tests are built**
+- **Acceptance tests came first.** The original 7 tests (e.g. *"Buffalo Trace at $28/750 ml costs $1.10/oz and $1.66 per 1.5 oz pour"*) were written before the app existed. The app was built until they passed.
+- **Known-answer math.** Every money figure is checked against a hand-calculated value. Money stays unrounded inside the engine and is only rounded for display, so rounding can't compound.
+- **Signed-in flows without a real inbox or database.** Tests put a fake session in the browser and answer Supabase's API with in-test fakes (`page.route`), covering save, update, delete, cocktail sync and first-sign-in migration.
+- **Feedback becomes tests.** When a tester asked for spirits, wine and sake to be separated and grouped by type, the change shipped with tests for it.
+- **Tests stay out of analytics.** The analytics script ignores automated browsers (`navigator.webdriver`), so test runs never count as visitors.
+
+### Bugs found and fixed (the useful part)
+
+1. **Stale lock file.** 21 browser tests failed with "Executable doesn't exist." Every failure had the same setup error and none had wrong numbers, so the problem was the environment, not the app. The cause was an interrupted browser download that left a `__dirlock` file, which made every later install wait forever. Deleting the lock and reinstalling fixed it.
+2. **Database permission error the mocks couldn't catch.** All unit and mocked tests passed, but the first real sign-in failed with `permission denied for table price_items`. Newer Supabase projects don't grant table access automatically. I added the `grant` to the setup SQL, so a fresh environment works the first time. **Mocks prove your code; only the real system proves your setup.**
+3. **Duplicate cocktails caught by a test.** On first sign-in, device cocktails move into the account. A test found that a double page load uploaded two copies of the example, because each load created a new random id. Fixed by uploading one stable device list (same ids, so a second upload can't duplicate), with a regression test that reloads the page.
+4. **Silent email validation on phones.** The browser's built-in email check blocked the form without showing the app's error message. The test failed because the message never appeared. Fixed with `noValidate` so the app's own message always shows.
+5. **Safari-only flaky tests.** Three WebKit tests typed before React finished hydrating, so keystrokes were lost. The page now sets `data-hydrated="true"` once it's interactive, and every test waits for it (`tests/helpers.ts`).
+
+## Tech stack
+
+| Piece | Tool |
+|---|---|
+| App | [Next.js 16](https://nextjs.org) (App Router) + TypeScript + Tailwind CSS |
+| Accounts and data | [Supabase](https://supabase.com): email-link auth, Postgres with row-level security |
+| Analytics | [PostHog](https://posthog.com): page views plus a typed event contract (`src/lib/analytics.ts`) |
+| Hosting | [Vercel](https://vercel.com): every push to `main` deploys |
+| Testing | Playwright (unit + end-to-end, 3 browsers) |
+
+## Project structure
+
+```
+src/
+  lib/costing.ts          The costing engine (pure math, fully unit-tested)
+  lib/price-list.ts       Saved bottles: validation + database calls
+  lib/cocktails.ts        Cocktail specs: device storage, account sync, conversion
+  lib/analytics.ts        Every tracked event and its properties, in one typed list
+  components/             Calculator screens, sign-in, sync hooks
+supabase/                 Database setup SQL (tables, grants, row-level security)
+tests/
+  unit/                   Engine and data tests (no browser)
+  *.spec.ts               End-to-end tests (Chrome, Firefox, Safari)
+  helpers.ts              Waits for the page to be interactive before typing
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Run it locally
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+npx playwright install        # test browsers
+npm run dev                   # http://localhost:3000
+npm test                      # all 102 tests
+npm run test:unit             # engine tests only (fast)
+npm run test:live             # smoke test the live site
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The free calculator works without any setup. For accounts and analytics, create `.env.local` with:
 
-## Learn More
+```
+NEXT_PUBLIC_SUPABASE_URL=...
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
+NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=...
+```
 
-To learn more about Next.js, take a look at the following resources:
+Then run `supabase/001_price_items.sql` and `supabase/002_cocktails.sql` in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Roadmap
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- [x] Costing engine and free calculator
+- [x] Live on Vercel with analytics
+- [x] Accounts, saved price list, linked and synced cocktails
+- [ ] Custom email sending for sign-in links
+- [ ] Pro plan with Stripe
+- [ ] Invoice photo/PDF reading with a confirm step
+- [ ] Menu check-up: grade every drink against its category target
 
-## Deploy on Vercel
+---
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Example bottle prices in the app are for illustration only.
