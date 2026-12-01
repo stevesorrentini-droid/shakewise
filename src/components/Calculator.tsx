@@ -85,7 +85,7 @@ export default function Calculator() {
           </button>
         </div>
       )}
-      <nav className="flex gap-4 overflow-x-auto border-b border-line sm:gap-6" role="tablist">
+      <nav className="flex gap-2 overflow-x-auto border-b border-line min-[360px]:gap-4 sm:gap-6" role="tablist">
         {TABS.map((t) => (
           <button
             key={t.key}

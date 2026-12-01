@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@supabase/supabase-js';
 import { getSupabase, takeSignInLink } from '@/lib/supabase';
 import { EXPIRED_LINK_MESSAGE } from '@/lib/sign-in-link';
-import { track } from '@/lib/analytics';
+import { isNewSignIn, track } from '@/lib/analytics';
 
 /** Work to finish before signing out (e.g. a cocktail edit still waiting to save). */
 type BeforeSignOut = () => Promise<void>;
@@ -46,9 +46,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const db = getSupabase();
     if (!db) return;
     let cancelled = false;
+    let signedInUser: string | null | undefined;
     const { data } = db.auth.onAuthStateChange((event, next) => {
       setSession(next);
-      if (event === 'SIGNED_IN') track('signed_in', {});
+      const user = next?.user.id ?? null;
+      if (isNewSignIn(event, signedInUser, user)) track('signed_in', {});
+      signedInUser = user;
     });
 
     (async () => {

@@ -28,12 +28,12 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**348 automated tests**, run with [Playwright](https://playwright.dev):
+**379 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 120 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 72 × 3 browsers = 216 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 124 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 81 × 3 browsers = 243 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 4 × 3 browsers = 12 | The real payment and invoice routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 
@@ -59,6 +59,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 11. **Target cost % edges didn't match the error message.** The message says 1% to 99%, but 0.5% and 99.5% were accepted (0.5% suggested a $331.25 pour). Both ends are now enforced inclusively (`isValidTarget`). Menu check-up also quietly swapped an invalid cocktail target (0%, 150%, blank) for 20% and labeled it as if the user chose it; it now says "target 20%, default" and points to the fix. Target labels no longer round 18.5% to 19%.
 12. **Each screen read typed numbers its own way.** From a classmate's test plan: type the messy things people paste. A cocktail priced "$28.00" / "$13" showed 17% on the Cocktails tab but "Missing a cost" in Menu check-up. A menu price typed as "$14" was silently erased. "12,50" became $1,250 and "1,5" became 15 (100× and 10× money errors). In invoice review, typing 27.75 key by key saved **2775**, and "$27.75" became NaN. Every field now uses one reader (`parseAmount`): it accepts "$", spaces and thousands commas, refuses anything ambiguous with a plain message ("Use a period for cents…"), and never guesses. Adding a bottle that is already on the list now says so instead of making a duplicate, and names stop at the 120 characters the database keeps instead of being cut off silently.
 13. **Signing out reached further than it should, and the email link outlived its use.** From a classmate's test plan: sign in on two devices, sign out, press Back. "Sign out" used Supabase's default `global` scope, so signing out on a shared bar laptop also signed you out on your phone; it now signs out this browser only. After the email link signed you in, the library cleared the address with `location.hash = ''`, which adds a history entry: **one press of Back put the sign-in tokens back in the address bar**. The app now reads the link itself and removes it with `history.replaceState`. An expired or reused link used to do nothing; it now says so and opens the email form. Also fixed: an edit made in the 0.7 s before signing out was sent after the sign-out and lost; a tab that missed a sign-out (hidden, or restored by Back) kept showing the price list; a second device only saw new bottles and cocktails after a reload; and changing a bottle deleted on another device showed a raw database error. Each has a test that plays it out.
+14. **Every field made iPhones zoom in.** From a classmate's test plan: try it on a small phone, sideways, with the keyboard up. Nothing scrolled sideways, but every input used 12–14px text, and iPhone Safari zooms the whole page in when you tap a field under 16px (and leaves it zoomed). On touch screens every field is now 16px. Seven buttons were under the 24px minimum tap size (Sign out, Use this price, the dialog close buttons, Remove ingredient, + Add ingredient, Scan a different invoice). On a phone held sideways, invoice review showed about one line; the description now steps aside there. On a 320px phone the Menu tab was off the edge. Dialogs use `dvh`, the height Safari actually shows, so its toolbar can't cover the Save button. The phone tests check every tab and dialog at four screen sizes, and fail if the 16px rule is removed. Also fixed: the `signed_in` analytics event fired every time a tab was shown again (146 "sign-ins" from 3 people).
 
 ### Release checklist
 
@@ -102,7 +103,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 348 tests
+npm test                      # all 379 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```

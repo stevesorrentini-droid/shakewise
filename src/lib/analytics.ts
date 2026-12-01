@@ -35,3 +35,13 @@ type Events = {
 export function track<E extends keyof Events>(event: E, properties: Events[E]): void {
   if (posthog.__loaded) posthog.capture(event, properties);
 }
+
+/**
+ * Whether a sign-in event is a real sign-in. Supabase repeats SIGNED_IN whenever a tab is
+ * shown again, which counted 146 "sign-ins" from 3 people. It counts only when this page
+ * goes from nobody signed in to someone.
+ * `before` is undefined until the page knows who (if anyone) was signed in when it opened.
+ */
+export function isNewSignIn(event: string, before: string | null | undefined, after: string | null): boolean {
+  return event === 'SIGNED_IN' && before === null && after !== null;
+}

@@ -30,6 +30,18 @@ body {
   font-family: var(--font-sans);
 }
 
+/*
+ * iPhone Safari zooms the whole page in when you tap a field with text under 16px,
+ * and leaves it zoomed. On touch screens every field is 16px.
+ */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 select option {
   background: var(--color-raised);
   color: var(--color-cream);

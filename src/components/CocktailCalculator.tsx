@@ -370,7 +370,7 @@ export default function CocktailCalculator() {
                   type="button"
                   onClick={() => update({ rows: selected.rows.filter((x) => x.id !== r.id) })}
                   disabled={selected.rows.length <= 1}
-                  className="px-2 text-muted hover:text-bad disabled:opacity-30 xl:px-0"
+                  className="px-2 py-1.5 text-muted hover:text-bad disabled:opacity-30 xl:px-0"
                   aria-label={`Remove ingredient ${i + 1}`}
                 >
                   <span className="xl:hidden">Remove</span>
@@ -397,7 +397,7 @@ export default function CocktailCalculator() {
           <button
             type="button"
             onClick={() => update({ rows: [...selected.rows, ingredient('', '', 'oz', '', '750', 'ml')] })}
-            className="w-fit text-sm font-medium text-brass hover:underline"
+            className="-my-1 w-fit py-1 text-sm font-medium text-brass hover:underline"
             data-testid="add-ingredient"
           >
             + Add ingredient by hand

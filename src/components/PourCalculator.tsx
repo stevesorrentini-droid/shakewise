@@ -181,6 +181,8 @@ export default function PourCalculator({ category, initialSaved }: { category: B
       <aside className="flex flex-col gap-3">
         <input
           className={inputClass}
+          type="search"
+          enterKeyHint="search"
           placeholder={copy.search}
           value={query}
           onChange={(e) => setQuery(e.target.value)}

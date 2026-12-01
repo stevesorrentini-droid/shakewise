@@ -27,7 +27,7 @@ export default function AccountBar() {
           <span className="text-muted">
             Signed in as <span className="text-cream">{email}</span>
           </span>
-          <button type="button" onClick={() => signOut()} className="text-brass hover:underline" data-testid="sign-out">
+          <button type="button" onClick={() => signOut()} className="-my-1 py-1 text-brass hover:underline" data-testid="sign-out">
             Sign out
           </button>
         </div>

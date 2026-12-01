@@ -186,7 +186,7 @@ export function PricePanel({
               </div>
               <button
                 type="button"
-                className="mt-1 text-xs font-medium text-brass underline-offset-2 hover:underline"
+                className="-mx-2 mt-0.5 px-2 py-1 text-xs font-medium text-brass underline-offset-2 hover:underline"
                 onClick={() => {
                   onSellPrice(check.suggested.toFixed(2));
                   track('suggested_price_used', {

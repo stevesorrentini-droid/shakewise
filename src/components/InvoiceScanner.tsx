@@ -158,19 +158,20 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-labelledby="scan-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-line bg-panel"
+        className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-line bg-panel"
         data-testid="invoice-dialog"
       >
-        <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6 sm:pt-6">
+        <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6 sm:pt-6 [@media(max-height:500px)]:pt-3">
           <div>
             <h2 id="scan-title" className="font-serif text-2xl text-cream">
               Scan an invoice
             </h2>
-            <p className="mt-1 text-sm text-muted">
+            {/* On a phone held sideways, room goes to the invoice lines, not the description. */}
+            <p className={'mt-1 text-sm text-muted ' + (step.kind === 'pick' ? '' : '[@media(max-height:500px)]:hidden')}>
               Photo or PDF of a distributor invoice. You check every line before anything is saved.
             </p>
           </div>
-          <button type="button" onClick={onClose} disabled={saving} className="text-2xl leading-none text-muted hover:text-cream" aria-label="Close">
+          <button type="button" onClick={onClose} disabled={saving} className="-m-2 p-2 text-2xl leading-none text-muted hover:text-cream" aria-label="Close">
             ×
           </button>
         </div>
@@ -387,8 +388,8 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
         </div>
 
         {step.kind === 'review' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 sm:px-6">
-            <button type="button" onClick={() => setStep({ kind: 'pick' })} disabled={saving} className="text-sm text-muted hover:text-cream">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 sm:px-6 [@media(max-height:500px)]:py-2">
+            <button type="button" onClick={() => setStep({ kind: 'pick' })} disabled={saving} className="-my-1 py-1 text-sm text-muted hover:text-cream">
               Scan a different invoice
             </button>
             <button

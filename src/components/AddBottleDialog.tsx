@@ -126,14 +126,14 @@ export default function AddBottleDialog({
         noValidate
         onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-2xl border border-line bg-panel p-6"
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-2xl border border-line bg-panel p-6"
         data-testid="add-bottle-dialog"
       >
         <div className="flex items-start justify-between gap-4">
           <h2 id="add-bottle-title" className="font-serif text-2xl text-cream">
             Add to your price list
           </h2>
-          <button type="button" onClick={onClose} className="text-muted hover:text-cream" aria-label="Close" data-testid="add-cancel">
+          <button type="button" onClick={onClose} className="-m-2 p-2 text-muted hover:text-cream" aria-label="Close" data-testid="add-cancel">
             ✕
           </button>
         </div>
