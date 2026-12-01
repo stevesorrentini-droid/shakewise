@@ -54,6 +54,8 @@ export interface SubscriptionLike {
   status: string;
   customer: string | { id: string };
   cancel_at_period_end: boolean;
+  /** When a cancelled plan stops (Unix seconds). Stripe's billing page sets this instead of cancel_at_period_end. */
+  cancel_at?: number | null;
   metadata?: Record<string, string> | null;
   items: { data: Array<{ current_period_end?: number | null; price?: { id: string } | null }> };
 }
@@ -67,6 +69,7 @@ export interface SubscriptionRow {
   price_id: string | null;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
+  cancel_at: string | null;
 }
 
 export function customerIdOf(sub: Pick<SubscriptionLike, 'customer'>): string {
@@ -85,7 +88,22 @@ export function subscriptionRowFrom(sub: SubscriptionLike, userId: string): Subs
     price_id: item?.price?.id ?? null,
     current_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
     cancel_at_period_end: sub.cancel_at_period_end,
+    cancel_at: sub.cancel_at ? new Date(sub.cancel_at * 1000).toISOString() : null,
   };
+}
+
+/**
+ * When a cancelled plan stops, or null if it renews. Stripe marks a cancellation two ways:
+ * a cancel_at date (its billing page) or cancel_at_period_end (older API / dashboard).
+ */
+export function planEndsAt(sub: {
+  cancel_at?: string | null;
+  cancel_at_period_end?: boolean;
+  current_period_end?: string | null;
+}): string | null {
+  if (sub.cancel_at) return sub.cancel_at;
+  if (sub.cancel_at_period_end) return sub.current_period_end ?? null;
+  return null;
 }
 
 /** What Stripe tells us, through the webhook, that changes someone's plan. */

@@ -3,6 +3,7 @@ import Stripe from 'stripe';
 import {
   handleStripeEvent,
   isProStatus,
+  planEndsAt,
   planFor,
   subscriptionRowFrom,
   type SubscriptionLike,
@@ -67,6 +68,7 @@ test.describe('Plan rules', () => {
       price_id: 'price_pro',
       current_period_end: '2027-01-01T00:00:00.000Z',
       cancel_at_period_end: false,
+      cancel_at: null,
     });
   });
 
@@ -75,6 +77,26 @@ test.describe('Plan rules', () => {
     expect(row.stripe_customer_id).toBe('cus_obj');
     expect(row.current_period_end).toBeNull();
     expect(row.price_id).toBeNull();
+  });
+});
+
+test.describe('When a cancelled plan ends', () => {
+  test("Stripe's billing page cancellation (a cancel_at date) is stored and shown", () => {
+    const row = subscriptionRowFrom(sub({ cancel_at: PERIOD_END, cancel_at_period_end: false }), USER);
+    expect(row.cancel_at).toBe('2027-01-01T00:00:00.000Z');
+    expect(planEndsAt(row)).toBe('2027-01-01T00:00:00.000Z');
+    expect(isProStatus(row.status)).toBe(true); // still Pro until then
+  });
+
+  test('the older cancel-at-period-end switch ends at the period end', () => {
+    expect(
+      planEndsAt({ cancel_at: null, cancel_at_period_end: true, current_period_end: '2027-02-01T00:00:00.000Z' }),
+    ).toBe('2027-02-01T00:00:00.000Z');
+  });
+
+  test('a plan that renews has no end date', () => {
+    expect(planEndsAt(subscriptionRowFrom(sub(), USER))).toBeNull();
+    expect(planEndsAt({})).toBeNull();
   });
 });
 

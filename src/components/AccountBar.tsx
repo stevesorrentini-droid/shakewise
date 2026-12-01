@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
 import PlanBadge from './PlanBadge';
+import { applyBillingPreviewParam } from '@/lib/billing';
 
 /** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
 export default function AccountBar() {
@@ -12,6 +13,10 @@ export default function AccountBar() {
   const [address, setAddress] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [message, setMessage] = useState('');
+
+  // Remember ?billing=preview / ?billing=off from any visit, even before signing in
+  // (the sign-in email link brings you back without it).
+  useEffect(() => applyBillingPreviewParam(window.location.search), []);
 
   if (!enabled) return null;
 

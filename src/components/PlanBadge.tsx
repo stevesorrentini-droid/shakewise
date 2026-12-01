@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { useAuth } from './AuthProvider';
 import { getSupabase } from '@/lib/supabase';
 import { track } from '@/lib/analytics';
-import { applyBillingPreviewParam, billingTurnedOn, planFor, PRO_PRICE_LABEL } from '@/lib/billing';
+import { applyBillingPreviewParam, billingTurnedOn, planEndsAt, planFor, PRO_PRICE_LABEL } from '@/lib/billing';
 
-type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null };
+type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null };
 type Loaded = { userId: string; sub: Sub | null };
 type Note = { tone: 'good' | 'bad' | 'muted'; text: string } | null;
 
@@ -62,7 +62,7 @@ export default function PlanBadge() {
     async function load() {
       const { data } = await db!
         .from('subscriptions')
-        .select('status, cancel_at_period_end, current_period_end')
+        .select('status, cancel_at_period_end, current_period_end, cancel_at')
         .eq('user_id', userId!)
         .limit(1);
       if (cancelled) return;
@@ -124,10 +124,10 @@ export default function PlanBadge() {
   if (plan !== 'pro' && confirming) return noteLine;
 
   if (plan === 'pro') {
-    const ends =
-      current.sub?.cancel_at_period_end && current.sub.current_period_end
-        ? new Date(current.sub.current_period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-        : null;
+    const endsAt = current.sub ? planEndsAt(current.sub) : null;
+    const ends = endsAt
+      ? new Date(endsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+      : null;
     return (
       <div className="flex flex-col items-start gap-1 sm:items-end">
         <div className="flex items-center gap-3">

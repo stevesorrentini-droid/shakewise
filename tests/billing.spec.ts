@@ -13,14 +13,21 @@ async function turnOnBillingPreview(page: Page) {
 }
 
 /** Fakes the subscriptions table. Change `state.status` to simulate Stripe's webhook. */
-async function mockSubscription(page: Page, state: { status: string | null }) {
+async function mockSubscription(page: Page, state: { status: string | null; cancel_at?: string | null }) {
   await page.route(`https://${ref}.supabase.co/rest/v1/subscriptions**`, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify(
         state.status
-          ? [{ status: state.status, cancel_at_period_end: false, current_period_end: '2027-01-01T00:00:00Z' }]
+          ? [
+              {
+                status: state.status,
+                cancel_at_period_end: false,
+                current_period_end: '2027-01-01T00:00:00Z',
+                cancel_at: state.cancel_at ?? null,
+              },
+            ]
           : [],
       ),
     }),
@@ -69,6 +76,25 @@ test.describe('Shakewise Pro (signed in)', () => {
     await expect(page.getByTestId('plan-badge')).toHaveText('Pro');
     await page.getByTestId('manage-billing').click();
     await expect(page).toHaveURL(/from=billing/);
+  });
+
+  test('a cancelled plan stays Pro and shows when it ends', async ({ page }) => {
+    await signInAs(page, 'owner@testbar.com');
+    await turnOnBillingPreview(page);
+    await mockSubscription(page, { status: 'active', cancel_at: '2027-01-15T12:00:00Z' });
+    await openApp(page);
+
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · ends Jan 15, 2027');
+    await expect(page.getByTestId('manage-billing')).toBeVisible();
+  });
+
+  test('the preview switch is remembered when opened before signing in', async ({ page }) => {
+    await mockSubscription(page, { status: null });
+    await openApp(page, '/?billing=preview'); // signed out, like opening the link first
+    await signInAs(page, 'owner@testbar.com');
+    await openApp(page); // the sign-in email link returns without ?billing=preview
+
+    await expect(page.getByTestId('upgrade-button')).toBeVisible();
   });
 
   test('a checkout problem is explained in plain words', async ({ page }) => {
