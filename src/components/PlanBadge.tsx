@@ -1,0 +1,172 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useAuth } from './AuthProvider';
+import { getSupabase } from '@/lib/supabase';
+import { track } from '@/lib/analytics';
+import { applyBillingPreviewParam, billingTurnedOn, planFor, PRO_PRICE_LABEL } from '@/lib/billing';
+
+type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null };
+type Loaded = { userId: string; sub: Sub | null };
+type Note = { tone: 'good' | 'bad' | 'muted'; text: string } | null;
+
+/** Reads ?checkout=success|cancelled once, then tidies the address bar. */
+function readCheckoutResult(): 'success' | 'cancelled' | null {
+  const value = new URLSearchParams(window.location.search).get('checkout');
+  return value === 'success' || value === 'cancelled' ? value : null;
+}
+
+const RETURN_NOTES: Record<'success' | 'cancelled', Note> = {
+  success: { tone: 'good', text: "You're on Shakewise Pro. Thanks for backing Shakewise!" },
+  cancelled: { tone: 'muted', text: "Checkout cancelled. You weren't charged." },
+};
+
+/**
+ * The signed-in account's plan. Shown only after sign-in (so it renders in the browser only).
+ * Beta: everything is free. With billing on: Upgrade, or Pro with Manage billing.
+ */
+export default function PlanBadge() {
+  const { session } = useAuth();
+  const [billingOn] = useState(() => {
+    applyBillingPreviewParam(window.location.search);
+    return billingTurnedOn();
+  });
+  const [checkoutResult] = useState(readCheckoutResult);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [note, setNote] = useState<Note>(() => (checkoutResult ? RETURN_NOTES[checkoutResult] : null));
+  const [busy, setBusy] = useState(false);
+  // True while we wait for Stripe to confirm a payment that just went through.
+  const [confirming, setConfirming] = useState(checkoutResult === 'success');
+
+  const userId = session?.user.id ?? null;
+  const token = session?.access_token ?? null;
+
+  // Report the return from Stripe once, and remove ?checkout= so a refresh doesn't repeat the message.
+  useEffect(() => {
+    if (!checkoutResult) return;
+    track('checkout_returned', { result: checkoutResult });
+    const url = new URL(window.location.href);
+    url.searchParams.delete('checkout');
+    window.history.replaceState(null, '', url);
+  }, [checkoutResult]);
+
+  // Load this account's subscription. Right after paying, Stripe can take a few seconds
+  // to tell us, so keep checking briefly until Pro shows up.
+  useEffect(() => {
+    const db = getSupabase();
+    if (!billingOn || !db || !userId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = checkoutResult === 'success' ? 8 : 1;
+
+    async function load() {
+      const { data } = await db!
+        .from('subscriptions')
+        .select('status, cancel_at_period_end, current_period_end')
+        .eq('user_id', userId!)
+        .limit(1);
+      if (cancelled) return;
+      const sub = (data?.[0] as Sub | undefined) ?? null;
+      setLoaded({ userId: userId!, sub });
+      tries -= 1;
+      const isPro = planFor(true, sub?.status) === 'pro';
+      if (!isPro && tries > 0) {
+        timer = setTimeout(load, 2000);
+      } else {
+        setConfirming(false);
+        if (!isPro && checkoutResult === 'success') {
+          setNote({ tone: 'muted', text: 'Payment received. Pro can take a minute to switch on. Refresh the page shortly.' });
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [billingOn, userId, checkoutResult]);
+
+  async function goTo(endpoint: '/api/billing/checkout' | '/api/billing/portal') {
+    if (!token) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const res = await fetch(endpoint, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok || !body.url) throw new Error(body.error ?? 'Something went wrong. Try again.');
+      window.location.assign(body.url);
+    } catch (err) {
+      setNote({ tone: 'bad', text: err instanceof Error ? err.message : 'Something went wrong. Try again.' });
+      setBusy(false);
+    }
+  }
+
+  const noteLine = note && (
+    <p
+      className={'text-sm ' + (note.tone === 'good' ? 'text-good' : note.tone === 'bad' ? 'text-bad' : 'text-muted')}
+      data-testid="billing-message"
+    >
+      {note.text}
+    </p>
+  );
+
+  if (!billingOn) {
+    return (
+      <span className="rounded-full border border-brass/50 px-3 py-1 text-xs text-brass" data-testid="plan-badge">
+        Pro · free during the beta
+      </span>
+    );
+  }
+
+  const current = loaded && loaded.userId === userId ? loaded : null;
+  if (!current) return noteLine || null;
+  const plan = planFor(true, current.sub?.status);
+  if (plan !== 'pro' && confirming) return noteLine;
+
+  if (plan === 'pro') {
+    const ends =
+      current.sub?.cancel_at_period_end && current.sub.current_period_end
+        ? new Date(current.sub.current_period_end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+        : null;
+    return (
+      <div className="flex flex-col items-start gap-1 sm:items-end">
+        <div className="flex items-center gap-3">
+          <span className="rounded-full bg-brass px-3 py-1 text-xs font-medium text-ink" data-testid="plan-badge">
+            Pro{ends ? ` · ends ${ends}` : ''}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              track('billing_portal_opened', {});
+              goTo('/api/billing/portal');
+            }}
+            className="text-sm text-brass hover:underline disabled:opacity-60"
+            data-testid="manage-billing"
+          >
+            {busy ? 'Opening…' : 'Manage billing'}
+          </button>
+        </div>
+        {noteLine}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1 sm:items-end">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          track('upgrade_clicked', {});
+          goTo('/api/billing/checkout');
+        }}
+        className="rounded-md bg-brass px-4 py-1.5 text-sm font-medium text-ink disabled:opacity-60"
+        data-testid="upgrade-button"
+      >
+        {busy ? 'Opening checkout…' : `Upgrade to Pro · ${PRO_PRICE_LABEL}`}
+      </button>
+      {noteLine}
+    </div>
+  );
+}

@@ -18,7 +18,8 @@
     "next": "16.4.6",
     "posthog-js": "^1.456.2",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "stripe": "^23.2.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

@@ -21,15 +21,18 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Add a bottle** | Pick spirits, wine, sake or beer, then the type (or type your own), name, size and cost. Beer can be a draft keg or a case of bottles/cans |
 | **Linked cocktail specs** | Ingredients can link to the price list, so a distributor price change reprices every cocktail that uses that bottle |
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
+| **Branded sign-in email** | Sent from `login@shakewise.app` through Resend (SPF, DKIM, DMARC; 10/10 on mail-tester) |
+| **Shakewise Pro (beta)** | Stripe subscription, $29/month per venue. Built and tested, but switched off: Pro is free during the beta |
 
 ## Testing
 
-**127 automated tests**, run with [Playwright](https://playwright.dev):
+**159 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 43 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion |
-| End-to-end tests | 28 × 3 browsers = 84 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 57 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 33 × 3 browsers = 99 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| API tests | 3 | The real payment routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 
 **How the tests are built**
@@ -73,6 +76,9 @@ src/
   lib/price-list.ts       Saved bottles: validation + database calls
   lib/cocktails.ts        Cocktail specs: device storage, account sync, conversion
   lib/analytics.ts        Every tracked event and its properties, in one typed list
+  lib/billing.ts          Plan rules and the Stripe webhook logic (pure, unit-tested)
+  lib/server/stripe.ts    Server-only Stripe and Supabase admin clients
+  app/api/                Checkout, billing portal and Stripe webhook routes
   components/             Calculator screens, sign-in, sync hooks
 supabase/                 Database setup SQL (tables, grants, row-level security)
 tests/
@@ -87,7 +93,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 127 tests
+npm test                      # all 159 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```
@@ -100,15 +106,32 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
 NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=...
 ```
 
-Then run `supabase/001_price_items.sql`, `002_cocktails.sql` and `003_beer_and_formats.sql` in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
+Then run the `supabase/*.sql` files in order (001 to 004) in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
+
+### Payments (Stripe)
+
+Pro is free during the beta. The payment code is in place and tested, and stays off until `NEXT_PUBLIC_BILLING_ENABLED=true`.
+
+| Variable | Where | Secret? |
+|---|---|---|
+| `STRIPE_SECRET_KEY` | Vercel (Sensitive) and `.env.local` | **Yes** (`sk_test_` while testing) |
+| `STRIPE_WEBHOOK_SECRET` | Vercel (Sensitive) | **Yes** (`whsec_`) |
+| `SUPABASE_SECRET_KEY` | Vercel (Sensitive) | **Yes** (`sb_secret_`) |
+| `STRIPE_PRICE_ID` | Vercel and `.env.local` | No |
+| `NEXT_PUBLIC_BILLING_ENABLED` | Vercel, only when charging | No |
+
+- **Try it before launch:** open the site with `?billing=preview` (only your browser sees the Upgrade button; `?billing=off` hides it). Pay with Stripe's test card `4242 4242 4242 4242`.
+- **How it works:** Upgrade → `/api/billing/checkout` (checks the Supabase sign-in) → Stripe Checkout → Stripe calls `/api/stripe/webhook` (signature checked) → the `subscriptions` table → the app shows Pro. Signed-in users can only read their own subscription row; only the server can write it.
+- **Before real charges:** move Vercel to Pro (Hobby is non-commercial), switch to live Stripe keys, and set `NEXT_PUBLIC_BILLING_ENABLED=true`.
 
 ## Roadmap
 
 - [x] Costing engine and free calculator
 - [x] Live on Vercel with analytics
 - [x] Accounts, saved price list, linked and synced cocktails
-- [ ] Custom email sending for sign-in links
-- [ ] Pro plan with Stripe
+- [x] Custom email sending for sign-in links
+- [x] Pro plan with Stripe (built, free during the beta)
+- [ ] Turn on paid plans once testers want them
 - [ ] Invoice photo/PDF reading with a confirm step
 - [ ] Menu check-up: grade every drink against its category target
 

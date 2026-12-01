@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
+import PlanBadge from './PlanBadge';
 
 /** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
 export default function AccountBar() {
@@ -16,13 +17,16 @@ export default function AccountBar() {
 
   if (email) {
     return (
-      <div className="flex items-center gap-3 text-sm" data-testid="account-signed-in">
-        <span className="text-muted">
-          Signed in as <span className="text-cream">{email}</span>
-        </span>
-        <button type="button" onClick={() => signOut()} className="text-brass hover:underline" data-testid="sign-out">
-          Sign out
-        </button>
+      <div className="flex flex-col items-start gap-2 sm:items-end" data-testid="account-signed-in">
+        <div className="flex items-center gap-3 text-sm">
+          <span className="text-muted">
+            Signed in as <span className="text-cream">{email}</span>
+          </span>
+          <button type="button" onClick={() => signOut()} className="text-brass hover:underline" data-testid="sign-out">
+            Sign out
+          </button>
+        </div>
+        <PlanBadge />
       </div>
     );
   }

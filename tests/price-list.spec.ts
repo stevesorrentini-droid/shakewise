@@ -1,51 +1,12 @@
-import { openApp, waitForApp } from './helpers';
+import { openApp, waitForApp, ref, signInAs } from './helpers';
 import { test, expect, type Page, type Route } from '@playwright/test';
-import fs from 'fs';
-import path from 'path';
 
 /**
  * Signed-in price list, tested without a real inbox or database:
  * a fake session goes into the browser, and Supabase's API is answered by mocks.
  */
 
-function supabaseRef(): string | null {
-  const fromEnv = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  let url = fromEnv;
-  if (!url) {
-    const envFile = path.resolve(__dirname, '../.env.local');
-    if (fs.existsSync(envFile)) {
-      url = fs.readFileSync(envFile, 'utf8').match(/^NEXT_PUBLIC_SUPABASE_URL=(.+)$/m)?.[1]?.trim();
-    }
-  }
-  return url?.match(/^https:\/\/([^.]+)\.supabase\.co/)?.[1] ?? null;
-}
-
-const ref = supabaseRef();
-
 type Row = { id: string; name: string; category: string; type: string; size_ml: number; cost: number };
-
-async function signInAs(page: Page, email: string) {
-  const session = {
-    access_token: 'test-access-token',
-    refresh_token: 'test-refresh-token',
-    token_type: 'bearer',
-    expires_in: 3600,
-    expires_at: Math.floor(Date.now() / 1000) + 3600,
-    user: {
-      id: '00000000-0000-0000-0000-000000000001',
-      aud: 'authenticated',
-      role: 'authenticated',
-      email,
-      app_metadata: { provider: 'email' },
-      user_metadata: {},
-      created_at: new Date().toISOString(),
-    },
-  };
-  await page.addInitScript(
-    ([key, value]) => window.localStorage.setItem(key, value),
-    [`sb-${ref}-auth-token`, JSON.stringify(session)],
-  );
-}
 
 /** A tiny fake of the price_items table behind Supabase's REST API. */
 async function mockPriceItems(page: Page, rows: Row[]) {

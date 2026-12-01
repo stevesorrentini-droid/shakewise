@@ -1,0 +1,152 @@
+import { test, expect } from '@playwright/test';
+import Stripe from 'stripe';
+import {
+  handleStripeEvent,
+  isProStatus,
+  planFor,
+  subscriptionRowFrom,
+  type SubscriptionLike,
+  type SubscriptionRow,
+  type WebhookDeps,
+} from '../../src/lib/billing';
+
+const USER = '00000000-0000-0000-0000-000000000001';
+const PERIOD_END = 1_798_761_600; // 2027-01-01T00:00:00Z
+
+function sub(overrides: Partial<SubscriptionLike> = {}): SubscriptionLike {
+  return {
+    id: 'sub_123',
+    status: 'active',
+    customer: 'cus_123',
+    cancel_at_period_end: false,
+    metadata: { user_id: USER },
+    items: { data: [{ current_period_end: PERIOD_END, price: { id: 'price_pro' } }] },
+    ...overrides,
+  };
+}
+
+/** A fake Stripe + database for the webhook handler. */
+function fakes(stripeCopy: SubscriptionLike, customers: Record<string, string> = {}) {
+  const saved: SubscriptionRow[] = [];
+  const fetched: string[] = [];
+  const deps: WebhookDeps = {
+    retrieveSubscription: async (id) => {
+      fetched.push(id);
+      return stripeCopy;
+    },
+    saveSubscription: async (row) => {
+      saved.push(row);
+    },
+    findUserByCustomer: async (c) => customers[c] ?? null,
+  };
+  return { deps, saved, fetched };
+}
+
+test.describe('Plan rules', () => {
+  test('active, trialing and past-due subscriptions keep Pro on', () => {
+    for (const s of ['active', 'trialing', 'past_due']) expect(isProStatus(s)).toBe(true);
+    for (const s of ['canceled', 'unpaid', 'incomplete', 'incomplete_expired', 'paused', null, undefined, '']) {
+      expect(isProStatus(s)).toBe(false);
+    }
+  });
+
+  test('during the beta everyone is on the beta plan, paid or not', () => {
+    expect(planFor(false, null)).toBe('beta');
+    expect(planFor(false, 'active')).toBe('beta');
+    expect(planFor(true, 'active')).toBe('pro');
+    expect(planFor(true, 'canceled')).toBe('free');
+    expect(planFor(true, null)).toBe('free');
+  });
+
+  test('a Stripe subscription becomes a database row', () => {
+    expect(subscriptionRowFrom(sub(), USER)).toEqual({
+      user_id: USER,
+      stripe_customer_id: 'cus_123',
+      stripe_subscription_id: 'sub_123',
+      status: 'active',
+      price_id: 'price_pro',
+      current_period_end: '2027-01-01T00:00:00.000Z',
+      cancel_at_period_end: false,
+    });
+  });
+
+  test('customer can arrive as an id or an object; missing period is stored as empty', () => {
+    const row = subscriptionRowFrom(sub({ customer: { id: 'cus_obj' }, items: { data: [] } }), USER);
+    expect(row.stripe_customer_id).toBe('cus_obj');
+    expect(row.current_period_end).toBeNull();
+    expect(row.price_id).toBeNull();
+  });
+});
+
+test.describe('Stripe webhook', () => {
+  test('finished checkout saves Pro for the user who paid', async () => {
+    const { deps, saved, fetched } = fakes(sub());
+    const result = await handleStripeEvent(
+      {
+        type: 'checkout.session.completed',
+        data: { object: { mode: 'subscription', client_reference_id: USER, subscription: 'sub_123' } },
+      },
+      deps,
+    );
+    expect(result).toBe('saved');
+    expect(fetched).toEqual(['sub_123']);
+    expect(saved[0]).toMatchObject({ user_id: USER, status: 'active' });
+  });
+
+  test('checkout without a subscription or a user is ignored', async () => {
+    const { deps, saved } = fakes(sub());
+    const one = await handleStripeEvent(
+      { type: 'checkout.session.completed', data: { object: { mode: 'payment', client_reference_id: USER } } },
+      deps,
+    );
+    const two = await handleStripeEvent(
+      { type: 'checkout.session.completed', data: { object: { mode: 'subscription', subscription: 'sub_123' } } },
+      deps,
+    );
+    expect([one, two]).toEqual(['ignored', 'ignored']);
+    expect(saved).toHaveLength(0);
+  });
+
+  test('updates use the latest copy from Stripe, not the event (events can arrive out of order)', async () => {
+    const { deps, saved } = fakes(sub({ status: 'canceled', cancel_at_period_end: true }));
+    await handleStripeEvent(
+      { type: 'customer.subscription.updated', data: { object: sub({ status: 'active' }) } },
+      deps,
+    );
+    expect(saved[0]).toMatchObject({ status: 'canceled', cancel_at_period_end: true });
+  });
+
+  test('cancelled subscription turns Pro off', async () => {
+    const { deps, saved } = fakes(sub({ status: 'canceled' }));
+    await handleStripeEvent({ type: 'customer.subscription.deleted', data: { object: sub() } }, deps);
+    expect(saved[0].status).toBe('canceled');
+    expect(isProStatus(saved[0].status)).toBe(false);
+  });
+
+  test('finds the user by Stripe customer when the subscription has no user id', async () => {
+    const { deps, saved } = fakes(sub({ metadata: {} }), { cus_123: USER });
+    await handleStripeEvent({ type: 'customer.subscription.updated', data: { object: sub() } }, deps);
+    expect(saved[0].user_id).toBe(USER);
+  });
+
+  test('unknown customers and unrelated events are ignored', async () => {
+    const { deps, saved } = fakes(sub({ metadata: null }));
+    expect(await handleStripeEvent({ type: 'customer.subscription.updated', data: { object: sub() } }, deps)).toBe(
+      'ignored',
+    );
+    expect(await handleStripeEvent({ type: 'invoice.paid', data: { object: {} } }, deps)).toBe('ignored');
+    expect(saved).toHaveLength(0);
+  });
+
+  test('only messages signed by Stripe are accepted', () => {
+    const stripe = new Stripe('sk_test_unit');
+    const secret = 'whsec_unit_test_secret';
+    const payload = JSON.stringify({ id: 'evt_1', object: 'event', type: 'invoice.paid', data: { object: {} } });
+    const header = stripe.webhooks.generateTestHeaderString({ payload, secret });
+
+    expect(stripe.webhooks.constructEvent(payload, header, secret).id).toBe('evt_1');
+    const tampered = payload.replace('invoice.paid', 'customer.subscription.updated');
+    expect(() => stripe.webhooks.constructEvent(tampered, header, secret)).toThrow();
+    expect(() => stripe.webhooks.constructEvent(payload, header, 'whsec_wrong')).toThrow();
+  });
+});

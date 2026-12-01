@@ -1,0 +1,139 @@
+/**
+ * Shakewise Pro billing rules, shared by the browser and the server.
+ * Pure functions only: no Stripe or Supabase imports, so they're easy to unit-test.
+ */
+
+export const PRO_PRICE_LABEL = '$29/month per venue';
+
+/**
+ * While this is false, everyone who signs in gets every feature free ("beta").
+ * Turn payments on for everyone with NEXT_PUBLIC_BILLING_ENABLED=true in Vercel.
+ * To try the upgrade flow yourself before that, open the site with ?billing=preview
+ * (and ?billing=off to switch the preview back off). Only your browser sees it.
+ */
+export const BILLING_PREVIEW_KEY = 'shakewise.billing-preview';
+
+export type Plan = 'beta' | 'free' | 'pro';
+
+/** Stripe statuses that keep Pro features on. past_due = card failed, Stripe is retrying. */
+const PRO_STATUSES = new Set(['active', 'trialing', 'past_due']);
+
+export function isProStatus(status: string | null | undefined): boolean {
+  return !!status && PRO_STATUSES.has(status);
+}
+
+export function planFor(billingOn: boolean, status: string | null | undefined): Plan {
+  if (!billingOn) return 'beta';
+  return isProStatus(status) ? 'pro' : 'free';
+}
+
+/** Is billing switched on in this browser? Reads the env flag, then the preview switch. */
+export function billingTurnedOn(): boolean {
+  if (process.env.NEXT_PUBLIC_BILLING_ENABLED === 'true') return true;
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(BILLING_PREVIEW_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Applies ?billing=preview / ?billing=off from the address bar, if present. */
+export function applyBillingPreviewParam(search: string): void {
+  const value = new URLSearchParams(search).get('billing');
+  try {
+    if (value === 'preview') window.localStorage.setItem(BILLING_PREVIEW_KEY, '1');
+    if (value === 'off') window.localStorage.removeItem(BILLING_PREVIEW_KEY);
+  } catch {
+    // Storage blocked (private mode on some browsers): the preview just stays off.
+  }
+}
+
+/** The parts of a Stripe subscription Shakewise stores. Matches Stripe.Subscription's shape. */
+export interface SubscriptionLike {
+  id: string;
+  status: string;
+  customer: string | { id: string };
+  cancel_at_period_end: boolean;
+  metadata?: Record<string, string> | null;
+  items: { data: Array<{ current_period_end?: number | null; price?: { id: string } | null }> };
+}
+
+/** One row of the subscriptions table (supabase/004_subscriptions.sql). */
+export interface SubscriptionRow {
+  user_id: string;
+  stripe_customer_id: string;
+  stripe_subscription_id: string;
+  status: string;
+  price_id: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+}
+
+export function customerIdOf(sub: Pick<SubscriptionLike, 'customer'>): string {
+  return typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
+}
+
+export function subscriptionRowFrom(sub: SubscriptionLike, userId: string): SubscriptionRow {
+  // Stripe keeps the billing period on each item; Shakewise Pro has one item.
+  const item = sub.items.data[0];
+  const periodEnd = item?.current_period_end;
+  return {
+    user_id: userId,
+    stripe_customer_id: customerIdOf(sub),
+    stripe_subscription_id: sub.id,
+    status: sub.status,
+    price_id: item?.price?.id ?? null,
+    current_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+    cancel_at_period_end: sub.cancel_at_period_end,
+  };
+}
+
+/** What Stripe tells us, through the webhook, that changes someone's plan. */
+export const HANDLED_EVENTS = [
+  'checkout.session.completed',
+  'customer.subscription.created',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+] as const;
+
+export interface WebhookDeps {
+  /** Fetches the latest copy from Stripe (events can arrive out of order). */
+  retrieveSubscription: (id: string) => Promise<SubscriptionLike>;
+  saveSubscription: (row: SubscriptionRow) => Promise<void>;
+  findUserByCustomer: (customerId: string) => Promise<string | null>;
+}
+
+interface CheckoutSessionLike {
+  mode?: string;
+  client_reference_id?: string | null;
+  subscription?: string | { id: string } | null;
+}
+
+/**
+ * Turns one Stripe webhook event into a saved subscription row.
+ * Returns 'ignored' for events that don't change a plan.
+ */
+export async function handleStripeEvent(
+  event: { type: string; data: { object: unknown } },
+  deps: WebhookDeps,
+): Promise<'saved' | 'ignored'> {
+  if (event.type === 'checkout.session.completed') {
+    const session = event.data.object as CheckoutSessionLike;
+    if (session.mode !== 'subscription' || !session.subscription || !session.client_reference_id) return 'ignored';
+    const subId = typeof session.subscription === 'string' ? session.subscription : session.subscription.id;
+    const sub = await deps.retrieveSubscription(subId);
+    await deps.saveSubscription(subscriptionRowFrom(sub, session.client_reference_id));
+    return 'saved';
+  }
+
+  if ((HANDLED_EVENTS as readonly string[]).includes(event.type)) {
+    const fromEvent = event.data.object as SubscriptionLike;
+    const sub = await deps.retrieveSubscription(fromEvent.id);
+    const userId = sub.metadata?.user_id || (await deps.findUserByCustomer(customerIdOf(sub)));
+    if (!userId) return 'ignored';
+    await deps.saveSubscription(subscriptionRowFrom(sub, userId));
+    return 'saved';
+  }
+
+  return 'ignored';
+}
