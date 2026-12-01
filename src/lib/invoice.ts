@@ -3,7 +3,7 @@
  * you can review. Pure functions only, so every rule here is unit-tested.
  * The AI call itself lives in src/lib/server/invoice-ai.ts.
  */
-import { ozToMl } from './costing';
+import { formatMoney, ozToMl } from './costing';
 import type { PriceCategory, PriceFormat, PriceItem, PriceItemInput } from './price-list';
 
 /** Biggest file the app sends (Vercel accepts about 4.5 MB per request). */
@@ -26,6 +26,11 @@ export interface InvoiceLine {
   note: string;
   /** Ticked for saving. Starts unticked for non-drinks and lines missing a price or size. */
   include: boolean;
+  /**
+   * Which saved bottle this line updates, when you chose in the review: an id, or null for
+   * "a new bottle". Undefined means Shakewise decides (see findMatch).
+   */
+  matchId?: string | null;
 }
 
 export interface InvoiceRead {
@@ -43,9 +48,12 @@ export function parseMoney(v: unknown): number | null {
   return Number(t);
 }
 
+/** Smallest real container: a 50 ml mini. Anything under 20 ml is a misread (1.75 meant litres). */
+const MIN_SIZE_ML = 20;
+
 /** 750 / "750ml" / "1.75L" / "1.75 liter" / "12oz" / "1/2 bbl" -> millilitres. */
 export function parseSizeMl(v: unknown): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) && v > 0 && v <= 70000 ? v : null;
+  if (typeof v === 'number') return Number.isFinite(v) && v >= MIN_SIZE_ML && v <= 70000 ? v : null;
   if (typeof v !== 'string') return null;
   const t = v.trim().toLowerCase().replace(/,/g, '');
   const kegs: Record<string, number> = { '1/2 bbl': 58673.84, '1/4 bbl': 29336.92, '1/6 bbl': 19534.43 };
@@ -55,7 +63,7 @@ export function parseSizeMl(v: unknown): number | null {
   const n = Number(m[1]);
   const unit = m[2] ?? 'ml';
   const ml = unit === 'ml' ? n : unit === 'cl' ? n * 10 : unit === 'oz' || unit === 'fl oz' ? ozToMl(n) : n * 1000;
-  return ml > 0 && ml <= 70000 ? Math.round(ml * 100) / 100 : null;
+  return ml >= MIN_SIZE_ML && ml <= 70000 ? Math.round(ml * 100) / 100 : null;
 }
 
 const CATEGORIES = ['spirit', 'wine', 'sake', 'beer', 'other'] as const;
@@ -67,6 +75,12 @@ function text(v: unknown, max: number): string {
 function positiveInt(v: unknown): number | null {
   const n = typeof v === 'string' ? Number(v) : v;
   return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 500 ? n : null;
+}
+
+/** A credit or return: -28, "-28.00", "($28.00)". */
+function isNegativePrice(v: unknown): boolean {
+  if (typeof v === 'number') return v < 0;
+  return typeof v === 'string' && /^\s*(-\s*\$?\s*[\d,.]*\d|\(\s*\$?\s*[\d,.]*\d\s*\))\s*$/.test(v);
 }
 
 let counter = 0;
@@ -88,16 +102,45 @@ export function cleanLine(raw: unknown): InvoiceLine | null {
   let format: PriceFormat = r.format === 'keg' || r.format === 'case' ? r.format : 'bottle';
   let cost = parseMoney(r.price);
   let units = positiveInt(r.units_per_case);
+  // Our own notes go after the AI's. Each one explains why a line needs a look.
+  const notes = [text(r.note, 200)];
+  let skip = false;
+
+  if (isNegativePrice(r.price)) {
+    notes.push('Credit or return. Not saved.');
+    skip = true;
+  } else if (cost === 0) {
+    // Free goods and promos show as $0.00; saving that would make every drink using it look free.
+    cost = null;
+    notes.push('No charge (free goods or a promo). Not saved.');
+    skip = true;
+  }
 
   if (category !== 'beer' && format !== 'bottle') {
     // Only beer is saved by the case or keg. Wine/spirits bought by the case: save the bottle price.
-    if (format === 'case' && cost !== null && units) cost = Math.round((cost / units) * 10000) / 10000;
+    if (format === 'case' && cost !== null) {
+      if (units) {
+        cost = Math.round((cost / units) * 10000) / 10000;
+      } else {
+        // A case price with no bottle count can't become a bottle price (it was saved 12x too high).
+        notes.push(`${formatMoney(cost)} is the case price. Enter the price of one bottle.`);
+        cost = null;
+      }
+    }
     format = 'bottle';
   }
-  if (format === 'case' && !units) format = 'bottle';
+  if (format === 'case' && !units) {
+    // Beer: keep the case price and ask for the count, instead of saving it as one can's price.
+    notes.push('Enter how many cans or bottles are in the case.');
+  }
   if (format !== 'case') units = null;
 
-  const size = parseSizeMl(r.size_ml ?? r.size);
+  const rawSize = r.size_ml ?? r.size;
+  const size = parseSizeMl(rawSize);
+  if (size === null && rawSize !== null && rawSize !== undefined && rawSize !== '') {
+    notes.push('Size unclear. Enter it in ml (1.75 L is 1750).');
+  }
+
   const line: InvoiceLine = {
     id: lineId(),
     name,
@@ -108,10 +151,11 @@ export function cleanLine(raw: unknown): InvoiceLine | null {
     units_per_case: units,
     cost,
     quantity: parseMoney(r.quantity),
-    note: text(r.note, 200),
+    note: notes.filter(Boolean).join(' '),
     include: false,
   };
-  line.include = category !== 'other' && cost !== null && size !== null;
+  line.include =
+    !skip && category !== 'other' && cost !== null && size !== null && (format !== 'case' || units !== null);
   return line;
 }
 
@@ -119,6 +163,22 @@ export function cleanLine(raw: unknown): InvoiceLine | null {
 export function cleanInvoice(raw: unknown): InvoiceRead {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const lines = Array.isArray(r.lines) ? r.lines.map(cleanLine).filter((l): l is InvoiceLine => l !== null) : [];
+  // The same bottle twice (e.g. two price breaks): tick only the first, or the second save
+  // would collide with the first.
+  const first = new Map<string, number>();
+  lines.forEach((line, i) => {
+    if (!line.include) return;
+    const key = `${line.category}|${line.format}|${Math.round(line.size_ml ?? 0)}|${nameKey(line.name)}`;
+    const earlier = first.get(key);
+    if (earlier === undefined) {
+      first.set(key, i);
+      return;
+    }
+    line.include = false;
+    line.note = [line.note, `Same bottle as line ${earlier + 1}; only one is saved. Tick this one instead to use its price.`]
+      .filter(Boolean)
+      .join(' ');
+  });
   return { vendor: text(r.vendor, 120), invoiceDate: text(r.invoice_date, 40), lines };
 }
 
@@ -133,8 +193,14 @@ export function nameKey(name: string): string {
     .trim();
 }
 
-/** The saved bottle this line updates: same category, format and size, and the same (or contained) name. */
-export function findMatch(line: InvoiceLine, items: PriceItem[]): PriceItem | null {
+export interface MatchCandidate {
+  item: PriceItem;
+  /** Same name. Otherwise one name contains the other ("Tito's" in "Tito's Handmade Vodka"). */
+  exact: boolean;
+}
+
+/** The saved bottle this line looks like: same category, format and size, and the same (or contained) name. */
+export function matchCandidate(line: InvoiceLine, items: PriceItem[]): MatchCandidate | null {
   if (line.category === 'other') return null;
   const key = nameKey(line.name);
   const candidates = items.filter(
@@ -143,14 +209,32 @@ export function findMatch(line: InvoiceLine, items: PriceItem[]): PriceItem | nu
       i.format === line.format &&
       (line.size_ml === null || Math.abs(i.size_ml - line.size_ml) < 1),
   );
-  return (
-    candidates.find((i) => nameKey(i.name) === key) ??
-    candidates.find((i) => {
-      const k = nameKey(i.name);
-      return k.length >= 4 && (key.includes(k) || k.includes(key));
-    }) ??
-    null
-  );
+  const exact = candidates.find((i) => nameKey(i.name) === key);
+  if (exact) return { item: exact, exact: true };
+  const similar = candidates.find((i) => {
+    const k = nameKey(i.name);
+    return k.length >= 4 && (key.includes(k) || k.includes(key));
+  });
+  return similar ? { item: similar, exact: false } : null;
+}
+
+/** A similar name is only trusted when the price moved less than this. */
+const SIMILAR_NAME_MAX_CHANGE = 0.25;
+
+/**
+ * The saved bottle this line updates. Your choice in the review wins. Otherwise: the same name,
+ * or a similar name at a similar price. "Jameson Black Barrel" at $38 is not your "Jameson" at
+ * $27 (it used to overwrite it); "Tito's Handmade Vodka" at $21 is your "Tito's" at $20.
+ */
+export function findMatch(line: InvoiceLine, items: PriceItem[]): PriceItem | null {
+  if (line.category === 'other') return null;
+  if (line.matchId !== undefined) return line.matchId === null ? null : (items.find((i) => i.id === line.matchId) ?? null);
+  const candidate = matchCandidate(line, items);
+  if (!candidate) return null;
+  if (candidate.exact) return candidate.item;
+  if (line.cost === null || candidate.item.cost <= 0) return null;
+  const change = Math.abs(line.cost - candidate.item.cost) / candidate.item.cost;
+  return change <= SIMILAR_NAME_MAX_CHANGE ? candidate.item : null;
 }
 
 /**

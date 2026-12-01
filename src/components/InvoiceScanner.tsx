@@ -5,6 +5,7 @@ import { track } from '@/lib/analytics';
 import { formatMoney } from '@/lib/costing';
 import {
   findMatch,
+  matchCandidate,
   MAX_INVOICE_BYTES,
   summaryText,
   toPriceItemInput,
@@ -100,7 +101,14 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
       setStep({ kind: 'review', invoice: body });
       track('invoice_scan_read', { lines: body.lines.length, seconds: Math.round((Date.now() - started) / 1000) });
     } catch (e) {
-      setStep({ kind: 'pick', error: e instanceof Error ? e.message : "Couldn't read that invoice. Try again." });
+      // fetch() itself failing means no connection; browsers word it "Failed to fetch" or "Load failed".
+      const offline = e instanceof TypeError;
+      const message = offline
+        ? 'No connection, so the invoice wasn’t read. Check your internet and try again.'
+        : e instanceof Error
+          ? e.message
+          : "Couldn't read that invoice. Try again.";
+      setStep({ kind: 'pick', error: message });
     }
   }
 
@@ -225,6 +233,7 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
               <ul className="flex flex-col gap-3">
                 {lines.map((line, i) => {
                   const match = findMatch(line, priceList.items);
+                  const candidate = matchCandidate(line, priceList.items);
                   const priceChanged = match && line.cost !== null && Math.abs(match.cost - line.cost) >= 0.005;
                   return (
                     <li
@@ -249,21 +258,44 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                             onChange={(e) => update(line.id, { name: e.target.value })}
                             aria-label={`Line ${i + 1} name`}
                           />
-                          <p className="text-xs" data-testid="invoice-line-match">
-                            {line.category === 'other' ? (
-                              <span className="text-muted">Not a drink. Skipped unless you pick a category.</span>
-                            ) : match ? (
-                              priceChanged ? (
-                                <span className="text-warn">
-                                  Updates your {match.name}: {formatMoney(match.cost)} → {formatMoney(line.cost as number)}
-                                </span>
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs">
+                            <p data-testid="invoice-line-match">
+                              {line.category === 'other' ? (
+                                <span className="text-muted">Not a drink. Skipped unless you pick a category.</span>
+                              ) : match ? (
+                                priceChanged ? (
+                                  <span className="text-warn">
+                                    Updates your {match.name}: {formatMoney(match.cost)} → {formatMoney(line.cost as number)}
+                                  </span>
+                                ) : (
+                                  <span className="text-muted">Same price as your {match.name}</span>
+                                )
                               ) : (
-                                <span className="text-muted">Same price as your {match.name}</span>
-                              )
-                            ) : (
-                              <span className="text-good">New bottle</span>
+                                <span className="text-good">New bottle</span>
+                              )}
+                            </p>
+                            {/* A similar name could be a different bottle (Jameson vs Jameson Black Barrel): you decide. */}
+                            {line.category !== 'other' && match && !(candidate?.exact && candidate.item.id === match.id) && (
+                              <button
+                                type="button"
+                                onClick={() => update(line.id, { matchId: null })}
+                                className="py-1 text-brass underline-offset-2 hover:underline"
+                                data-testid="invoice-line-not-match"
+                              >
+                                Different bottle? Save as new
+                              </button>
                             )}
-                          </p>
+                            {line.category !== 'other' && !match && candidate && (
+                              <button
+                                type="button"
+                                onClick={() => update(line.id, { matchId: candidate.item.id })}
+                                className="py-1 text-brass underline-offset-2 hover:underline"
+                                data-testid="invoice-line-use-match"
+                              >
+                                Is this your {candidate.item.name} ({formatMoney(candidate.item.cost)})? Update it instead
+                              </button>
+                            )}
+                          </div>
                           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                             <label className="flex flex-col gap-1 text-xs text-muted">
                               Category

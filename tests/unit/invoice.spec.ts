@@ -3,6 +3,7 @@ import {
   cleanInvoice,
   cleanLine,
   findMatch,
+  matchCandidate,
   nameKey,
   parseMoney,
   parseSizeMl,
@@ -56,8 +57,47 @@ test.describe('Cleaning what the AI read', () => {
     expect(line).toMatchObject({ format: 'bottle', cost: 10, units_per_case: null });
   });
 
-  test('a beer case with no can count is treated as a single bottle', () => {
-    expect(cleanLine({ name: 'Lager', category: 'beer', size_ml: 355, format: 'case', price: 30 })?.format).toBe('bottle');
+  test('a beer case with no can count keeps its case price and asks for the count (it used to save $30 as one can)', () => {
+    const line = cleanLine({ name: 'Lager', category: 'beer', size_ml: 355, format: 'case', price: 30 })!;
+    expect(line).toMatchObject({ format: 'case', cost: 30, units_per_case: null, include: false });
+    expect(line.note).toContain('Enter how many cans or bottles are in the case.');
+  });
+
+  test('wine by the case with no bottle count is not saved at the case price (it was 12x too high)', () => {
+    const line = cleanLine({ name: 'Kim Crawford Sauvignon Blanc', category: 'wine', size_ml: 750, format: 'case', price: 144 })!;
+    expect(line).toMatchObject({ format: 'bottle', cost: null, include: false });
+    expect(line.note).toBe('$144.00 is the case price. Enter the price of one bottle.');
+  });
+
+  test('credits and returns are shown but never saved', () => {
+    for (const price of [-28, '-28.00', '($28.00)', '- $28']) {
+      const line = cleanLine({ name: 'Buffalo Trace', category: 'spirit', size_ml: 750, format: 'bottle', price, note: null })!;
+      expect(line, String(price)).toMatchObject({ cost: null, include: false, note: 'Credit or return. Not saved.' });
+    }
+  });
+
+  test('free goods at $0.00 are not saved (every drink using it would look free)', () => {
+    const line = cleanLine({ name: 'Buffalo Trace', category: 'spirit', size_ml: 750, format: 'bottle', price: '0.00', note: 'promo' })!;
+    expect(line).toMatchObject({ cost: null, include: false, note: 'promo No charge (free goods or a promo). Not saved.' });
+  });
+
+  test('a size too small to be real (1.75 meant litres) is left for you to enter', () => {
+    const line = cleanLine({ name: 'Grey Goose', category: 'spirit', size_ml: 1.75, format: 'bottle', price: 52 })!;
+    expect(line).toMatchObject({ size_ml: null, include: false, note: 'Size unclear. Enter it in ml (1.75 L is 1750).' });
+    expect(parseSizeMl(50)).toBe(50); // a mini is real
+  });
+
+  test('the same bottle twice on one invoice: only the first is ticked', () => {
+    const line = { category: 'spirit', size_ml: 750, format: 'bottle', note: null };
+    const read = cleanInvoice({
+      lines: [
+        { ...line, name: 'Buffalo Trace', price: 28 },
+        { ...line, name: 'Campari', price: 30 },
+        { ...line, name: 'BUFFALO TRACE 750ML', price: 26.5 },
+      ],
+    });
+    expect(read.lines.map((l) => l.include)).toEqual([true, true, false]);
+    expect(read.lines[2].note).toBe('Same bottle as line 1; only one is saved. Tick this one instead to use its price.');
   });
 
   test('fees and lines missing a price or size start unticked', () => {
@@ -83,6 +123,28 @@ test.describe('Matching invoice lines to your saved bottles', () => {
   test('"Buffalo Trace Bourbon 750ML" updates your saved Buffalo Trace', () => {
     const line = cleanLine({ name: 'Buffalo Trace Bourbon 750ML', category: 'spirit', size_ml: 750, format: 'bottle', price: 27.75 })!;
     expect(findMatch(line, [saved({})])?.id).toBe('bt');
+  });
+
+  test('a similar name at a very different price is not assumed to be your bottle', () => {
+    // "Jameson Black Barrel" used to overwrite your "Jameson".
+    const jameson = saved({ id: 'j', name: 'Jameson', type: 'Irish', cost: 27 });
+    const blackBarrel = cleanLine({ name: 'Jameson Black Barrel', category: 'spirit', size_ml: 750, format: 'bottle', price: 38 })!;
+    expect(findMatch(blackBarrel, [jameson])).toBeNull();
+    expect(matchCandidate(blackBarrel, [jameson])).toEqual({ item: jameson, exact: false }); // offered as a question instead
+  });
+
+  test('a similar name at a similar price is your bottle', () => {
+    const titos = saved({ id: 't', name: "Tito's", type: 'Vodka', cost: 20 });
+    const line = cleanLine({ name: "Tito's Handmade Vodka", category: 'spirit', size_ml: 750, format: 'bottle', price: 21 })!;
+    expect(findMatch(line, [titos])?.id).toBe('t');
+  });
+
+  test('your choice in the review wins over the guess', () => {
+    const jameson = saved({ id: 'j', name: 'Jameson', cost: 27 });
+    const line = cleanLine({ name: 'Jameson Black Barrel', category: 'spirit', size_ml: 750, format: 'bottle', price: 38 })!;
+    expect(findMatch({ ...line, matchId: 'j' }, [jameson])?.id).toBe('j');
+    const exact = cleanLine({ name: 'Jameson', category: 'spirit', size_ml: 750, format: 'bottle', price: 28 })!;
+    expect(findMatch({ ...exact, matchId: null }, [jameson])).toBeNull();
   });
 
   test('a different size is a different bottle', () => {

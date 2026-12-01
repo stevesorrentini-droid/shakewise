@@ -75,6 +75,92 @@ test.describe('Scan an invoice', () => {
     expect(rows).toHaveLength(3);
   });
 
+  test('a similar name at a very different price asks before overwriting your bottle', async ({ page }) => {
+    const rows: Row[] = [{ id: 'j', name: 'Jameson', category: 'spirit', type: 'Irish', format: 'bottle', size_ml: 750, cost: 27, menu_price: 10 }];
+    await setup(page, rows, {
+      json: { vendor: 'RNDC', invoiceDate: '', lines: [{ ...READ.lines[0], id: 'j1', name: 'Jameson Black Barrel', type: 'Irish', cost: 38 }] },
+    });
+    await page.getByTestId('invoice-file').setInputFiles(PDF);
+
+    const jbb = line(page, 'Jameson Black Barrel');
+    await expect(jbb.getByTestId('invoice-line-match')).toHaveText('New bottle');
+    await expect(jbb.getByTestId('invoice-line-use-match')).toHaveText('Is this your Jameson ($27.00)? Update it instead');
+
+    // It is a different bottle: saving adds it and leaves your Jameson alone.
+    await page.getByTestId('invoice-save').click();
+    await expect(page.getByTestId('invoice-summary')).toHaveText('Saved 1 to your price list: 1 new.');
+    expect(rows.find((r) => r.id === 'j')).toMatchObject({ name: 'Jameson', cost: 27 });
+    expect(rows.find((r) => r.name === 'Jameson Black Barrel')).toMatchObject({ cost: 38 });
+  });
+
+  test('you can say a similar name is your bottle, or that it isn\'t', async ({ page }) => {
+    const rows: Row[] = [
+      { id: 'j', name: 'Jameson', category: 'spirit', type: 'Irish', format: 'bottle', size_ml: 750, cost: 27, menu_price: 10 },
+      { id: 't', name: "Tito's", category: 'spirit', type: 'Vodka', format: 'bottle', size_ml: 750, cost: 20, menu_price: 8 },
+    ];
+    await setup(page, rows, {
+      json: {
+        vendor: '', invoiceDate: '',
+        lines: [
+          { ...READ.lines[0], id: 'a', name: 'Jameson Irish Whiskey Gold', cost: 40 },
+          { ...READ.lines[0], id: 'b', name: "Tito's Handmade Vodka", cost: 21 },
+        ],
+      },
+    });
+    await page.getByTestId('invoice-file').setInputFiles(PDF);
+
+    await line(page, 'Jameson Irish Whiskey Gold').getByTestId('invoice-line-use-match').click();
+    await expect(line(page, 'Jameson Irish Whiskey Gold').getByTestId('invoice-line-match')).toHaveText('Updates your Jameson: $27.00 → $40.00');
+
+    // Tito's was matched by its similar name and close price; here it's actually a different bottle.
+    const titos = line(page, "Tito's Handmade Vodka");
+    await expect(titos.getByTestId('invoice-line-match')).toHaveText("Updates your Tito's: $20.00 → $21.00");
+    await titos.getByTestId('invoice-line-not-match').click();
+    await expect(titos.getByTestId('invoice-line-match')).toHaveText('New bottle');
+
+    await page.getByTestId('invoice-save').click();
+    await expect(page.getByTestId('invoice-summary')).toHaveText('Saved 2 to your price list: 1 new, 1 price update.');
+    expect(rows.find((r) => r.id === 'j')?.cost).toBe(40);
+    expect(rows.find((r) => r.id === 't')?.cost).toBe(20);
+  });
+
+  test('credits, free goods, a case with no count and a repeated line start unticked, with the reason', async ({ page }) => {
+    // What the server sends after cleanInvoice(), for lines the AI read like this.
+    const { cleanInvoice } = await import('../src/lib/invoice');
+    const base = { category: 'spirit', type: 'Bourbon', size_ml: 750, format: 'bottle', units_per_case: null, quantity: 1, note: null };
+    const read = cleanInvoice({
+      vendor: 'Breakthru', invoice_date: '',
+      lines: [
+        { ...base, name: 'Buffalo Trace', price: 28 },
+        { ...base, name: 'Buffalo Trace', price: 0 },
+        { ...base, name: 'Buffalo Trace', price: '(28.00)' },
+        { ...base, name: 'Buffalo Trace', price: 27 },
+        { ...base, name: 'Kim Crawford', category: 'wine', type: 'White', format: 'case', price: 144 },
+      ],
+    });
+    await setup(page, [], { json: read });
+    await page.getByTestId('invoice-file').setInputFiles(PDF);
+
+    const lines = page.getByTestId('invoice-line');
+    await expect(lines).toHaveCount(5);
+    await expect(page.getByTestId('invoice-line-include')).toHaveCount(5);
+    const ticked = await page.getByTestId('invoice-line-include').evaluateAll((boxes) => boxes.map((b) => (b as HTMLInputElement).checked));
+    expect(ticked).toEqual([true, false, false, false, false]);
+    await expect(lines.nth(1).getByTestId('invoice-line-note')).toHaveText('Check: No charge (free goods or a promo). Not saved.');
+    await expect(lines.nth(2).getByTestId('invoice-line-note')).toHaveText('Check: Credit or return. Not saved.');
+    await expect(lines.nth(3).getByTestId('invoice-line-note')).toHaveText('Check: Same bottle as line 1; only one is saved. Tick this one instead to use its price.');
+    await expect(lines.nth(4).getByTestId('invoice-line-note')).toHaveText('Check: $144.00 is the case price. Enter the price of one bottle.');
+    await expect(page.getByTestId('invoice-save')).toHaveText('Save 1 to my price list');
+  });
+
+  test('losing the connection while reading says so in plain words', async ({ page }) => {
+    await setup(page, []);
+    await page.unroute('**/api/invoices/read');
+    await page.route('**/api/invoices/read', (route) => route.abort('internetdisconnected'));
+    await page.getByTestId('invoice-file').setInputFiles(PDF);
+    await expect(page.getByTestId('invoice-error')).toHaveText('No connection, so the invoice wasn’t read. Check your internet and try again.');
+  });
+
   test('what you fix in the review is what gets saved', async ({ page }) => {
     const rows = myList();
     await setup(page, rows);
