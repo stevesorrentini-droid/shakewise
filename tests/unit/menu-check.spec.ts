@@ -160,8 +160,19 @@ test.describe('Menu check-up: exactly at target (the boundary)', () => {
     expect(line.suggested).toBe(13);
   });
 
-  test('0% and 100%+ targets fall back to the 20% default instead of breaking', () => {
-    expect(cocktailLine({ ...atTarget, targetPct: '0' }).target).toBe(0.2);
-    expect(cocktailLine({ ...atTarget, targetPct: '150' }).target).toBe(0.2);
+  test('0%, 100%+, 0.5% and blank targets fall back to the 20% default, and say so', () => {
+    for (const bad of ['0', '150', '100', '0.5', '99.5', '-5', 'abc', '']) {
+      const line = cocktailLine({ ...atTarget, targetPct: bad });
+      expect(line.target, bad).toBe(0.2);
+      expect(line.targetDefaulted, bad).toBe(true);
+    }
+  });
+
+  test("1%, 99%, 18.5% and '20%' are the cocktail's own target", () => {
+    for (const [text, target] of [['1', 0.01], ['99', 0.99], ['18.5', 0.185], ['20%', 0.2]] as const) {
+      const line = cocktailLine({ ...atTarget, targetPct: text });
+      expect(line.target, text).toBeCloseTo(target, 10);
+      expect(line.targetDefaulted, text).toBe(false);
+    }
   });
 });

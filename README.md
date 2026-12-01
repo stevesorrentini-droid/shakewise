@@ -28,12 +28,12 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**278 automated tests**, run with [Playwright](https://playwright.dev):
+**288 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 103 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 57 × 3 browsers = 171 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 107 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 59 × 3 browsers = 177 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 4 | The real payment and invoice routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 
@@ -56,6 +56,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 8. **Cancelled plans didn't show an end date.** The first real test-mode cancellation kept showing plain "Pro". The code only read Stripe's `cancel_at_period_end`, but Stripe's billing page now records a cancellation as a `cancel_at` date instead. Both are now read (`planEndsAt` in `lib/billing.ts`), with unit tests for each. The fix also showed that a database error made a paying customer look unpaid ("Upgrade to Pro"); the app now says it couldn't check the plan instead, and reads `select('*')` so a column added later can't break it. Same lesson as #2: mocks built from the docs pass; the real service shows what it actually sends.
 9. **Every invoice scan failed on the live site.** All tests passed because they mock the AI. The Vercel runtime logs showed the real cause: `tool_choice: type "tool" ... not supported for this model`. The newer model doesn't allow forcing a tool call, so reading now uses structured outputs (a JSON schema, where unknown values are `null` instead of guessed). Error messages now match the cause, so a server-side problem no longer tells the user to retake a good photo.
 10. **A cost % could contradict its own label.** From a classmate's test plan: check a drink exactly at its target. Exactly-at-target was already right (including float sums like 1.3 + 1.1 + 0.2 = 2.6000000000000005, proved by removing the tolerance and watching the test fail). But 20.04% displayed as "20.0%" next to "Over target". Within 0.1 point of the target the app now shows two decimals (`formatPctVsTarget`).
+11. **Target cost % edges didn't match the error message.** The message says 1% to 99%, but 0.5% and 99.5% were accepted (0.5% suggested a $331.25 pour). Both ends are now enforced inclusively (`isValidTarget`). Menu check-up also quietly swapped an invalid cocktail target (0%, 150%, blank) for 20% and labeled it as if the user chose it; it now says "target 20%, default" and points to the fix. Target labels no longer round 18.5% to 19%.
 
 ### Release checklist
 
@@ -99,7 +100,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 278 tests
+npm test                      # all 288 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```

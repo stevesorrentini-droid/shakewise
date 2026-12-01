@@ -3,7 +3,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { track } from '@/lib/analytics';
 import { exampleOldFashioned } from '@/lib/cocktails';
-import { formatMoney, formatPct, formatPctVsTarget } from '@/lib/costing';
+import { formatMoney, formatPct, formatPctVsTarget, formatTarget } from '@/lib/costing';
 import {
   cocktailLine,
   pourOf,
@@ -280,7 +280,10 @@ export default function MenuCheck() {
                     </div>
                   </div>
                   <div>
-                    <p className="text-xs text-muted">Cost % (target {Math.round(line.target * 100)}%)</p>
+                    <p className="text-xs text-muted" data-testid="menu-line-target">
+                      Cost % (target {formatTarget(line.target)}
+                      {line.targetDefaulted ? ', default' : ''})
+                    </p>
                     <p
                       className={'mt-1 tabular-nums ' + (line.status === 'over' ? 'text-bad' : 'text-cream')}
                       data-testid="menu-line-pct"
@@ -326,6 +329,12 @@ export default function MenuCheck() {
                 {line.status === 'over' && line.gain !== null && (
                   <p className="mt-2 text-xs text-good" data-testid="menu-line-gain">
                     +{formatMoney(line.gain)} per sale at {formatMoney(line.suggested as number)}
+                  </p>
+                )}
+                {line.targetDefaulted && (
+                  <p className="mt-2 text-xs text-warn" data-testid="menu-line-target-note">
+                    This cocktail&apos;s target cost % isn&apos;t set to 1–99%, so the {formatTarget(line.target)} default is
+                    used. Fix it on the Cocktails tab.
                   </p>
                 )}
                 {line.status === 'no_cost' && (

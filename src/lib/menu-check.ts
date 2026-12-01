@@ -6,6 +6,7 @@ import {
   costPct,
   costPerOz,
   DEFAULT_TARGETS,
+  isValidTarget,
   kegCostPerOz,
   mlToOz,
   suggestedPrice,
@@ -33,6 +34,8 @@ export interface MenuLine {
   menuPrice: number | null;
   /** Target cost as a fraction, e.g. 0.2 */
   target: number;
+  /** True when the cocktail's own target is missing or not 1-99%, so the category default is used. */
+  targetDefaulted?: boolean;
   pct: number | null;
   status: MenuStatus;
   /** Lowest price that hits the target (rounded up to $0.25). */
@@ -82,7 +85,9 @@ export function rowCost(r: IngredientRow, byId: Map<string, PriceItem>): number 
 export function cocktailLine(c: SavedCocktail, byId: Map<string, PriceItem> = new Map()): MenuLine {
   const costs = c.rows.map((r) => rowCost(r, byId));
   const cost = costs.length > 0 && costs.every((x) => x !== null) ? costs.reduce((a, b) => a + (b as number), 0) : null;
-  const targetPct = num(c.targetPct);
+  const targetPct = num(c.targetPct.replace('%', ''));
+  const ownTarget = targetPct === null ? null : targetPct / 100;
+  const targetOk = ownTarget !== null && isValidTarget(ownTarget);
   return finish({
     key: `cocktail:${c.id}`,
     source: 'cocktail',
@@ -92,7 +97,8 @@ export function cocktailLine(c: SavedCocktail, byId: Map<string, PriceItem> = ne
     detail: `Cocktail · ${c.rows.length} ingredient${c.rows.length === 1 ? '' : 's'}`,
     cost,
     menuPrice: num(c.sellPrice),
-    target: targetPct !== null && targetPct > 0 && targetPct < 100 ? targetPct / 100 : DEFAULT_TARGETS.cocktail,
+    target: targetOk ? (ownTarget as number) : DEFAULT_TARGETS.cocktail,
+    targetDefaulted: !targetOk,
   });
 }
 

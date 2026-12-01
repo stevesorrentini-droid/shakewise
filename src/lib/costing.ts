@@ -204,15 +204,23 @@ export function targetStatus(pct: number, target: number): TargetStatus {
   return pct <= target + 1e-9 ? 'On target' : 'Over target';
 }
 
+/** Target cost % as a fraction: 1% to 99%, both ends included (what the error message promises). */
+export function isValidTarget(target: number): boolean {
+  return Number.isFinite(target) && target >= 0.01 - 1e-9 && target <= 0.99 + 1e-9;
+}
+
+/** A target for labels: "20%", "18.5%" (never rounded to a whole number that isn't the real target). */
+export function formatTarget(target: number): string {
+  return `${Number((target * 100).toFixed(1))}%`;
+}
+
 /**
  * Lowest menu price that hits the target cost %, rounded UP to the next
  * step (25 cents by default) so the drink never lands over target.
  */
 export function suggestedPrice(cost: number, target: number, roundTo = 0.25): number {
   assertNotNegative(cost, "Cost can't be negative.");
-  if (!Number.isFinite(target) || target <= 0 || target >= 1) {
-    throw new CostingError('Target must be between 1% and 99%.');
-  }
+  if (!isValidTarget(target)) throw new CostingError('Target must be between 1% and 99%.');
   assertPositive(roundTo, 'Rounding step must be more than zero.');
   const steps = Math.ceil(Number((cost / target / roundTo).toFixed(6)));
   return Number((steps * roundTo).toFixed(2));

@@ -19,6 +19,8 @@ import {
   unitCostFor,
   type Ingredient,
   formatPctVsTarget,
+  formatTarget,
+  isValidTarget,
 } from '../../src/lib/costing';
 
 // Known answers. If one of these changes, a price on a real menu is wrong.
@@ -174,5 +176,32 @@ test.describe('Cost % next to its target', () => {
     expect(formatPctVsTarget(0.2028, 0.2)).toBe('20.3%');
     expect(formatPctVsTarget(0.6572, 0.3)).toBe('65.7%');
     expect(formatPctVsTarget(0.201, 0.2)).toBe('20.1%'); // exactly 0.1 point away
+  });
+});
+
+test.describe('Target cost % boundaries (1% to 99%, both included)', () => {
+  test('1% and 99% are allowed; just outside them is not', () => {
+    expect(isValidTarget(0.01)).toBe(true);
+    expect(isValidTarget(0.99)).toBe(true);
+    expect(isValidTarget(0.2)).toBe(true);
+    expect(isValidTarget(0.005)).toBe(false); // 0.5%: used to slip through and suggest $331.25 a pour
+    expect(isValidTarget(0.995)).toBe(false); // 99.5%
+    expect(isValidTarget(0)).toBe(false);
+    expect(isValidTarget(1.5)).toBe(false);
+    expect(isValidTarget(-0.05)).toBe(false);
+    expect(isValidTarget(Number.NaN)).toBe(false);
+  });
+
+  test('the suggested price refuses targets the message says are not allowed', () => {
+    expect(() => suggestedPrice(1.57, 0.005)).toThrow('Target must be between 1% and 99%.');
+    expect(() => suggestedPrice(1.57, 0.995)).toThrow('Target must be between 1% and 99%.');
+    expect(suggestedPrice(1.57, 0.01)).toBe(157);
+    expect(suggestedPrice(1.57, 0.99)).toBe(1.75);
+  });
+
+  test('target labels keep their decimals', () => {
+    expect(formatTarget(0.2)).toBe('20%');
+    expect(formatTarget(0.185)).toBe('18.5%');
+    expect(formatTarget(0.01)).toBe('1%');
   });
 });

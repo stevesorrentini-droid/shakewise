@@ -174,3 +174,27 @@ test.describe('Menu check-up: the exact-target boundary', () => {
     await expect(near.getByTestId('menu-line-status')).toHaveText('Over target');
   });
 });
+
+test.describe('Target cost % edges', () => {
+  test('a cocktail with a 150% target is checked against the 20% default, and the screen says so', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'shakewise.cocktails.v1',
+        JSON.stringify([{ id: 'bad', name: 'Bad target', sellPrice: '13', targetPct: '150', rows: [{ id: 'a', name: 'A', quantity: '1', unit: 'each', price: '2', size: '1', buyUnit: 'each' }] }]),
+      );
+    });
+    await openMenuCheck(page);
+    const bad = line(page, 'Bad target');
+    await expect(bad.getByTestId('menu-line-target')).toHaveText('Cost % (target 20%, default)');
+    await expect(bad.getByTestId('menu-line-target-note')).toContainText('Fix it on the Cocktails tab.');
+  });
+
+  test('the calculator refuses a 0.5% target instead of suggesting a $331 pour', async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId('target-pct-input').first().fill('0.5');
+    await expect(page.getByText('Target must be between 1% and 99%.')).toBeVisible();
+    await page.getByTestId('target-pct-input').first().fill('1');
+    await expect(page.getByText('Target must be between 1% and 99%.')).toHaveCount(0);
+  });
+});
+
