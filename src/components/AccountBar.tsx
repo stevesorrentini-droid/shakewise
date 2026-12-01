@@ -8,7 +8,7 @@ import { applyBillingPreviewParam } from '@/lib/billing';
 
 /** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
 export default function AccountBar() {
-  const { enabled, email, sendSignInLink, signOut } = useAuth();
+  const { enabled, email, linkError, sendSignInLink, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
@@ -54,7 +54,11 @@ export default function AccountBar() {
     }
   }
 
-  if (!open) {
+  // A sign-in link that didn't work opens the form with the reason, ready for a new link.
+  const shownMessage = message || (status === 'idle' ? (linkError ?? '') : '');
+  const isError = status === 'error' || (!message && Boolean(linkError));
+
+  if (!open && !linkError) {
     return (
       <button
         type="button"
@@ -92,9 +96,9 @@ export default function AccountBar() {
           {status === 'sending' ? 'Sending…' : 'Email me a link'}
         </button>
       </div>
-      {message && (
-        <p className={'text-sm ' + (status === 'error' ? 'text-bad' : 'text-good')} data-testid="sign-in-message">
-          {message}
+      {shownMessage && (
+        <p className={'text-sm ' + (isError ? 'text-bad' : 'text-good')} data-testid="sign-in-message">
+          {shownMessage}
         </p>
       )}
     </form>

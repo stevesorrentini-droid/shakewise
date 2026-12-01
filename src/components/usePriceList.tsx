@@ -7,6 +7,7 @@ import {
   duplicateMessage,
   findDuplicate,
   listPriceItems,
+  RemovedElsewhereError,
   savePriceItem,
   type PriceItem,
   type PriceItemInput,
@@ -19,6 +20,9 @@ interface PriceListState {
   items: PriceItem[];
   loading: boolean;
   error: string | null;
+  /** Something the user should know that happened outside this screen (e.g. on another device). */
+  notice: string | null;
+  dismissNotice: () => void;
   save: (input: PriceItemInput) => Promise<PriceItem>;
   remove: (item: PriceItem) => Promise<void>;
 }
@@ -32,6 +36,8 @@ const PriceListContext = createContext<PriceListState>({
   items: [],
   loading: false,
   error: null,
+  notice: null,
+  dismissNotice: () => {},
   save: notReady,
   remove: notReady,
 });
@@ -47,6 +53,17 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<PriceItem[]>([]);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Bumped to load the list again: when you come back to this tab, or after a conflict.
+  const [reload, setReload] = useState(0);
+
+  // The same account may be open on another device. Pick up its changes when you switch back here.
+  useEffect(() => {
+    if (!userId) return;
+    const onShow = () => document.visibilityState === 'visible' && setReload((n) => n + 1);
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, [userId]);
 
   useEffect(() => {
     const db = getSupabase();
@@ -65,7 +82,7 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, reload]);
 
   // The latest list, for the duplicate check (save itself never changes identity).
   const itemsRef = useRef<PriceItem[]>([]);
@@ -78,7 +95,17 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
     if (!db) throw new Error('Accounts are not available right now.');
     const duplicate = findDuplicate(input, itemsRef.current);
     if (duplicate) throw new Error(duplicateMessage(duplicate));
-    const saved = await savePriceItem(db, input);
+    let saved: PriceItem;
+    try {
+      saved = await savePriceItem(db, input);
+    } catch (e) {
+      if (e instanceof RemovedElsewhereError) {
+        setNotice(e.message);
+        setReload((n) => n + 1);
+      }
+      throw e;
+    }
+    setNotice(null);
     setItems((prev) => [...prev.filter((i) => i.id !== saved.id), saved]);
     track('price_item_saved', { category: saved.category, is_new: !input.id });
     return saved;
@@ -100,10 +127,12 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
       items: visible,
       loading: Boolean(userId) && loadedFor !== userId && !error,
       error,
+      notice: userId ? notice : null,
+      dismissNotice: () => setNotice(null),
       save,
       remove,
     };
-  }, [userId, loadedFor, items, error, save, remove]);
+  }, [userId, loadedFor, items, error, notice, save, remove]);
 
   return <PriceListContext.Provider value={value}>{children}</PriceListContext.Provider>;
 }

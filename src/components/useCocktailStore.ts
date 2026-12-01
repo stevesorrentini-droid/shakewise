@@ -27,7 +27,7 @@ export type Change = { saved?: string; deleted?: string };
  * The first time an account has no cocktails, this device's cocktails are moved into it.
  */
 export function useCocktailStore() {
-  const { session } = useAuth();
+  const { session, beforeSignOut } = useAuth();
   const userId = session?.user.id ?? null;
 
   const [local, setLocal] = useState<SavedCocktail[]>(loadLocalCocktails);
@@ -40,22 +40,43 @@ export function useCocktailStore() {
   // This device's list, read once. Uploading the same list (same ids) twice can't create duplicates.
   const deviceList = useRef(local);
   const pending = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  // Deletes and saves on their way to the account. A refresh waits until there are none.
+  const inFlight = useRef(0);
+  // Whose cocktails were last loaded, so a refresh never moves this device's cocktails in again.
+  const loadedUser = useRef<string | null>(null);
+  // Bumped to load the account again when you switch back to this tab (it may have changed on another device).
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    if (!userId) return;
+    const onShow = () => {
+      if (document.visibilityState === 'visible' && pending.current.size === 0 && inFlight.current === 0) {
+        setReload((n) => n + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, [userId]);
 
   // Load (and, the first time, move this device's cocktails into) the account.
   useEffect(() => {
     const db = getSupabase();
     if (!db || !userId) return;
     let cancelled = false;
+    const refreshing = loadedUser.current === userId;
     (async () => {
       try {
         let list = await listAccountCocktails(db);
-        if (list.length === 0) {
+        // An edit started while this was loading is newer than what came back: keep it.
+        if (refreshing && (pending.current.size > 0 || inFlight.current > 0)) return;
+        if (list.length === 0 && !refreshing) {
           const fromDevice = deviceList.current;
           await saveAccountCocktails(db, fromDevice);
           list = fromDevice;
           track('cocktails_moved_to_account', { cocktail_count: fromDevice.length });
         }
         if (cancelled) return;
+        loadedUser.current = userId;
         latest.current = list;
         setAccount(list);
         setAccountFor(userId);
@@ -70,7 +91,7 @@ export function useCocktailStore() {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, reload]);
 
   const usingAccount = Boolean(userId) && accountFor === userId;
 
@@ -79,33 +100,41 @@ export function useCocktailStore() {
     const cocktail = latest.current.find((c) => c.id === id);
     pending.current.delete(id);
     if (!db || !cocktail) return;
+    inFlight.current++;
     try {
       await saveAccountCocktails(db, [cocktail]);
       if (pending.current.size === 0) setStatus('saved');
     } catch (e) {
       setStatus('error');
       setError(e instanceof Error ? e.message : 'Could not save. Check your connection.');
+    } finally {
+      inFlight.current--;
     }
   }, []);
 
+  /** Send every edit still waiting for its save delay, now. */
+  const flush = useCallback(async () => {
+    const waiting = [...pending.current];
+    for (const [, timer] of waiting) clearTimeout(timer);
+    await Promise.all(waiting.map(([id]) => saveNow(id)));
+  }, [saveNow]);
+
+  // Signing out waits for these, so an edit made a moment before isn't lost.
+  useEffect(() => beforeSignOut(flush), [beforeSignOut, flush]);
+
   // Save anything still waiting when the tab is hidden or closed.
   useEffect(() => {
-    const flush = () => {
-      for (const [id, timer] of pending.current) {
-        clearTimeout(timer);
-        void saveNow(id);
-      }
-    };
     const onHide = () => {
-      if (document.visibilityState === 'hidden') flush();
+      if (document.visibilityState === 'hidden') void flush();
     };
+    const onPageHide = () => void flush();
     document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', onPageHide);
     };
-  }, [saveNow]);
+  }, [flush]);
 
   /** Replace the list. `change` says which cocktail was edited or deleted so only that one is sent. */
   const commit = useCallback(
@@ -123,12 +152,14 @@ export function useCocktailStore() {
         // Cancel any save still waiting for this cocktail so it can't come back after the delete.
         clearTimeout(pending.current.get(change.deleted));
         pending.current.delete(change.deleted);
+        inFlight.current++;
         deleteAccountCocktail(db, change.deleted)
           .then(() => pending.current.size === 0 && setStatus('saved'))
           .catch((e: Error) => {
             setStatus('error');
             setError(e.message);
-          });
+          })
+          .finally(() => inFlight.current--);
       }
       if (change.saved) {
         const id = change.saved;

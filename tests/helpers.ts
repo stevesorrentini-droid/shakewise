@@ -85,7 +85,15 @@ export async function mockPriceItems(page: Page, rows: Row[]) {
       return reply(single ? row : [row]);
     }
     if (req.method() === 'PATCH') {
-      const row = rows.find((r) => r.id === id)!;
+      const row = rows.find((r) => r.id === id);
+      // What the real database says when the row is gone (e.g. deleted on another device).
+      if (!row) {
+        return route.fulfill({
+          status: 406,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'PGRST116', details: 'The result contains 0 rows', message: 'Cannot coerce the result to a single JSON object' }),
+        });
+      }
       Object.assign(row, req.postDataJSON());
       return reply(single ? row : [row]);
     }

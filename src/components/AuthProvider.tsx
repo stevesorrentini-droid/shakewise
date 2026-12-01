@@ -1,25 +1,35 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { getSupabase } from '@/lib/supabase';
+import { getSupabase, takeSignInLink } from '@/lib/supabase';
+import { EXPIRED_LINK_MESSAGE } from '@/lib/sign-in-link';
 import { track } from '@/lib/analytics';
+
+/** Work to finish before signing out (e.g. a cocktail edit still waiting to save). */
+type BeforeSignOut = () => Promise<void>;
 
 interface AuthState {
   /** False when Supabase isn't configured: account features are hidden. */
   enabled: boolean;
   session: Session | null;
   email: string | null;
+  /** Why the email link this page was opened with didn't sign you in, if it didn't. */
+  linkError: string | null;
   sendSignInLink: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Run `task` before signing out. Returns a function that removes it. */
+  beforeSignOut: (task: BeforeSignOut) => () => void;
 }
 
 const AuthContext = createContext<AuthState>({
   enabled: false,
   session: null,
   email: null,
+  linkError: null,
   sendSignInLink: async () => {},
   signOut: async () => {},
+  beforeSignOut: () => () => {},
 });
 
 export function useAuth(): AuthState {
@@ -29,19 +39,55 @@ export function useAuth(): AuthState {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [enabled, setEnabled] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const tasks = useRef(new Set<BeforeSignOut>());
 
   useEffect(() => {
     const db = getSupabase();
     if (!db) return;
-    db.auth.getSession().then(({ data }) => {
-      setEnabled(true);
-      setSession(data.session);
-    });
+    let cancelled = false;
     const { data } = db.auth.onAuthStateChange((event, next) => {
       setSession(next);
       if (event === 'SIGNED_IN') track('signed_in', {});
     });
-    return () => data.subscription.unsubscribe();
+
+    (async () => {
+      const link = takeSignInLink();
+      if (link?.kind === 'session') {
+        const { error } = await db.auth.setSession({ access_token: link.accessToken, refresh_token: link.refreshToken });
+        if (error && !cancelled) setLinkError(EXPIRED_LINK_MESSAGE);
+      } else if (link?.kind === 'error') {
+        setLinkError(link.message);
+      }
+      const { data: current } = await db.auth.getSession();
+      if (cancelled) return;
+      setEnabled(true);
+      setSession(current.session);
+    })();
+
+    // A tab that was hidden or asleep in the back/forward cache can miss a sign-out made in
+    // another tab. Check again when it's shown, so it never keeps showing someone's prices.
+    const recheck = () => {
+      if (document.visibilityState !== 'visible') return;
+      void db.auth.getSession().then(({ data: current }) => {
+        if (!cancelled && !current.session) setSession(null);
+      });
+    };
+    const onPageShow = (e: PageTransitionEvent) => e.persisted && recheck();
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('pageshow', onPageShow);
+
+    return () => {
+      cancelled = true;
+      data.subscription.unsubscribe();
+      document.removeEventListener('visibilitychange', recheck);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, []);
+
+  const beforeSignOut = useCallback((task: BeforeSignOut) => {
+    tasks.current.add(task);
+    return () => void tasks.current.delete(task);
   }, []);
 
   const value = useMemo<AuthState>(
@@ -49,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       enabled,
       session,
       email: session?.user.email ?? null,
+      linkError,
       async sendSignInLink(email: string) {
         const db = getSupabase();
         if (!db) throw new Error('Accounts are not available right now.');
@@ -57,13 +104,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           options: { emailRedirectTo: window.location.origin },
         });
         if (error) throw new Error(error.message);
+        setLinkError(null);
         track('sign_in_link_requested', {});
       },
       async signOut() {
-        await getSupabase()?.auth.signOut();
+        // Save anything still waiting first, while we're still allowed to.
+        await Promise.allSettled([...tasks.current].map((task) => task()));
+        // "local": sign out of this browser only. The default ("global") would also sign you
+        // out on your phone and every other device the next time they refresh.
+        await getSupabase()?.auth.signOut({ scope: 'local' });
       },
+      beforeSignOut,
     }),
-    [enabled, session],
+    [enabled, session, linkError, beforeSignOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

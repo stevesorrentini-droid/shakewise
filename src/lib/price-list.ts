@@ -156,6 +156,14 @@ export function duplicateMessage(existing: PriceItem): string {
 }
 
 /** Adds a new bottle, or updates it when it already has an id. Returns the saved row. */
+/** Saving changes to a bottle that was deleted on another device. */
+export class RemovedElsewhereError extends Error {
+  constructor(name: string) {
+    super(`${name.trim()} was removed on another device, so your change wasn’t saved. Your list is up to date now.`);
+    this.name = 'RemovedElsewhereError';
+  }
+}
+
 export async function savePriceItem(db: SupabaseClient, input: PriceItemInput): Promise<PriceItem> {
   const problem = validatePriceItem(input);
   if (problem) throw new Error(problem);
@@ -164,6 +172,8 @@ export async function savePriceItem(db: SupabaseClient, input: PriceItemInput): 
     ? db.from('price_items').update(fields).eq('id', id).select(COLUMNS).single()
     : db.from('price_items').insert(fields).select(COLUMNS).single();
   const { data, error } = await query;
+  // Updating a row that no longer exists returns no row ("PGRST116"): it was deleted on another device.
+  if (error && id && error.code === 'PGRST116') throw new RemovedElsewhereError(input.name);
   if (error) throw new Error(friendlyDbError(error.message));
   return toItem(data);
 }

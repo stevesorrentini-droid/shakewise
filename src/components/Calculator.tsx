@@ -115,6 +115,17 @@ export default function Calculator() {
         ))}
       </nav>
 
+      {priceList.notice && (
+        <div className="-mt-4 flex items-start justify-between gap-3 rounded-md border border-warn/40 px-3 py-2 text-sm">
+          <p className="text-warn" data-testid="price-list-notice">
+            {priceList.notice}
+          </p>
+          <button type="button" onClick={priceList.dismissNotice} className="text-muted hover:text-cream" aria-label="Dismiss">
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* key= gives each category its own fresh calculator */}
       {justAdded && (
         <p className="-mt-4 text-sm text-good" data-testid="add-bottle-success">

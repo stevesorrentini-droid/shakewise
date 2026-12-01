@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { parseSignInLink, type SignInLink } from './sign-in-link';
 
 /**
  * Supabase: accounts and each venue's saved price list.
@@ -9,6 +10,14 @@ const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 let client: SupabaseClient | null = null;
+let signInLink: SignInLink | null = null;
+
+/** The email sign-in link this page was opened with, if any. Returned once. */
+export function takeSignInLink(): SignInLink | null {
+  const link = signInLink;
+  signInLink = null;
+  return link;
+}
 
 /** The browser's Supabase client, or null when accounts aren't configured (the free calculator still works). */
 export function getSupabase(): SupabaseClient | null {
@@ -21,11 +30,16 @@ export function getSupabase(): SupabaseClient | null {
     }
     return null;
   }
-  client ??= createClient(url, key, {
+  if (client) return client;
+  // Take the sign-in link out of the address bar before anything else, replacing the history
+  // entry so Back can't bring the tokens back (see sign-in-link.ts).
+  signInLink = parseSignInLink(window.location.hash);
+  if (signInLink) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  client = createClient(url, key, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      detectSessionInUrl: false,
       // "implicit" lets an email sign-in link work even when it opens in a different
       // browser than the one that asked for it (common on phones: mail app vs Safari).
       flowType: 'implicit',
