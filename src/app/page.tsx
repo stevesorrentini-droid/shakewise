@@ -1,6 +1,7 @@
 import AccountBar from '@/components/AccountBar';
 import { AuthProvider } from '@/components/AuthProvider';
 import Calculator from '@/components/Calculator';
+import { PriceListProvider } from '@/components/usePriceList';
 
 export default function Home() {
   return (
@@ -17,7 +18,9 @@ export default function Home() {
           <AccountBar />
         </header>
 
-        <Calculator />
+        <PriceListProvider>
+          <Calculator />
+        </PriceListProvider>
 
         <footer className="mt-auto border-t border-line pt-6 text-xs text-muted/70">
           Example prices are for illustration only. Enter your own invoice prices for real numbers.

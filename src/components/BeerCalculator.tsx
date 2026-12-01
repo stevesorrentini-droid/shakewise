@@ -11,6 +11,10 @@ import {
   unitCostFromCase,
 } from '@/lib/costing';
 import { track } from '@/lib/analytics';
+import { KEG_OPTIONS } from '@/lib/bottle-types';
+import { groupByType } from '@/lib/sample-bottles';
+import type { PriceItem } from '@/lib/price-list';
+import { usePriceList } from './usePriceList';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 
 const KEGS = [
@@ -21,15 +25,31 @@ const KEGS = [
 
 type KegKey = (typeof KEGS)[number]['key'];
 
-/** Draft beer by the keg, or bottles and cans by the case. */
-export default function BeerCalculator() {
-  const [mode, setMode] = useState<'draft' | 'package'>('draft');
-  const [kegKey, setKegKey] = useState<KegKey>('halfBarrel');
-  const [kegCost, setKegCost] = useState('180');
+/** The keg size option closest to a saved keg's size. */
+function kegKeyFor(sizeMl: number): KegKey {
+  const match = KEG_OPTIONS.find((k) => Math.abs(k.ml - sizeMl) < 50);
+  return (match?.key ?? 'halfBarrel') as KegKey;
+}
+
+/** Draft beer by the keg, or bottles and cans by the case. Signed in: your saved beers too. */
+export default function BeerCalculator({ initialSaved }: { initialSaved?: PriceItem }) {
+  const priceList = usePriceList();
+  const myBeers = priceList.items.filter((i) => i.category === 'beer');
+  const [selectedId, setSelectedId] = useState<string | null>(initialSaved?.id ?? null);
+  const selectedBeer = myBeers.find((b) => b.id === selectedId) ?? null;
+  const [saveMessage, setSaveMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [mode, setMode] = useState<'draft' | 'package'>(initialSaved?.format === 'case' ? 'package' : 'draft');
+  const [kegKey, setKegKey] = useState<KegKey>(
+    initialSaved?.format === 'keg' ? kegKeyFor(initialSaved.size_ml) : 'halfBarrel',
+  );
+  const [kegCost, setKegCost] = useState(initialSaved?.format === 'keg' ? String(initialSaved.cost) : '180');
   const [pourOz, setPourOz] = useState('16');
   const [wastePct, setWastePct] = useState('0');
-  const [caseCost, setCaseCost] = useState('36');
-  const [unitsPerCase, setUnitsPerCase] = useState('24');
+  const [caseCost, setCaseCost] = useState(initialSaved?.format === 'case' ? String(initialSaved.cost) : '36');
+  const [unitsPerCase, setUnitsPerCase] = useState(
+    initialSaved?.format === 'case' ? String(initialSaved.units_per_case ?? 24) : '24',
+  );
   const [targetPct, setTargetPct] = useState(String(DEFAULT_TARGETS.beer * 100));
   const [sellPrice, setSellPrice] = useState('');
 
@@ -50,6 +70,54 @@ export default function BeerCalculator() {
   const cost = mode === 'draft' ? (perPour?.value ?? null) : (perUnit?.value ?? null);
   const error = mode === 'draft' ? (perOz?.error ?? perPour?.error ?? pours?.error) : perUnit?.error;
 
+  function chooseBeer(beer: PriceItem) {
+    setSelectedId(beer.id);
+    setSaveMessage(null);
+    setSellPrice('');
+    if (beer.format === 'keg') {
+      setMode('draft');
+      setKegKey(kegKeyFor(beer.size_ml));
+      setKegCost(String(beer.cost));
+    } else {
+      setMode('package');
+      setCaseCost(String(beer.cost));
+      setUnitsPerCase(String(beer.units_per_case ?? 24));
+    }
+  }
+
+  async function updateBeer() {
+    if (!selectedBeer) return;
+    const isKeg = mode === 'draft';
+    const newCost = parseNum(isKeg ? kegCost : caseCost);
+    if (newCost === null) {
+      setSaveMessage({ ok: false, text: 'Enter a cost first.' });
+      return;
+    }
+    try {
+      await priceList.save({
+        ...selectedBeer,
+        format: isKeg ? 'keg' : 'case',
+        size_ml: isKeg ? (KEG_OPTIONS.find((k) => k.key === kegKey)?.ml ?? selectedBeer.size_ml) : selectedBeer.size_ml,
+        cost: newCost,
+        units_per_case: isKeg ? null : parseNum(unitsPerCase),
+      });
+      setSaveMessage({ ok: true, text: 'Price updated.' });
+    } catch (e) {
+      setSaveMessage({ ok: false, text: e instanceof Error ? e.message : 'Could not save. Try again.' });
+    }
+  }
+
+  async function removeBeer() {
+    if (!selectedBeer) return;
+    try {
+      await priceList.remove(selectedBeer);
+      setSelectedId(null);
+      setSaveMessage(null);
+    } catch (e) {
+      setSaveMessage({ ok: false, text: e instanceof Error ? e.message : 'Could not delete. Try again.' });
+    }
+  }
+
   function changeMode(next: 'draft' | 'package') {
     setMode(next);
     track('beer_mode_changed', { mode: next });
@@ -61,6 +129,61 @@ export default function BeerCalculator() {
 
   return (
     <div className="flex flex-col gap-5">
+      {priceList.signedIn && (
+        <section className="flex flex-col gap-2" data-testid="my-beers">
+          <p className="text-xs font-medium text-cream">Your beers</p>
+          {myBeers.length === 0 ? (
+            <p className="text-xs text-muted">Nothing saved yet. Use “+ Add a bottle” and choose Beer.</p>
+          ) : (
+            groupByType(myBeers.map((b) => ({ id: b.id, name: b.name, type: b.type || 'Other', category: 'spirit', sizeMl: b.size_ml, cost: b.cost }))).map((g) => (
+              <div key={g.type} className="flex flex-wrap items-center gap-2">
+                <span className="w-24 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="my-beer-type">
+                  {g.type}
+                </span>
+                {g.bottles.map((b) => {
+                  const beer = myBeers.find((x) => x.id === b.id)!;
+                  return (
+                    <button
+                      key={beer.id}
+                      type="button"
+                      onClick={() => chooseBeer(beer)}
+                      data-testid="my-beer-item"
+                      className={
+                        'rounded-md border px-3 py-1.5 text-left text-sm transition-colors ' +
+                        (beer.id === selectedId ? 'border-brass bg-brass/10 text-cream' : 'border-line text-cream hover:border-brass')
+                      }
+                    >
+                      {beer.name}{' '}
+                      <span className="text-xs text-muted">
+                        · {beer.format === 'keg' ? 'keg' : `case of ${beer.units_per_case}`} {formatMoney(beer.cost)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))
+          )}
+          {selectedBeer && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-sm text-muted">
+                Editing <span className="text-cream">{selectedBeer.name}</span>. Change the cost below, then
+              </span>
+              <button type="button" onClick={updateBeer} className="rounded-md bg-brass px-3 py-1 text-sm font-medium text-ink" data-testid="update-beer">
+                Update price
+              </button>
+              <button type="button" onClick={removeBeer} className="rounded-md border border-line px-3 py-1 text-sm text-muted hover:text-bad" data-testid="remove-beer">
+                Remove
+              </button>
+              {saveMessage && (
+                <span className={'text-sm ' + (saveMessage.ok ? 'text-good' : 'text-bad')} data-testid="beer-save-message">
+                  {saveMessage.text}
+                </span>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="flex w-fit gap-1 rounded-full border border-line p-1">
         <button type="button" className={tabClass(mode === 'draft')} onClick={() => changeMode('draft')} data-testid="beer-mode-draft">
           Draft
@@ -118,7 +241,7 @@ export default function BeerCalculator() {
 
       <PricePanel
         cost={cost}
-        itemName={mode === 'draft' ? 'this draft pour' : 'this bottle or can'}
+        itemName={selectedBeer ? selectedBeer.name : mode === 'draft' ? 'this draft pour' : 'this bottle or can'}
         targetPct={targetPct}
         onTargetPct={setTargetPct}
         sellPrice={sellPrice}

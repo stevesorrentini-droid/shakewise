@@ -8,7 +8,7 @@ import {
   type PurchaseUnit,
 } from '@/lib/costing';
 import { track } from '@/lib/analytics';
-import type { PriceItem } from '@/lib/price-list';
+import { unitPriceOf, type PriceItem } from '@/lib/price-list';
 import { blankCocktail, exampleOldFashioned, ingredient, type IngredientRow, type SavedCocktail } from '@/lib/cocktails';
 import { useCocktailStore, type Change } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
@@ -17,7 +17,7 @@ import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 const USE_UNITS: IngredientUnit[] = ['oz', 'ml', 'dash', 'each'];
 const BUY_UNITS: PurchaseUnit[] = ['ml', 'L', 'oz', 'dash', 'each'];
 
-const CATEGORY_LABEL: Record<PriceItem['category'], string> = { spirit: 'Spirits', wine: 'Wine', sake: 'Sake' };
+const CATEGORY_LABEL: Record<PriceItem['category'], string> = { spirit: 'Spirits', wine: 'Wine', sake: 'Sake', beer: 'Beer' };
 
 /**
  * A linked ingredient always uses the bottle's current price and size from the
@@ -26,7 +26,8 @@ const CATEGORY_LABEL: Record<PriceItem['category'], string> = { spirit: 'Spirits
 function withListPrice(r: IngredientRow, byId: Map<string, PriceItem>): IngredientRow {
   const item = r.priceItemId ? byId.get(r.priceItemId) : undefined;
   if (!item) return r;
-  return { ...r, price: String(item.cost), size: String(item.size_ml), buyUnit: 'ml' };
+  const unit = unitPriceOf(item);
+  return { ...r, price: String(unit.cost), size: String(unit.sizeMl), buyUnit: 'ml' };
 }
 
 function rowCost(r: IngredientRow) {
@@ -85,11 +86,12 @@ export default function CocktailCalculator() {
     const item = byId.get(itemId);
     if (!item) return;
     const current = selected.rows.find((x) => x.id === rowId);
+    const unit = unitPriceOf(item);
     updateRow(rowId, {
       priceItemId: item.id,
       name: item.name,
-      price: String(item.cost),
-      size: String(item.size_ml),
+      price: String(unit.cost),
+      size: String(unit.sizeMl),
       buyUnit: 'ml',
       unit: current && (current.unit === 'oz' || current.unit === 'ml') ? current.unit : 'oz',
     });
@@ -196,7 +198,7 @@ export default function CocktailCalculator() {
                           data-testid="link-bottle-select"
                         >
                           <option value="">Use a bottle from my list…</option>
-                          {(['spirit', 'wine', 'sake'] as const).map((cat) => {
+                          {(['spirit', 'wine', 'sake', 'beer'] as const).map((cat) => {
                             const options = priceList.items.filter((item) => item.category === cat);
                             if (options.length === 0) return null;
                             return (

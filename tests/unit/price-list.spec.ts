@@ -1,7 +1,15 @@
 import { test, expect } from '@playwright/test';
-import { normalizePriceItem, validatePriceItem, type PriceItemInput } from '../../src/lib/price-list';
+import { normalizePriceItem, unitPriceOf, validatePriceItem, type PriceItemInput } from '../../src/lib/price-list';
 
-const good: PriceItemInput = { name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', size_ml: 750, cost: 27.5 };
+const good: PriceItemInput = {
+  name: 'Buffalo Trace',
+  category: 'spirit',
+  type: 'Bourbon',
+  format: 'bottle',
+  size_ml: 750,
+  cost: 27.5,
+  units_per_case: null,
+};
 
 test.describe('Saving a bottle to the price list', () => {
   test('a normal bottle passes', () => {
@@ -13,11 +21,11 @@ test.describe('Saving a bottle to the price list', () => {
   });
 
   test('a negative cost is rejected', () => {
-    expect(validatePriceItem({ ...good, cost: -1 })).toBe("Bottle cost can't be negative.");
+    expect(validatePriceItem({ ...good, cost: -1 })).toBe("Cost can't be negative.");
   });
 
   test('a zero bottle size is rejected', () => {
-    expect(validatePriceItem({ ...good, size_ml: 0 })).toBe('Bottle size must be more than zero.');
+    expect(validatePriceItem({ ...good, size_ml: 0 })).toBe('Size must be more than zero.');
   });
 
   test('a free bottle ($0, e.g. a sample) is allowed', () => {
@@ -29,5 +37,57 @@ test.describe('Saving a bottle to the price list', () => {
     expect(clean.name).toBe('Buffalo Trace');
     expect(clean.type).toBe('Bourbon');
     expect(clean.cost).toBe(27.5);
+  });
+});
+
+const ipaCase: PriceItemInput = {
+  name: 'Cigar City Jai Alai',
+  category: 'beer',
+  type: 'IPA',
+  format: 'case',
+  size_ml: 355,
+  cost: 38,
+  units_per_case: 24,
+};
+
+const lagerKeg: PriceItemInput = {
+  name: 'House Lager',
+  category: 'beer',
+  type: 'Lager',
+  format: 'keg',
+  size_ml: 58673.8,
+  cost: 180,
+  units_per_case: null,
+};
+
+test.describe('Beer on the price list', () => {
+  test('a case of 24 cans passes', () => {
+    expect(validatePriceItem(ipaCase)).toBeNull();
+  });
+
+  test('a half-barrel keg passes (about 58,674 ml)', () => {
+    expect(validatePriceItem(lagerKeg)).toBeNull();
+  });
+
+  test('a case needs a number of bottles or cans', () => {
+    expect(validatePriceItem({ ...ipaCase, units_per_case: null })).toBe('Enter how many bottles or cans are in the case.');
+    expect(validatePriceItem({ ...ipaCase, units_per_case: 0 })).toBe('Enter how many bottles or cans are in the case.');
+  });
+
+  test('only beer can be a keg or a case', () => {
+    expect(validatePriceItem({ ...good, format: 'keg' })).toBe('Only beer can be a keg or a case.');
+  });
+
+  test('a $38 case of 24 costs $1.58 per can', () => {
+    expect(unitPriceOf({ ...ipaCase, units_per_case: 24 }).cost).toBeCloseTo(38 / 24, 10);
+  });
+
+  test('a keg or a bottle is priced as one unit', () => {
+    expect(unitPriceOf(lagerKeg)).toEqual({ cost: 180, sizeMl: 58673.8 });
+    expect(unitPriceOf(good)).toEqual({ cost: 27.5, sizeMl: 750 });
+  });
+
+  test('units per case is dropped for anything that is not a case', () => {
+    expect(normalizePriceItem({ ...good, units_per_case: 12 }).units_per_case).toBeNull();
   });
 });

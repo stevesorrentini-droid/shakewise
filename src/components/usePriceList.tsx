@@ -1,13 +1,39 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getSupabase } from '@/lib/supabase';
 import { deletePriceItem, listPriceItems, savePriceItem, type PriceItem, type PriceItemInput } from '@/lib/price-list';
 import { track } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
 
-/** The signed-in venue's saved bottles, plus save and delete. Empty when signed out. */
-export function usePriceList() {
+interface PriceListState {
+  signedIn: boolean;
+  items: PriceItem[];
+  loading: boolean;
+  error: string | null;
+  save: (input: PriceItemInput) => Promise<PriceItem>;
+  remove: (item: PriceItem) => Promise<void>;
+}
+
+const notReady = async () => {
+  throw new Error('Accounts are not available right now.');
+};
+
+const PriceListContext = createContext<PriceListState>({
+  signedIn: false,
+  items: [],
+  loading: false,
+  error: null,
+  save: notReady,
+  remove: notReady,
+});
+
+/** The signed-in venue's saved items, shared by every tab. Empty when signed out. */
+export function usePriceList(): PriceListState {
+  return useContext(PriceListContext);
+}
+
+export function PriceListProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
   const [items, setItems] = useState<PriceItem[]>([]);
@@ -50,7 +76,18 @@ export function usePriceList() {
     track('price_item_deleted', { category: item.category });
   }, []);
 
-  // Only show rows that belong to whoever is signed in right now.
-  const visible = userId && loadedFor === userId ? items : [];
-  return { signedIn: Boolean(userId), items: visible, loading: Boolean(userId) && loadedFor !== userId && !error, error, save, remove };
+  const value = useMemo<PriceListState>(() => {
+    // Only show rows that belong to whoever is signed in right now.
+    const visible = userId && loadedFor === userId ? items : [];
+    return {
+      signedIn: Boolean(userId),
+      items: visible,
+      loading: Boolean(userId) && loadedFor !== userId && !error,
+      error,
+      save,
+      remove,
+    };
+  }, [userId, loadedFor, items, error, save, remove]);
+
+  return <PriceListContext.Provider value={value}>{children}</PriceListContext.Provider>;
 }

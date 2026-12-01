@@ -32,7 +32,8 @@ function fromSaved(item: PriceItem): Bottle {
     savedId: item.id,
     name: item.name,
     type: item.type || 'Other',
-    category: item.category,
+    // Only called for spirits, wine and sake (beer has its own tab).
+    category: item.category as BottleCategory,
     sizeMl: item.size_ml,
     cost: item.cost,
   };
@@ -51,21 +52,22 @@ function sizeLabel(ml: number): string {
 }
 
 /** Cost of a pour from a bottle, for one category: spirits, wine or sake. */
-export default function PourCalculator({ category }: { category: BottleCategory }) {
+export default function PourCalculator({ category, initialSaved }: { category: BottleCategory; initialSaved?: PriceItem }) {
   const inCategory = bottlesIn(category);
   const copy = COPY[category];
   const first = inCategory[0];
+  const start: Bottle = initialSaved ? fromSaved(initialSaved) : first;
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Bottle>(first);
-  const [saveName, setSaveName] = useState(first.name);
-  const [saveType, setSaveType] = useState(first.type);
+  const [selected, setSelected] = useState<Bottle>(start);
+  const [saveName, setSaveName] = useState(start.name);
+  const [saveType, setSaveType] = useState(start.type);
   const [saveState, setSaveState] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; message?: string }>({ kind: 'idle' });
   const priceList = usePriceList();
-  const mine = priceList.items.filter((i) => i.category === category).map(fromSaved);
-  const [bottleCost, setBottleCost] = useState(String(first.cost));
-  const [sizeMl, setSizeMl] = useState(first.sizeMl);
+  const mine = priceList.items.filter((i) => i.category === category && i.format === 'bottle').map(fromSaved);
+  const [bottleCost, setBottleCost] = useState(String(start.cost));
+  const [sizeMl, setSizeMl] = useState(start.sizeMl);
   const [pourOz, setPourOz] = useState(String(DEFAULT_POUR_OZ[category]));
   const [wastePct, setWastePct] = useState('0');
   const [targetPct, setTargetPct] = useState(String(DEFAULT_TARGETS[category] * 100));
@@ -124,7 +126,9 @@ export default function PourCalculator({ category }: { category: BottleCategory 
         name: saveName,
         type: saveType,
         category,
+        format: 'bottle',
         size_ml: sizeMl,
+        units_per_case: null,
         cost,
       });
       const bottle = fromSaved(saved);
@@ -206,7 +210,7 @@ export default function PourCalculator({ category }: { category: BottleCategory 
               {priceList.error && <p className="px-1 text-xs text-bad">{priceList.error}</p>}
               {!priceList.loading && mine.length === 0 && !priceList.error && (
                 <p className="px-1 text-xs text-muted">
-                  Nothing saved yet. Pick an example below, type your invoice price, and save it.
+                  Nothing saved yet. Use “+ Add a bottle”, or pick an example below and save it at your price.
                 </p>
               )}
               {myGroups.map((g) => (

@@ -2,6 +2,10 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import { track } from '@/lib/analytics';
+import { CATEGORY_LABELS } from '@/lib/bottle-types';
+import type { PriceCategory, PriceItem } from '@/lib/price-list';
+import AddBottleDialog from './AddBottleDialog';
+import { usePriceList } from './usePriceList';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
 import PourCalculator from './PourCalculator';
@@ -16,6 +20,15 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]['key'];
 
+const TAB_FOR: Record<PriceCategory, TabKey> = { spirit: 'spirits', wine: 'wine', sake: 'sake', beer: 'beer' };
+const CATEGORY_FOR: Record<TabKey, PriceCategory> = {
+  spirits: 'spirit',
+  wine: 'wine',
+  sake: 'sake',
+  beer: 'beer',
+  cocktails: 'spirit',
+};
+
 const noSubscription = () => () => {};
 
 export default function Calculator() {
@@ -23,6 +36,24 @@ export default function Calculator() {
   // false in the server's HTML, true once the page is interactive in the browser.
   // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
+  const priceList = usePriceList();
+  const [adding, setAdding] = useState(false);
+  const [justAdded, setJustAdded] = useState<PriceItem | null>(null);
+
+  function openAdd() {
+    setAdding(true);
+    track('add_bottle_opened', { from_tab: tab });
+  }
+
+  function added(item: PriceItem) {
+    setAdding(false);
+    setJustAdded(item);
+    setTab(TAB_FOR[item.category]);
+  }
+
+  // A newly added item opens selected in its tab; key= remounts that tab so it starts on the new item.
+  const addedHere = (cat: PriceCategory) => (justAdded?.category === cat ? justAdded : undefined);
+  const tabKey = (cat: PriceCategory) => `${cat}-${addedHere(cat)?.id ?? 'start'}`;
 
   return (
     <div className="flex flex-col gap-8" data-hydrated={hydrated ? 'true' : 'false'}>
@@ -35,6 +66,7 @@ export default function Calculator() {
             aria-selected={tab === t.key}
             onClick={() => {
               setTab(t.key);
+              setJustAdded(null);
               track('calculator_tab_changed', { tab: t.key === 'cocktails' ? 'cocktail' : t.key });
             }}
             data-testid={t.testId}
@@ -46,14 +78,32 @@ export default function Calculator() {
             {t.label}
           </button>
         ))}
+        {priceList.signedIn && (
+          <button
+            type="button"
+            onClick={openAdd}
+            className="mb-2 ml-auto shrink-0 rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
+            data-testid="add-bottle-open"
+          >
+            + Add a bottle
+          </button>
+        )}
       </nav>
 
       {/* key= gives each category its own fresh calculator */}
-      {tab === 'spirits' && <PourCalculator key="spirit" category="spirit" />}
-      {tab === 'wine' && <PourCalculator key="wine" category="wine" />}
-      {tab === 'sake' && <PourCalculator key="sake" category="sake" />}
-      {tab === 'beer' && <BeerCalculator />}
+      {justAdded && (
+        <p className="-mt-4 text-sm text-good" data-testid="add-bottle-success">
+          Added {justAdded.name} to your {CATEGORY_LABELS[justAdded.category]} list.
+        </p>
+      )}
+
+      {tab === 'spirits' && <PourCalculator key={tabKey('spirit')} category="spirit" initialSaved={addedHere('spirit')} />}
+      {tab === 'wine' && <PourCalculator key={tabKey('wine')} category="wine" initialSaved={addedHere('wine')} />}
+      {tab === 'sake' && <PourCalculator key={tabKey('sake')} category="sake" initialSaved={addedHere('sake')} />}
+      {tab === 'beer' && <BeerCalculator key={tabKey('beer')} initialSaved={addedHere('beer')} />}
       {tab === 'cocktails' && <CocktailCalculator />}
+
+      {adding && <AddBottleDialog initialCategory={CATEGORY_FOR[tab]} onClose={() => setAdding(false)} onSaved={added} />}
     </div>
   );
 }

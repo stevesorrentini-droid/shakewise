@@ -18,17 +18,18 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Grouped by type** | Spirits, wine and sake each have their own tab, grouped by type (Bourbon, Tequila, Red, Sparkling, Junmai…), with type filters. *Built from tester feedback.* |
 | **Sign in with an email link** | No passwords |
 | **Saved price list** | Save bottles at your real invoice price; private to each account |
+| **Add a bottle** | Pick spirits, wine, sake or beer, then the type (or type your own), name, size and cost. Beer can be a draft keg or a case of bottles/cans |
 | **Linked cocktail specs** | Ingredients can link to the price list, so a distributor price change reprices every cocktail that uses that bottle |
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
 
 ## Testing
 
-**102 automated tests**, run with [Playwright](https://playwright.dev):
+**127 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 36 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion |
-| End-to-end tests | 22 × 3 browsers = 66 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 43 | The costing engine (every category, unit conversions, rounding, bad inputs), price-list validation, cocktail save/load conversion |
+| End-to-end tests | 28 × 3 browsers = 84 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 
 **How the tests are built**
@@ -78,7 +79,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 102 tests
+npm test                      # all 127 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```
@@ -91,7 +92,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
 NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=...
 ```
 
-Then run `supabase/001_price_items.sql` and `supabase/002_cocktails.sql` in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
+Then run `supabase/001_price_items.sql`, `002_cocktails.sql` and `003_beer_and_formats.sql` in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
 
 ## Roadmap
 

@@ -1,13 +1,23 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-/** One saved bottle on a venue's price list. Matches the price_items table. */
+export type PriceCategory = 'spirit' | 'wine' | 'sake' | 'beer';
+
+/** How it's bought: one bottle, a draft keg, or a case of bottles/cans. */
+export type PriceFormat = 'bottle' | 'keg' | 'case';
+
+/** One saved item on a venue's price list. Matches the price_items table. */
 export interface PriceItem {
   id: string;
   name: string;
-  category: 'spirit' | 'wine' | 'sake';
+  category: PriceCategory;
   type: string;
+  format: PriceFormat;
+  /** Bottle or keg size; for a case, the size of ONE bottle/can. */
   size_ml: number;
+  /** What you pay: per bottle, per keg, or per case. */
   cost: number;
+  /** Only for a case. */
+  units_per_case: number | null;
 }
 
 export type PriceItemInput = Omit<PriceItem, 'id'> & { id?: string };
@@ -21,10 +31,18 @@ export function validatePriceItem(input: PriceItemInput): string | null {
   if (name.length === 0) return 'Give the bottle a name.';
   if (name.length > 120) return 'Bottle name is too long (120 characters max).';
   if (input.type.trim().length > 60) return 'Type is too long (60 characters max).';
-  if (!['spirit', 'wine', 'sake'].includes(input.category)) return 'Pick spirits, wine or sake.';
-  if (!Number.isFinite(input.size_ml) || input.size_ml <= 0) return 'Bottle size must be more than zero.';
-  if (!Number.isFinite(input.cost) || input.cost < 0) return "Bottle cost can't be negative.";
-  if (input.cost > 100000) return 'That bottle cost looks too high.';
+  if (!['spirit', 'wine', 'sake', 'beer'].includes(input.category)) return 'Pick spirits, wine, sake or beer.';
+  if (!['bottle', 'keg', 'case'].includes(input.format)) return 'Pick how it is bought.';
+  if (input.category !== 'beer' && input.format !== 'bottle') return 'Only beer can be a keg or a case.';
+  if (!Number.isFinite(input.size_ml) || input.size_ml <= 0) return 'Size must be more than zero.';
+  if (input.size_ml > 70000) return 'That size looks too big.';
+  if (!Number.isFinite(input.cost) || input.cost < 0) return "Cost can't be negative.";
+  if (input.cost > 100000) return 'That cost looks too high.';
+  if (input.format === 'case') {
+    const units = input.units_per_case;
+    if (units === null || !Number.isInteger(units) || units < 1) return 'Enter how many bottles or cans are in the case.';
+    if (units > 500) return 'That case size looks too big.';
+  }
   return null;
 }
 
@@ -35,15 +53,41 @@ export function normalizePriceItem(input: PriceItemInput): PriceItemInput {
     name: input.name.trim(),
     type: input.type.trim(),
     cost: Math.round(input.cost * 100) / 100,
+    units_per_case: input.format === 'case' ? input.units_per_case : null,
   };
 }
 
-const COLUMNS = 'id, name, category, type, size_ml, cost';
+/**
+ * Price and size of ONE pourable unit: the bottle, the keg, or a single can from a case.
+ * Used when a cocktail ingredient is linked to a price-list item.
+ */
+export function unitPriceOf(item: Pick<PriceItem, 'format' | 'cost' | 'size_ml' | 'units_per_case'>): {
+  cost: number;
+  sizeMl: number;
+} {
+  if (item.format === 'case' && item.units_per_case) {
+    return { cost: item.cost / item.units_per_case, sizeMl: item.size_ml };
+  }
+  return { cost: item.cost, sizeMl: item.size_ml };
+}
+
+/** Database row -> PriceItem (numbers come back as strings from numeric columns). */
+function toItem(row: Record<string, unknown>): PriceItem {
+  return {
+    ...(row as unknown as PriceItem),
+    format: ((row.format as PriceFormat | undefined) ?? 'bottle'),
+    size_ml: Number(row.size_ml),
+    cost: Number(row.cost),
+    units_per_case: row.units_per_case == null ? null : Number(row.units_per_case),
+  };
+}
+
+const COLUMNS = 'id, name, category, type, format, size_ml, cost, units_per_case';
 
 export async function listPriceItems(db: SupabaseClient): Promise<PriceItem[]> {
   const { data, error } = await db.from('price_items').select(COLUMNS).order('type').order('name');
   if (error) throw new Error(error.message);
-  return (data ?? []).map((row) => ({ ...row, size_ml: Number(row.size_ml), cost: Number(row.cost) })) as PriceItem[];
+  return (data ?? []).map(toItem);
 }
 
 /** Adds a new bottle, or updates it when it already has an id. Returns the saved row. */
@@ -56,7 +100,7 @@ export async function savePriceItem(db: SupabaseClient, input: PriceItemInput): 
     : db.from('price_items').insert(fields).select(COLUMNS).single();
   const { data, error } = await query;
   if (error) throw new Error(error.message);
-  return { ...data, size_ml: Number(data.size_ml), cost: Number(data.cost) } as PriceItem;
+  return toItem(data);
 }
 
 export async function deletePriceItem(db: SupabaseClient, id: string): Promise<void> {

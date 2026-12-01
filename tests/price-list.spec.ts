@@ -283,3 +283,99 @@ test.describe('Cocktails sync to your account', () => {
     await expect.poll(() => rows.map((r) => r.name)).toEqual(['House Negroni']);
   });
 });
+
+test.describe('Add a bottle', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  test('the button only shows when signed in', async ({ page }) => {
+    await openApp(page);
+    await expect(page.getByTestId('add-bottle-open')).toHaveCount(0);
+  });
+
+  test('add a wine: pick Wine, then Rosé, and it opens in the Wine tab', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, []);
+    await openApp(page);
+
+    await page.getByTestId('add-bottle-open').click();
+    await page.getByTestId('add-category-wine').click();
+    await page.getByTestId('add-type-select').selectOption('Rosé');
+    await page.getByTestId('add-name').fill('Whispering Angel');
+    await page.getByTestId('add-cost').fill('22');
+    await page.getByTestId('add-save').click();
+
+    await expect(page.getByTestId('add-bottle-success')).toHaveText('Added Whispering Angel to your Wine list.');
+    await expect(page.getByTestId('tab-wine')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('my-type-group-name')).toHaveText(['Rosé']);
+    await expect(page.getByTestId('calc-spirit-name')).toHaveText('Whispering Angel');
+    // $22 for 750 ml, 5 oz glass = $4.34
+    await expect(page.getByTestId('pour-cost')).toHaveText('$4.34');
+  });
+
+  test('a type that is not on the list can be typed in', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, []);
+    await openApp(page);
+
+    await page.getByTestId('add-bottle-open').click();
+    await page.getByTestId('add-category-spirit').click();
+    await page.getByTestId('add-type-select').selectOption({ label: 'Other (type your own)' });
+    await page.getByTestId('add-type-custom').fill('Fernet');
+    await page.getByTestId('add-name').fill('Fernet-Branca');
+    await page.getByTestId('add-cost').fill('32');
+    await page.getByTestId('add-save').click();
+
+    await expect(page.getByTestId('my-type-group-name')).toHaveText(['Fernet']);
+    await expect(page.getByTestId('my-bottle-item').filter({ hasText: 'Fernet-Branca' })).toContainText('your price $32.00');
+  });
+
+  test('add a case of beer: it opens in the Beer tab at the per-can cost', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, []);
+    await openApp(page);
+
+    await page.getByTestId('add-bottle-open').click();
+    await page.getByTestId('add-category-beer').click();
+    await page.getByTestId('add-beer-case').click();
+    await page.getByTestId('add-type-select').selectOption('IPA');
+    await page.getByTestId('add-name').fill('Cigar City Jai Alai');
+    await page.getByTestId('add-units').fill('24');
+    await page.getByTestId('add-cost').fill('38');
+    await expect(page.getByTestId('add-bottle-dialog')).toContainText('$1.58 per bottle or can');
+    await page.getByTestId('add-save').click();
+
+    await expect(page.getByTestId('tab-beer')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('my-beer-type')).toHaveText(['IPA']);
+    await expect(page.getByTestId('my-beer-item')).toContainText('case of 24');
+    await expect(page.getByTestId('beer-unit-cost')).toHaveText('$1.58');
+  });
+
+  test('add a draft keg: it opens on the keg price', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, []);
+    await openApp(page);
+
+    await page.getByTestId('add-bottle-open').click();
+    await page.getByTestId('add-category-beer').click();
+    await page.getByTestId('add-beer-keg').click();
+    await page.getByTestId('add-type-select').selectOption('Lager');
+    await page.getByTestId('add-name').fill('House Lager');
+    await page.getByTestId('add-cost').fill('180');
+    await page.getByTestId('add-save').click();
+
+    await expect(page.getByTestId('my-beer-item')).toContainText('keg $180.00');
+    // $180 half barrel, 16 oz pour = $1.45
+    await expect(page.getByTestId('beer-pour-cost')).toHaveText('$1.45');
+  });
+
+  test('missing cost is caught before saving', async ({ page }) => {
+    await signInAs(page, 'manager@testbar.com');
+    await mockPriceItems(page, []);
+    await openApp(page);
+
+    await page.getByTestId('add-bottle-open').click();
+    await page.getByTestId('add-name').fill('Mystery bottle');
+    await page.getByTestId('add-save').click();
+    await expect(page.getByTestId('add-error')).toHaveText('Enter the bottle cost.');
+  });
+});
