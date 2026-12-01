@@ -154,9 +154,23 @@ test.describe('Menu check-up: the exact-target boundary', () => {
     await openMenuCheck(page);
     const edge = line(page, 'Exactly 20%');
 
-    await expect(edge.getByTestId('menu-line-pct')).toHaveText('20.0%');
+    await expect(edge.getByTestId('menu-line-pct')).toHaveText('20.00%');
     await expect(edge.getByTestId('menu-line-status')).toHaveText('On target');
     await expect(edge.getByTestId('menu-line-use-suggested')).toHaveCount(0);
     await expect(page.getByTestId('menu-over-count')).toHaveText('0 of 1');
+  });
+
+  test('a cocktail just over target shows two decimals, so it never reads as "20.0%"', async ({ page }) => {
+    // $2.61 at $13 = 20.08%: over target, but one decimal would show "20.1%" or, at 20.04%, "20.0%".
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'shakewise.cocktails.v1',
+        JSON.stringify([{ id: 'near', name: 'Just over', sellPrice: '13', targetPct: '20', rows: [{ id: 'a', name: 'A', quantity: '1', unit: 'each', price: '2.61', size: '1', buyUnit: 'each' }] }]),
+      );
+    });
+    await openMenuCheck(page);
+    const near = line(page, 'Just over');
+    await expect(near.getByTestId('menu-line-pct')).toHaveText('20.08%');
+    await expect(near.getByTestId('menu-line-status')).toHaveText('Over target');
   });
 });

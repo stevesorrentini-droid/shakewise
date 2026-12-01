@@ -242,3 +242,11 @@ export function formatMoney(value: number): string {
 export function formatPct(fraction: number): string {
   return `${(fraction * 100).toFixed(1)}%`;
 }
+
+/**
+ * A cost % shown next to its target. Within 0.1 point of the target it shows two decimals,
+ * so 20.04% never reads as "20.0%" beside an "Over target" label.
+ */
+export function formatPctVsTarget(fraction: number, target: number): string {
+  return Math.abs(fraction - target) < 0.001 ? `${(fraction * 100).toFixed(2)}%` : formatPct(fraction);
+}

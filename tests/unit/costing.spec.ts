@@ -18,6 +18,7 @@ import {
   unitCostFromCase,
   unitCostFor,
   type Ingredient,
+  formatPctVsTarget,
 } from '../../src/lib/costing';
 
 // Known answers. If one of these changes, a price on a real menu is wrong.
@@ -158,5 +159,20 @@ test.describe('Buying units', () => {
 
   test('buying by the each but pouring by the oz is rejected', () => {
     expect(() => unitCostFor(20, 50, 'each', 'oz')).toThrow(CostingError);
+  });
+});
+
+test.describe('Cost % next to its target', () => {
+  test('within 0.1 point of the target it shows two decimals, so it never contradicts the label', () => {
+    expect(formatPctVsTarget(0.2004, 0.2)).toBe('20.04%'); // over target: must not read "20.0%"
+    expect(formatPctVsTarget(0.1996, 0.2)).toBe('19.96%');
+    expect(formatPctVsTarget(0.2, 0.2)).toBe('20.00%');
+    expect(formatPctVsTarget(2.6000000000000005 / 13, 0.2)).toBe('20.00%');
+  });
+
+  test('farther from the target it keeps one decimal', () => {
+    expect(formatPctVsTarget(0.2028, 0.2)).toBe('20.3%');
+    expect(formatPctVsTarget(0.6572, 0.3)).toBe('65.7%');
+    expect(formatPctVsTarget(0.201, 0.2)).toBe('20.1%'); // exactly 0.1 point away
   });
 });

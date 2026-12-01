@@ -3,7 +3,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { track } from '@/lib/analytics';
 import { exampleOldFashioned } from '@/lib/cocktails';
-import { formatMoney, formatPct } from '@/lib/costing';
+import { formatMoney, formatPct, formatPctVsTarget } from '@/lib/costing';
 import {
   cocktailLine,
   pourOf,
@@ -285,7 +285,7 @@ export default function MenuCheck() {
                       className={'mt-1 tabular-nums ' + (line.status === 'over' ? 'text-bad' : 'text-cream')}
                       data-testid="menu-line-pct"
                     >
-                      {line.pct === null ? '—' : formatPct(line.pct)}
+                      {line.pct === null ? '—' : formatPctVsTarget(line.pct, line.target)}
                     </p>
                   </div>
                   <div>

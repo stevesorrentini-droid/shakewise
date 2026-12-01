@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import {
   CostingError,
   formatMoney,
-  formatPct,
+  formatPctVsTarget,
   priceCheck,
   type PriceCheck,
 } from '@/lib/costing';
@@ -99,10 +99,10 @@ function ownerSummary(check: PriceCheck, sell: number | null, targetPct: number,
   }
   const profit = formatMoney(sell - check.cost);
   if (check.status === 'On target') {
-    return `At ${formatMoney(sell)}, ${itemName} runs ${formatPct(check.pct)}, on target. You keep ${profit} per drink before labor.`;
+    return `At ${formatMoney(sell)}, ${itemName} runs ${formatPctVsTarget(check.pct, targetPct / 100)}, on target. You keep ${profit} per drink before labor.`;
   }
   const raise = formatMoney(check.suggested - sell);
-  return `At ${formatMoney(sell)}, ${itemName} runs ${formatPct(check.pct)}, over your ${targetPct}% target. Raising it to ${suggested} adds ${raise} per drink.`;
+  return `At ${formatMoney(sell)}, ${itemName} runs ${formatPctVsTarget(check.pct, targetPct / 100)}, over your ${targetPct}% target. Raising it to ${suggested} adds ${raise} per drink.`;
 }
 
 /**
@@ -171,7 +171,7 @@ export function PricePanel({
             <div className="rounded-lg border border-line bg-raised px-4 py-3">
               <div className="text-xs uppercase tracking-wider text-muted">Cost %</div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-cream" data-testid={`${prefix}actual-pct`}>
-                {check.pct === null ? '—' : formatPct(check.pct)}
+                {check.pct === null ? '—' : formatPctVsTarget(check.pct, (target ?? 0) / 100)}
               </div>
             </div>
             <div className="flex flex-col justify-center rounded-lg border border-line bg-raised px-4 py-3">
