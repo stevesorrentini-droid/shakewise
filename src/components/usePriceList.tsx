@@ -37,6 +37,15 @@ interface PriceListState {
 
 const noSubscription = () => () => {};
 
+const TABS_CHANNEL = 'shakewise-price-list';
+/** Lets other Shakewise tabs in this browser know the list changed, so they load it again. */
+function tellOtherTabs() {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const channel = new BroadcastChannel(TABS_CHANNEL);
+  channel.postMessage('price-list-changed');
+  channel.close();
+}
+
 const notReady = async () => {
   throw new Error('Accounts are not available right now.');
 };
@@ -87,11 +96,17 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // The same account may be open on another device. Pick up its changes when you switch back here.
+  // Another tab of this browser says so directly (e.g. it just moved its bottles in after sign-in).
   useEffect(() => {
     if (!userId) return;
     const onShow = () => document.visibilityState === 'visible' && setReload((n) => n + 1);
     document.addEventListener('visibilitychange', onShow);
-    return () => document.removeEventListener('visibilitychange', onShow);
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(TABS_CHANNEL);
+    if (channel) channel.onmessage = (e) => e.data === 'price-list-changed' && setReload((n) => n + 1);
+    return () => {
+      document.removeEventListener('visibilitychange', onShow);
+      channel?.close();
+    };
   }, [userId]);
 
   useEffect(() => {
@@ -108,6 +123,7 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
           const moved = await insertPriceItemsWithIds(db, fresh);
           keepUnsaved([]);
           rows = [...rows, ...moved];
+          tellOtherTabs();
           if (!cancelled) {
             setNotice(`Saved ${waiting.length} bottle${waiting.length === 1 ? '' : 's'} from before you signed in to your account.`);
           }

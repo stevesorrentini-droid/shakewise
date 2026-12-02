@@ -22,19 +22,21 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Linked cocktail specs** | Add bottles from your price list or the examples in one tap. Your own bottles stay linked, so a distributor price change reprices every cocktail that uses them. *Built from tester feedback.* |
 | **Menu check-up** | Every cocktail and saved bottle on one screen, worst cost % first. Type what you charge; anything over target shows the price that fixes it (one tap), what repricing adds per round, and your overall cost %. Pour sizes per bottle |
 | **Scan an invoice** | Photo or PDF of a distributor invoice; Claude reads every line (product, size, case count, price). You review and edit each line, see which bottles are new and which prices changed ("Buffalo Trace $26.50 → $27.75"), then save. Updates keep your menu prices; linked cocktails reprice automatically. Photos are shrunk in the browser; 30 scans per account per day. Needs an account, since each read costs AI time |
+| **Email me this report** | Menu check-up by email: every drink, its cost %, and the price that fixes it. Goes only to the signed-in person's own address. Signed out, it asks for an email, sends the sign-in link, and the report follows when the link is opened |
+| **Sign-up funnel** | The "Not saved yet" bar takes an email on the spot and warns before the tab is closed; PostHog tracks bar shown → email box opened → link requested → signed in, and which button each sign-up came from |
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
 | **Branded sign-in email** | Sent from `login@shakewise.app` through Resend (SPF, DKIM, DMARC; 10/10 on mail-tester) |
 | **Shakewise Pro (beta)** | Stripe subscription, $29/month per venue. Built and tested, but switched off: Pro is free during the beta |
 
 ## Testing
 
-**417 automated tests**, run with [Playwright](https://playwright.dev):
+**443 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 132 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 91 × 3 browsers = 273 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
-| API tests | 4 × 3 browsers = 12 | The real payment and invoice routes refuse signed-out requests and forged webhooks |
+| Unit tests | 140 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 96 × 3 browsers = 288 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| API tests | 5 × 3 browsers = 15 | The real payment, invoice and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Manual tests | 15 | Invoice scanning with the real AI: blurry, rotated, dim and multi-page invoices, with an answer key ([docs/manual-tests](docs/manual-tests/invoice-scanning.md)) |
 
@@ -105,7 +107,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 417 tests
+npm test                      # all 443 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```
@@ -118,7 +120,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
 NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=...
 ```
 
-Then run the `supabase/*.sql` files in order (001 to 007) in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
+Then run the `supabase/*.sql` files in order (001 to 008) in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
 
 ### Payments (Stripe)
 
@@ -132,6 +134,7 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 | `STRIPE_PRICE_ID` | Vercel and `.env.local` | No |
 | `NEXT_PUBLIC_BILLING_ENABLED` | Vercel, only when charging | No |
 | `ANTHROPIC_API_KEY` | Vercel (Sensitive) and `.env.local` | **Yes** (`sk-ant-`), for invoice scanning (about 4¢ per invoice with Claude Sonnet 5.5) |
+| `RESEND_API_KEY` | Vercel (Sensitive) | **Yes** (`re_`), for emailing Menu check-up reports from `reports@shakewise.app` (5 per account per day) |
 
 - **Try it before launch:** open the site with `?billing=preview` (only your browser sees the Upgrade button; `?billing=off` hides it). Pay with Stripe's test card `4242 4242 4242 4242`.
 - **How it works:** Upgrade → `/api/billing/checkout` (checks the Supabase sign-in) → Stripe Checkout → Stripe calls `/api/stripe/webhook` (signature checked) → the `subscriptions` table → the app shows Pro. Signed-in users can only read their own subscription row; only the server can write it.

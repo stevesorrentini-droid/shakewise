@@ -50,7 +50,8 @@ export const DEFAULT_MENU_POUR_OZ: Record<PriceCategory, number> = { spirit: 1.5
 
 const num = (s: string): number | null => parseAmount(s);
 
-function finish(
+/** A line's cost %, status and fix, from its cost, menu price and target. */
+export function finish(
   base: Omit<MenuLine, 'pct' | 'status' | 'suggested' | 'gain'>,
 ): MenuLine {
   const { cost, menuPrice, target } = base;

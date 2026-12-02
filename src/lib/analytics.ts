@@ -6,6 +6,8 @@ import posthog from 'posthog-js';
  */
 export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu';
 
+export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan';
+
 type Events = {
   calculator_tab_changed: { tab: CalculatorName };
   bottle_selected: { bottle_id: string; bottle_type: string; category: string };
@@ -13,15 +15,20 @@ type Events = {
   beer_mode_changed: { mode: 'draft' | 'package' };
   suggested_price_used: { calculator: CalculatorName; suggested_price: number; target_pct: number };
   cocktail_created: { cocktail_count: number };
-  sign_in_link_requested: Record<string, never>;
+  /** Where the sign-in form was opened from: the top of the page, the "not saved yet" bar, the menu report, or Scan an invoice. */
+  sign_in_opened: { from: SignInSource };
+  sign_in_link_requested: { from: SignInSource };
   signed_in: Record<string, never>;
   price_item_saved: { category: string; is_new: boolean; signed_in: boolean };
   price_item_deleted: { category: string };
   cocktail_ingredient_linked: { category: string };
   cocktails_moved_to_account: { cocktail_count: number };
   unsaved_bottles_moved: { count: number; skipped: number };
+  /** The "Not saved yet" bar was shown (once per tab). Start of the sign-up funnel. */
+  unsaved_banner_shown: { bottles: number };
+  menu_report_requested: { signed_in: boolean; lines: number };
+  menu_report_sent: { lines: number; queued: boolean };
   add_bottle_opened: { from_tab: string };
-  invoice_scan_sign_in_asked: { from_tab: string };
   cocktail_bottle_added: { source: 'price_list' | 'example'; category: string };
   menu_price_set: { source: 'cocktail' | 'price_list'; how: 'typed' | 'suggested' };
   invoice_scan_opened: { from_tab: string };

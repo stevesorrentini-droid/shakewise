@@ -8,6 +8,8 @@ import AddBottleDialog from './AddBottleDialog';
 import InvoiceScanner from './InvoiceScanner';
 import { usePriceList } from './usePriceList';
 import { useAuth } from './AuthProvider';
+import UnsavedBanner from './UnsavedBanner';
+import PendingReportSender from './PendingReportSender';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
 import MenuCheck from './MenuCheck';
@@ -70,8 +72,7 @@ export default function Calculator() {
           onClick={() => {
             // Reading an invoice costs AI time, so it needs an account. Signed out, this opens sign-in.
             if (!priceList.signedIn) {
-              openSignIn();
-              track('invoice_scan_sign_in_asked', { from_tab: tab });
+              openSignIn('invoice_scan');
               return;
             }
             setScanning(true);
@@ -92,25 +93,8 @@ export default function Calculator() {
           + Add a bottle
         </button>
       </div>
-      {priceList.unsaved && priceList.items.length > 0 && (
-        <div
-          className="-mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md border border-warn/40 px-3 py-2 text-sm"
-          data-testid="unsaved-banner"
-        >
-          <p className="text-warn">
-            Not saved yet: your {priceList.items.length} bottle{priceList.items.length === 1 ? ' is' : 's are'} only
-            here until you close this tab. Sign in (free, no password) to save {priceList.items.length === 1 ? 'it' : 'them'}.
-          </p>
-          <button
-            type="button"
-            onClick={openSignIn}
-            className="shrink-0 rounded-full bg-brass px-3 py-1 text-sm font-medium text-ink"
-            data-testid="unsaved-sign-in"
-          >
-            Sign in to save
-          </button>
-        </div>
-      )}
+      <PendingReportSender />
+      {priceList.unsaved && priceList.items.length > 0 && <UnsavedBanner count={priceList.items.length} />}
       <nav className="flex gap-2 overflow-x-auto border-b border-line min-[360px]:gap-4 sm:gap-6" role="tablist">
         {TABS.map((t) => (
           <button

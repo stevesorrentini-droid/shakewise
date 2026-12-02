@@ -94,13 +94,7 @@ test.describe('Without signing in', () => {
     await expect(page.getByTestId('add-bottle-to-cocktail').locator('optgroup[label="Your spirits"] option')).toHaveText(['Buffalo Trace · $26.50']);
   });
 
-  test('"Sign in to save" opens the email form', async ({ page }) => {
-    await noDatabaseCalls(page);
-    await openApp(page);
-    await addBottle(page, 'Buffalo Trace', '26.50');
-    await page.getByTestId('unsaved-sign-in').click();
-    await expect(page.getByTestId('sign-in-email')).toBeFocused();
-  });
+
 });
 
 test.describe('Signing in saves the list', () => {

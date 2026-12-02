@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@supabase/supabase-js';
 import { getSupabase, takeSignInLink } from '@/lib/supabase';
 import { EXPIRED_LINK_MESSAGE } from '@/lib/sign-in-link';
-import { isNewSignIn, track } from '@/lib/analytics';
+import { isNewSignIn, track, type SignInSource } from '@/lib/analytics';
 
 /** Work to finish before signing out (e.g. a cocktail edit still waiting to save). */
 type BeforeSignOut = () => Promise<void>;
@@ -16,13 +16,13 @@ interface AuthState {
   email: string | null;
   /** Why the email link this page was opened with didn't sign you in, if it didn't. */
   linkError: string | null;
-  sendSignInLink: (email: string) => Promise<void>;
+  sendSignInLink: (email: string, from: SignInSource) => Promise<void>;
   signOut: () => Promise<void>;
   /** Run `task` before signing out. Returns a function that removes it. */
   beforeSignOut: (task: BeforeSignOut) => () => void;
   /** Whether the sign-in form is open. Any screen can open it ("Sign in to save"). */
   signInOpen: boolean;
-  openSignIn: () => void;
+  openSignIn: (from: SignInSource) => void;
 }
 
 const AuthContext = createContext<AuthState>({
@@ -105,7 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       email: session?.user.email ?? null,
       linkError,
-      async sendSignInLink(email: string) {
+      async sendSignInLink(email: string, from: SignInSource) {
         const db = getSupabase();
         if (!db) throw new Error('Accounts are not available right now.');
         const { error } = await db.auth.signInWithOtp({
@@ -114,7 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (error) throw new Error(error.message);
         setLinkError(null);
-        track('sign_in_link_requested', {});
+        track('sign_in_link_requested', { from });
       },
       async signOut() {
         // Save anything still waiting first, while we're still allowed to.
@@ -125,7 +125,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       beforeSignOut,
       signInOpen,
-      openSignIn() {
+      openSignIn(from: SignInSource) {
+        track('sign_in_opened', { from });
         setSignInOpen(true);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       },

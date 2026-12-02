@@ -18,6 +18,7 @@ import { inputClass } from './ui';
 import { parseAmount } from '@/lib/parse';
 import { useCocktailStore } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
+import MenuReportButton from './MenuReportButton';
 
 type Filter = 'all' | 'over' | 'no_price';
 
@@ -202,6 +203,8 @@ export default function MenuCheck() {
           testId="menu-gain"
         />
       </div>
+
+      <MenuReportButton lines={lines} />
 
       {priceList.items.length === 0 && (
         <p className="text-sm text-muted" data-testid="menu-add-bottles-note">
