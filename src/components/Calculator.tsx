@@ -7,6 +7,7 @@ import type { PriceCategory, PriceItem } from '@/lib/price-list';
 import AddBottleDialog from './AddBottleDialog';
 import InvoiceScanner from './InvoiceScanner';
 import { usePriceList } from './usePriceList';
+import { useAuth } from './AuthProvider';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
 import MenuCheck from './MenuCheck';
@@ -41,6 +42,7 @@ export default function Calculator() {
   // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   const priceList = usePriceList();
+  const { openSignIn } = useAuth();
   const [adding, setAdding] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [justAdded, setJustAdded] = useState<PriceItem | null>(null);
@@ -62,26 +64,50 @@ export default function Calculator() {
 
   return (
     <div className="flex flex-col gap-8" data-hydrated={hydrated ? 'true' : 'false'}>
-      {priceList.signedIn && (
-        <div className="-mb-4 flex flex-wrap justify-end gap-2">
+      <div className="-mb-4 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            // Reading an invoice costs AI time, so it needs an account. Signed out, this opens sign-in.
+            if (!priceList.signedIn) {
+              openSignIn();
+              track('invoice_scan_sign_in_asked', { from_tab: tab });
+              return;
+            }
+            setScanning(true);
+            track('invoice_scan_opened', { from_tab: tab });
+          }}
+          className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
+          data-testid="invoice-open"
+          title={priceList.signedIn ? undefined : 'Sign in (free) to scan invoices'}
+        >
+          Scan an invoice
+        </button>
+        <button
+          type="button"
+          onClick={openAdd}
+          className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
+          data-testid="add-bottle-open"
+        >
+          + Add a bottle
+        </button>
+      </div>
+      {priceList.unsaved && priceList.items.length > 0 && (
+        <div
+          className="-mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md border border-warn/40 px-3 py-2 text-sm"
+          data-testid="unsaved-banner"
+        >
+          <p className="text-warn">
+            Not saved yet: your {priceList.items.length} bottle{priceList.items.length === 1 ? ' is' : 's are'} only
+            here until you close this tab. Sign in (free, no password) to save {priceList.items.length === 1 ? 'it' : 'them'}.
+          </p>
           <button
             type="button"
-            onClick={() => {
-              setScanning(true);
-              track('invoice_scan_opened', { from_tab: tab });
-            }}
-            className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
-            data-testid="invoice-open"
+            onClick={openSignIn}
+            className="shrink-0 rounded-full bg-brass px-3 py-1 text-sm font-medium text-ink"
+            data-testid="unsaved-sign-in"
           >
-            Scan an invoice
-          </button>
-          <button
-            type="button"
-            onClick={openAdd}
-            className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
-            data-testid="add-bottle-open"
-          >
-            + Add a bottle
+            Sign in to save
           </button>
         </div>
       )}

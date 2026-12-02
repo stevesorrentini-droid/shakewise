@@ -38,7 +38,7 @@ const fieldClass = inputClass.replace('w-full ', '');
 const ROW_GRID = 'xl:grid-cols-[minmax(0,1fr)_160px_280px_64px_24px] xl:gap-2';
 
 /**
- * The bottles you can add to a spec: your price list first (when signed in), then the examples.
+ * The bottles you can add to a spec: your price list first, then the examples.
  * Option values are "mine:<id>" or "example:<id>".
  */
 function BottleOptions({ mine }: { mine: PriceItem[] }) {
@@ -279,11 +279,11 @@ export default function CocktailCalculator() {
                       data-testid="link-bottle-select"
                     >
                       <option value="">
-                        {priceList.signedIn && priceList.items.length > 0
+                        {priceList.items.length > 0
                           ? 'Choose from your bottles or examples…'
                           : 'Choose an example bottle…'}
                       </option>
-                      <BottleOptions mine={priceList.signedIn ? priceList.items : []} />
+                      <BottleOptions mine={priceList.items} />
                     </select>
                     {hasExamplePrice(r) && (
                       <p className="mt-1 text-xs text-warn" data-testid="example-price-note">
@@ -390,9 +390,9 @@ export default function CocktailCalculator() {
             data-testid="add-bottle-to-cocktail"
           >
             <option value="">
-              {priceList.signedIn && priceList.items.length > 0 ? '+ Add from your bottles' : '+ Add an example bottle'}
+              {priceList.items.length > 0 ? '+ Add from your bottles' : '+ Add an example bottle'}
             </option>
-            <BottleOptions mine={priceList.signedIn ? priceList.items : []} />
+            <BottleOptions mine={priceList.items} />
           </select>
           <button
             type="button"

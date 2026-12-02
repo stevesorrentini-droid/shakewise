@@ -80,7 +80,15 @@ export async function mockPriceItems(page: Page, rows: Row[]) {
 
     if (req.method() === 'GET') return reply(rows);
     if (req.method() === 'POST') {
-      const row = { id: `row-${next++}`, ...req.postDataJSON() } as Row;
+      const body = req.postDataJSON();
+      // Several at once with their own ids (bottles from before signing in). Like the real
+      // upsert with ignoreDuplicates, an id that's already there is skipped.
+      if (Array.isArray(body)) {
+        const added = (body as Row[]).filter((r) => !rows.some((x) => x.id === r.id));
+        rows.push(...added);
+        return reply(added);
+      }
+      const row = { id: `row-${next++}`, ...body } as Row;
       rows.push(row);
       return reply(single ? row : [row]);
     }

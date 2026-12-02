@@ -20,6 +20,9 @@ interface AuthState {
   signOut: () => Promise<void>;
   /** Run `task` before signing out. Returns a function that removes it. */
   beforeSignOut: (task: BeforeSignOut) => () => void;
+  /** Whether the sign-in form is open. Any screen can open it ("Sign in to save"). */
+  signInOpen: boolean;
+  openSignIn: () => void;
 }
 
 const AuthContext = createContext<AuthState>({
@@ -30,6 +33,8 @@ const AuthContext = createContext<AuthState>({
   sendSignInLink: async () => {},
   signOut: async () => {},
   beforeSignOut: () => () => {},
+  signInOpen: false,
+  openSignIn: () => {},
 });
 
 export function useAuth(): AuthState {
@@ -40,6 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [signInOpen, setSignInOpen] = useState(false);
   const tasks = useRef(new Set<BeforeSignOut>());
 
   useEffect(() => {
@@ -118,8 +124,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await getSupabase()?.auth.signOut({ scope: 'local' });
       },
       beforeSignOut,
+      signInOpen,
+      openSignIn() {
+        setSignInOpen(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      },
     }),
-    [enabled, session, linkError, beforeSignOut],
+    [enabled, session, linkError, beforeSignOut, signInOpen],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

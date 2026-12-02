@@ -105,9 +105,9 @@ export default function MenuCheck() {
     () =>
       sortLines([
         ...cocktails.map((c) => cocktailLine(c, byId)),
-        ...(priceList.signedIn ? priceList.items.map(priceItemLine) : []),
+        ...priceList.items.map(priceItemLine),
       ]),
-    [cocktails, byId, priceList.signedIn, priceList.items],
+    [cocktails, byId, priceList.items],
   );
   const summary = summarize(lines);
   const shown = lines.filter((l) => filter === 'all' || l.status === filter);
@@ -203,13 +203,8 @@ export default function MenuCheck() {
         />
       </div>
 
-      {!priceList.signedIn && (
-        <p className="text-sm text-muted" data-testid="menu-sign-in-note">
-          Showing your cocktails. Sign in to add your spirits, wine, sake and beer to the check-up.
-        </p>
-      )}
-      {priceList.signedIn && priceList.items.length === 0 && (
-        <p className="text-sm text-muted">
+      {priceList.items.length === 0 && (
+        <p className="text-sm text-muted" data-testid="menu-add-bottles-note">
           Save bottles on the Spirits, Wine, Sake and Beer tabs, then add their menu prices here.
         </p>
       )}

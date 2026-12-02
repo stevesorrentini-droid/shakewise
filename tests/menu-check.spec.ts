@@ -21,7 +21,7 @@ test.describe('Menu check-up (no account)', () => {
     await expect(oldFashioned.getByTestId('menu-line-pct')).toHaveText('20.3%');
     await expect(page.getByTestId('menu-over-count')).toHaveText('1 of 1');
     await expect(page.getByTestId('menu-gain')).toHaveText('+$0.25');
-    await expect(page.getByTestId('menu-sign-in-note')).toBeVisible();
+    await expect(page.getByTestId('menu-add-bottles-note')).toBeVisible();
 
     await oldFashioned.getByTestId('menu-line-use-suggested').click();
 
@@ -88,7 +88,7 @@ test.describe('Menu check-up (signed in)', () => {
     await expect(line(page, 'House Red').getByTestId('menu-line-pct')).toHaveText('65.7%');
     await expect(line(page, 'Lager').getByTestId('menu-line-status')).toHaveText('Needs a menu price');
     await expect(page.getByTestId('menu-over-count')).toHaveText('2 of 3');
-    await expect(page.getByTestId('menu-sign-in-note')).toHaveCount(0);
+    await expect(page.getByTestId('menu-add-bottles-note')).toHaveCount(0);
   });
 
   test('menu prices and pour sizes save to the price list', async ({ page }) => {

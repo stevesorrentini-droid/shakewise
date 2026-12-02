@@ -178,6 +178,25 @@ export async function savePriceItem(db: SupabaseClient, input: PriceItemInput): 
   return toItem(data);
 }
 
+/**
+ * Adds bottles that already have ids (made before signing in), keeping those ids so cocktails
+ * linked to them stay linked. A bottle already added (e.g. a retry) is skipped, not doubled.
+ */
+export async function insertPriceItemsWithIds(db: SupabaseClient, items: PriceItem[]): Promise<PriceItem[]> {
+  if (items.length === 0) return [];
+  const rows = items.map((item) => {
+    const problem = validatePriceItem(item);
+    if (problem) throw new Error(`${item.name}: ${problem}`);
+    return normalizePriceItem(item);
+  });
+  const { data, error } = await db
+    .from('price_items')
+    .upsert(rows, { onConflict: 'id', ignoreDuplicates: true })
+    .select(COLUMNS);
+  if (error) throw new Error(friendlyDbError(error.message));
+  return (data ?? []).map(toItem);
+}
+
 export async function deletePriceItem(db: SupabaseClient, id: string): Promise<void> {
   const { error } = await db.from('price_items').delete().eq('id', id);
   if (error) throw new Error(friendlyDbError(error.message));

@@ -17,23 +17,23 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Owner summary** | Plain-language result, e.g. *"At $6.00, Buffalo Trace runs 27.6%, over your 20% target. Raising it to $8.50 adds $2.50 per drink."* |
 | **Grouped by type** | Spirits, wine and sake each have their own tab, grouped by type (Bourbon, Tequila, Red, Sparkling, Junmai…), with type filters. *Built from tester feedback.* |
 | **Sign in with an email link** | No passwords |
-| **Saved price list** | Save bottles at your real invoice price; private to each account |
+| **Price list, no login needed** | Add bottles and build your list without an account; it lasts while the tab is open. Signing in saves it: the bottles move into your account (keeping their links to cocktails) and stay private to it |
 | **Add a bottle** | Pick spirits, wine, sake or beer, then the type (or type your own), name, size and cost. Beer can be a draft keg or a case of bottles/cans |
 | **Linked cocktail specs** | Add bottles from your price list or the examples in one tap. Your own bottles stay linked, so a distributor price change reprices every cocktail that uses them. *Built from tester feedback.* |
 | **Menu check-up** | Every cocktail and saved bottle on one screen, worst cost % first. Type what you charge; anything over target shows the price that fixes it (one tap), what repricing adds per round, and your overall cost %. Pour sizes per bottle |
-| **Scan an invoice** | Photo or PDF of a distributor invoice; Claude reads every line (product, size, case count, price). You review and edit each line, see which bottles are new and which prices changed ("Buffalo Trace $26.50 → $27.75"), then save. Updates keep your menu prices; linked cocktails reprice automatically. Photos are shrunk in the browser; 30 scans per account per day |
+| **Scan an invoice** | Photo or PDF of a distributor invoice; Claude reads every line (product, size, case count, price). You review and edit each line, see which bottles are new and which prices changed ("Buffalo Trace $26.50 → $27.75"), then save. Updates keep your menu prices; linked cocktails reprice automatically. Photos are shrunk in the browser; 30 scans per account per day. Needs an account, since each read costs AI time |
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
 | **Branded sign-in email** | Sent from `login@shakewise.app` through Resend (SPF, DKIM, DMARC; 10/10 on mail-tester) |
 | **Shakewise Pro (beta)** | Stripe subscription, $29/month per venue. Built and tested, but switched off: Pro is free during the beta |
 
 ## Testing
 
-**399 automated tests**, run with [Playwright](https://playwright.dev):
+**417 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
 | Unit tests | 132 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 85 × 3 browsers = 255 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| End-to-end tests | 91 × 3 browsers = 273 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 4 × 3 browsers = 12 | The real payment and invoice routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Manual tests | 15 | Invoice scanning with the real AI: blurry, rotated, dim and multi-page invoices, with an answer key ([docs/manual-tests](docs/manual-tests/invoice-scanning.md)) |
@@ -105,7 +105,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 399 tests
+npm test                      # all 417 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```

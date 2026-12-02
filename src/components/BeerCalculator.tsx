@@ -32,7 +32,7 @@ function kegKeyFor(sizeMl: number): KegKey {
   return (match?.key ?? 'halfBarrel') as KegKey;
 }
 
-/** Draft beer by the keg, or bottles and cans by the case. Signed in: your saved beers too. */
+/** Draft beer by the keg, or bottles and cans by the case. Your saved beers too. */
 export default function BeerCalculator({ initialSaved }: { initialSaved?: PriceItem }) {
   const priceList = usePriceList();
   const myBeers = priceList.items.filter((i) => i.category === 'beer');
@@ -130,60 +130,58 @@ export default function BeerCalculator({ initialSaved }: { initialSaved?: PriceI
 
   return (
     <div className="flex flex-col gap-5">
-      {priceList.signedIn && (
-        <section className="flex flex-col gap-2" data-testid="my-beers">
-          <p className="text-xs font-medium text-cream">Your beers</p>
-          {myBeers.length === 0 ? (
-            <p className="text-xs text-muted">Nothing saved yet. Use “+ Add a bottle” and choose Beer.</p>
-          ) : (
-            groupByType(myBeers.map((b) => ({ id: b.id, name: b.name, type: b.type || 'Other', category: 'spirit', sizeMl: b.size_ml, cost: b.cost }))).map((g) => (
-              <div key={g.type} className="flex flex-wrap items-center gap-2">
-                <span className="w-24 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="my-beer-type">
-                  {g.type}
-                </span>
-                {g.bottles.map((b) => {
-                  const beer = myBeers.find((x) => x.id === b.id)!;
-                  return (
-                    <button
-                      key={beer.id}
-                      type="button"
-                      onClick={() => chooseBeer(beer)}
-                      data-testid="my-beer-item"
-                      className={
-                        'rounded-md border px-3 py-1.5 text-left text-sm transition-colors ' +
-                        (beer.id === selectedId ? 'border-brass bg-brass/10 text-cream' : 'border-line text-cream hover:border-brass')
-                      }
-                    >
-                      {beer.name}{' '}
-                      <span className="text-xs text-muted">
-                        · {beer.format === 'keg' ? 'keg' : `case of ${beer.units_per_case}`} {formatMoney(beer.cost)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))
-          )}
-          {selectedBeer && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-sm text-muted">
-                Editing <span className="text-cream">{selectedBeer.name}</span>. Change the cost below, then
+      <section className="flex flex-col gap-2" data-testid="my-beers">
+        <p className="text-xs font-medium text-cream">Your beers</p>
+        {myBeers.length === 0 ? (
+          <p className="text-xs text-muted">Nothing saved yet. Use “+ Add a bottle” and choose Beer.</p>
+        ) : (
+          groupByType(myBeers.map((b) => ({ id: b.id, name: b.name, type: b.type || 'Other', category: 'spirit', sizeMl: b.size_ml, cost: b.cost }))).map((g) => (
+            <div key={g.type} className="flex flex-wrap items-center gap-2">
+              <span className="w-24 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="my-beer-type">
+                {g.type}
               </span>
-              <button type="button" onClick={updateBeer} className="rounded-md bg-brass px-3 py-1 text-sm font-medium text-ink" data-testid="update-beer">
-                Update price
-              </button>
-              <button type="button" onClick={removeBeer} className="rounded-md border border-line px-3 py-1 text-sm text-muted hover:text-bad" data-testid="remove-beer">
-                Remove
-              </button>
-              {saveMessage && (
-                <span className={'text-sm ' + (saveMessage.ok ? 'text-good' : 'text-bad')} data-testid="beer-save-message">
-                  {saveMessage.text}
-                </span>
-              )}
+              {g.bottles.map((b) => {
+                const beer = myBeers.find((x) => x.id === b.id)!;
+                return (
+                  <button
+                    key={beer.id}
+                    type="button"
+                    onClick={() => chooseBeer(beer)}
+                    data-testid="my-beer-item"
+                    className={
+                      'rounded-md border px-3 py-1.5 text-left text-sm transition-colors ' +
+                      (beer.id === selectedId ? 'border-brass bg-brass/10 text-cream' : 'border-line text-cream hover:border-brass')
+                    }
+                  >
+                    {beer.name}{' '}
+                    <span className="text-xs text-muted">
+                      · {beer.format === 'keg' ? 'keg' : `case of ${beer.units_per_case}`} {formatMoney(beer.cost)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          )}
-        </section>
-      )}
+          ))
+        )}
+        {selectedBeer && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-sm text-muted">
+              Editing <span className="text-cream">{selectedBeer.name}</span>. Change the cost below, then
+            </span>
+            <button type="button" onClick={updateBeer} className="rounded-md bg-brass px-3 py-1 text-sm font-medium text-ink" data-testid="update-beer">
+              Update price
+            </button>
+            <button type="button" onClick={removeBeer} className="rounded-md border border-line px-3 py-1 text-sm text-muted hover:text-bad" data-testid="remove-beer">
+              Remove
+            </button>
+            {saveMessage && (
+              <span className={'text-sm ' + (saveMessage.ok ? 'text-good' : 'text-bad')} data-testid="beer-save-message">
+                {saveMessage.text}
+              </span>
+            )}
+          </div>
+        )}
+      </section>
 
       <div className="flex w-fit gap-1 rounded-full border border-line p-1">
         <button type="button" className={tabClass(mode === 'draft')} onClick={() => changeMode('draft')} data-testid="beer-mode-draft">

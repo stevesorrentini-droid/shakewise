@@ -15,11 +15,13 @@ type Events = {
   cocktail_created: { cocktail_count: number };
   sign_in_link_requested: Record<string, never>;
   signed_in: Record<string, never>;
-  price_item_saved: { category: string; is_new: boolean };
+  price_item_saved: { category: string; is_new: boolean; signed_in: boolean };
   price_item_deleted: { category: string };
   cocktail_ingredient_linked: { category: string };
   cocktails_moved_to_account: { cocktail_count: number };
+  unsaved_bottles_moved: { count: number; skipped: number };
   add_bottle_opened: { from_tab: string };
+  invoice_scan_sign_in_asked: { from_tab: string };
   cocktail_bottle_added: { source: 'price_list' | 'example'; category: string };
   menu_price_set: { source: 'cocktail' | 'price_list'; how: 'typed' | 'suggested' };
   invoice_scan_opened: { from_tab: string };

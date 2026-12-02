@@ -235,10 +235,6 @@ test.describe('Cocktails sync to your account', () => {
 test.describe('Add a bottle', () => {
   test.skip(!ref, 'Supabase is not configured in .env.local');
 
-  test('the button only shows when signed in', async ({ page }) => {
-    await openApp(page);
-    await expect(page.getByTestId('add-bottle-open')).toHaveCount(0);
-  });
 
   test('add a wine: pick Wine, then Rosé, and it opens in the Wine tab', async ({ page }) => {
     await signInAs(page, 'manager@testbar.com');

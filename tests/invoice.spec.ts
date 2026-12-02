@@ -216,15 +216,12 @@ test.describe('Scan an invoice', () => {
     );
   });
 
-  test('the scan button only shows when signed in', async ({ page }) => {
+  test('signed out, Scan an invoice opens sign-in instead (reading costs AI time)', async ({ page }) => {
     await openApp(page);
-    await expect(page.getByTestId('invoice-open')).toHaveCount(0);
+    await page.getByTestId('invoice-open').click();
+    await expect(page.getByTestId('sign-in-email')).toBeFocused();
+    await expect(page.getByTestId('invoice-file')).toHaveCount(0);
   });
-});
-
-test.describe('Invoice API safety', () => {
-  test.skip(({ browserName }) => browserName !== 'chromium', 'API checks run once');
-
   test('reading an invoice requires signing in', async ({ request }) => {
     const res = await request.post('/api/invoices/read', { multipart: { file: PDF } });
     expect([401, 503]).toContain(res.status()); // 503 until the AI key is added

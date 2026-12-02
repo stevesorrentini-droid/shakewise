@@ -8,8 +8,7 @@ import { applyBillingPreviewParam } from '@/lib/billing';
 
 /** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
 export default function AccountBar() {
-  const { enabled, email, linkError, sendSignInLink, signOut } = useAuth();
-  const [open, setOpen] = useState(false);
+  const { enabled, email, linkError, sendSignInLink, signOut, signInOpen, openSignIn } = useAuth();
   const [address, setAddress] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [message, setMessage] = useState('');
@@ -58,11 +57,11 @@ export default function AccountBar() {
   const shownMessage = message || (status === 'idle' ? (linkError ?? '') : '');
   const isError = status === 'error' || (!message && Boolean(linkError));
 
-  if (!open && !linkError) {
+  if (!signInOpen && !linkError) {
     return (
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={openSignIn}
         className="rounded-full border border-brass px-4 py-1.5 text-sm text-brass hover:bg-brass/10"
         data-testid="sign-in-open"
       >
@@ -80,6 +79,7 @@ export default function AccountBar() {
         <input
           id="sign-in-email"
           type="email"
+          autoFocus
           autoComplete="email"
           placeholder="you@yourbar.com"
           className={inputClass}
