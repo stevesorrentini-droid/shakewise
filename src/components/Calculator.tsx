@@ -92,7 +92,8 @@ export default function Calculator() {
             data-testid={`view-${key}`}
           >
             {label}
-            {key === 'inventory' && <span className={'ml-1.5 text-[10px] uppercase tracking-wider ' + (view === key ? 'text-ink/70' : 'text-brass')}>Pro</span>}
+            {key === 'inventory' && ' '}
+            {key === 'inventory' && <span className={'ml-0.5 text-[10px] uppercase tracking-wider ' + (view === key ? 'text-ink/70' : 'text-brass')}>Pro</span>}
           </button>
         ))}
       </div>

@@ -1,0 +1,258 @@
+/**
+ * What goes into an exported file, before it's an Excel sheet or a PDF: a title, a short summary,
+ * and titled tables with typed columns. Both file writers read the same report, so the Excel file
+ * and the PDF always hold the same numbers. Pure functions, unit-tested.
+ */
+import type { SavedCocktail } from './cocktails';
+import {
+  countValue,
+  expectedUsage,
+  INVENTORY_CATEGORY_LABEL,
+  onHand,
+  orderList,
+  summarizeVariance,
+  usageBetween,
+  variance,
+  countsLooseUnits,
+  type InventoryCount,
+} from './inventory';
+import { summarize, type MenuLine } from './menu-check';
+import { STATUS_TEXT } from './menu-report';
+import type { PriceItem } from './price-list';
+
+/** How a column's numbers are shown: money as $1,234.50, percents as 20.5%, units to 2 places. */
+export type ColumnKind = 'text' | 'money' | 'percent' | 'units' | 'count';
+
+export interface ReportColumn {
+  header: string;
+  kind: ColumnKind;
+  /** Approximate width in characters (Excel). */
+  width: number;
+}
+
+export type ReportCell = string | number | null;
+
+export interface ReportSection {
+  /** Also the Excel sheet name (31 characters at most). */
+  title: string;
+  /** One line under the title, e.g. the period a variance covers. */
+  note?: string;
+  columns: ReportColumn[];
+  rows: ReportCell[][];
+  /** A bold last row, e.g. totals. */
+  total?: ReportCell[];
+  /** Said instead of an empty table. */
+  empty?: string;
+}
+
+export interface Report {
+  title: string;
+  subtitle: string;
+  /** Without the extension. */
+  fileName: string;
+  /** Label and value pairs shown at the top (and on the Summary sheet). */
+  summary: [string, string][];
+  sections: ReportSection[];
+}
+
+const col = (header: string, kind: ColumnKind, width = kind === 'text' ? 16 : 12): ReportColumn => ({ header, kind, width });
+
+const round = (n: number, places = 4) => Math.round(n * 10 ** places) / 10 ** places;
+const usd = (n: number) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (f: number) => `${(f * 100).toFixed(1)}%`;
+
+/** yyyy-mm-dd in the browser's time zone, for file names. */
+export function fileDate(iso: string | Date): string {
+  const d = typeof iso === 'string' ? new Date(iso) : iso;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function longDate(iso: string | Date): string {
+  const d = typeof iso === 'string' ? new Date(iso) : iso;
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+const unitWord = (format: PriceItem['format']) => (format === 'keg' ? 'keg' : format === 'case' ? 'case' : 'bottle');
+
+function sizeText(l: { format: PriceItem['format']; sizeMl: number; unitsPerCase: number | null }): string {
+  if (l.format === 'keg') return 'keg';
+  if (l.format === 'case') return `${l.unitsPerCase ?? '?'} × ${Math.round(l.sizeMl)} ml`;
+  return `${Math.round(l.sizeMl)} ml`;
+}
+
+/** Everything in one count: the count itself, value, order list, and (with an earlier count) usage and variance. */
+export function inventoryReport(
+  count: InventoryCount,
+  previous: InventoryCount | null,
+  items: PriceItem[],
+  cocktails: SavedCocktail[],
+  venue = '',
+): Report {
+  const value = countValue(count.lines);
+  const parById = new Map(items.map((i) => [i.id, i.par ?? null]));
+  const orders = orderList(count.lines, parById);
+  const orderTotal = orders.reduce((s, o) => s + o.order * o.cost, 0);
+
+  const lines = [...count.lines].sort(
+    (a, b) => ['spirit', 'wine', 'sake', 'beer'].indexOf(a.category) - ['spirit', 'wine', 'sake', 'beer'].indexOf(b.category) || a.name.localeCompare(b.name),
+  );
+
+  const sections: ReportSection[] = [
+    {
+      title: 'Count',
+      columns: [
+        col('Bottle', 'text', 28),
+        col('Category', 'text', 10),
+        col('Type', 'text', 12),
+        col('Size', 'text', 14),
+        col('Full', 'count', 7),
+        col('Open / loose', 'units', 11),
+        col('On hand', 'units', 9),
+        col('Unit', 'text', 8),
+        col('Cost each', 'money', 11),
+        col('Value', 'money', 11),
+        col('Par', 'units', 7),
+        col('Received', 'units', 9),
+      ],
+      rows: lines.map((l) => [
+        l.name,
+        INVENTORY_CATEGORY_LABEL[l.category],
+        l.type || null,
+        sizeText(l),
+        l.full,
+        countsLooseUnits(l) ? l.partial : round(l.partial, 1),
+        onHand(l),
+        unitWord(l.format),
+        l.cost,
+        round(onHand(l) * l.cost, 2),
+        parById.get(l.itemId) ?? null,
+        l.received || null,
+      ]),
+      total: ['Total', null, null, null, null, null, null, null, null, round(value.total, 2), null, null],
+      empty: 'Nothing was counted.',
+    },
+    {
+      title: 'Value by category',
+      columns: [col('Category', 'text', 14), col('Items', 'count', 8), col('Value', 'money', 14)],
+      rows: value.byCategory.map((c) => [INVENTORY_CATEGORY_LABEL[c.category], c.items, round(c.value, 2)]),
+      total: ['Total', count.lines.length, round(value.total, 2)],
+    },
+    {
+      title: 'Order list',
+      note: orders.length ? 'Whole bottles, kegs or cases to get back to par, at current prices.' : undefined,
+      columns: [col('Bottle', 'text', 28), col('On hand', 'units', 9), col('Par', 'units', 7), col('Order', 'count', 7), col('Unit', 'text', 8), col('Est. cost', 'money', 12)],
+      rows: orders.map((o) => [o.name, o.onHand, o.par, o.order, unitWord(o.format) + (o.order === 1 ? '' : 's'), round(o.order * o.cost, 2)]),
+      total: orders.length ? ['Total', null, null, null, null, round(orderTotal, 2)] : undefined,
+      empty: [...parById.values()].some((p) => p) ? 'Everything is at or above par.' : 'No pars set yet.',
+    },
+  ];
+
+  const summary: [string, string][] = [
+    ['Count date', longDate(count.countedAt)],
+    ['On hand', usd(value.total)],
+    ['Items counted', String(count.lines.length)],
+    ['Order list', orders.length ? `${orders.length} items, about ${usd(orderTotal)}` : 'Nothing below par'],
+  ];
+  if (count.note) summary.splice(1, 0, ['Note', count.note]);
+
+  if (previous) {
+    const usage = usageBetween(previous, count);
+    const expected = expectedUsage(count.sales, cocktails, items);
+    const gaps = variance(usage, expected).filter((r) => r.used !== 0 || r.expected !== 0);
+    const usageById = new Map(usage.map((u) => [u.itemId, u]));
+    const costById = new Map(count.lines.map((l) => [l.itemId, l.cost]));
+    const totals = summarizeVariance(gaps, costById);
+    const formatById = new Map(count.lines.map((l) => [l.itemId, l.format]));
+    sections.push({
+      title: 'Usage and variance',
+      note: `Since ${longDate(previous.countedAt)}. Used = last count + received − this count. A positive gap is product that went out without a sale.`,
+      columns: [
+        col('Bottle', 'text', 28),
+        col('Start', 'units', 8),
+        col('Received', 'units', 9),
+        col('End', 'units', 8),
+        col('Used', 'units', 8),
+        col('Sales explain', 'units', 12),
+        col('Gap', 'units', 8),
+        col('Unit', 'text', 8),
+        col('Gap $', 'money', 11),
+        col('Gap %', 'percent', 8),
+      ],
+      rows: gaps.map((g) => {
+        const u = usageById.get(g.itemId)!;
+        return [g.name, u.start, u.received, u.end, g.used, round(g.expected), g.gap, unitWord(formatById.get(g.itemId) ?? 'bottle'), round(g.gapValue, 2), g.gapPct];
+      }),
+      total: ['Total', null, null, null, null, null, null, null, round(totals.gapValue, 2), null],
+      empty: 'Nothing was used between the two counts.',
+    });
+    sections.push({
+      title: 'Drinks sold',
+      note: count.sales.length ? undefined : 'No drinks sold entered, so all use shows as a gap.',
+      columns: [col('Drink', 'text', 30), col('Sold', 'count', 8)],
+      rows: count.sales.map((s) => [s.name, s.sold]),
+    });
+    summary.push(
+      ['Used since last count', usd(totals.usedValue)],
+      ['Sales explain', usd(totals.expectedValue)],
+      ['Unaccounted', `${usd(totals.gapValue)}${totals.usedValue > 0 ? ` (${pct(Math.max(0, totals.gapValue) / totals.usedValue)} of use)` : ''}`],
+    );
+  }
+
+  return {
+    title: 'Inventory',
+    subtitle: [venue, longDate(count.countedAt)].filter(Boolean).join(' · '),
+    fileName: `shakewise-inventory-${fileDate(count.countedAt)}`,
+    summary,
+    sections,
+  };
+}
+
+const KIND_LABEL: Record<MenuLine['kind'], string> = { spirit: 'Spirit', wine: 'Wine', sake: 'Sake', beer: 'Beer', cocktail: 'Cocktail' };
+
+/** The Menu check-up as it is on screen: every drink, worst cost % first. */
+export function menuReport(lines: MenuLine[], today = new Date(), venue = ''): Report {
+  const s = summarize(lines);
+  return {
+    title: 'Menu check-up',
+    subtitle: [venue, longDate(today)].filter(Boolean).join(' · '),
+    fileName: `shakewise-menu-${fileDate(today)}`,
+    summary: [
+      ['Drinks', String(lines.length)],
+      ['Over target', `${s.over} of ${s.checked} priced`],
+      ['Overall cost %', s.overallPct === null ? '—' : pct(s.overallPct)],
+      ['Needs a price', String(s.needsPrice)],
+      ['Repricing adds', `${usd(s.gainPerRound)} per round`],
+    ],
+    sections: [
+      {
+        title: 'Menu',
+        note: 'Suggested prices round up to the next $0.25 so a drink never lands over target.',
+        columns: [
+          col('Drink', 'text', 28),
+          col('Kind', 'text', 9),
+          col('Detail', 'text', 26),
+          col('Cost', 'money', 9),
+          col('Menu price', 'money', 11),
+          col('Cost %', 'percent', 8),
+          col('Target', 'percent', 8),
+          col('Status', 'text', 16),
+          col('Suggested', 'money', 11),
+          col('Gain per sale', 'money', 12),
+        ],
+        rows: lines.map((l) => [
+          l.name,
+          KIND_LABEL[l.kind],
+          l.detail || null,
+          l.cost === null ? null : round(l.cost, 2),
+          l.menuPrice,
+          l.pct,
+          l.target,
+          STATUS_TEXT[l.status],
+          l.status === 'over' || l.status === 'no_price' ? l.suggested : null,
+          l.status === 'over' ? (l.gain ?? null) : null,
+        ]),
+        empty: 'Nothing on the menu yet.',
+      },
+    ],
+  };
+}

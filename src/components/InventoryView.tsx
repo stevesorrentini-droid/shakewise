@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { track } from '@/lib/analytics';
+import { startCheckout } from '@/lib/checkout';
 import { PRO_PRICE_LABEL } from '@/lib/billing';
 import { formatMoney } from '@/lib/costing';
 import { countValue, type InventoryCount, type SaleLine } from '@/lib/inventory';
@@ -67,12 +68,8 @@ function Locked({ reason }: { reason: 'signin' | 'upgrade' }) {
     if (!session) return;
     setBusy(true);
     setError('');
-    track('upgrade_clicked', {});
     try {
-      const res = await fetch('/api/billing/checkout', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } });
-      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!res.ok || !body.url) throw new Error(body.error ?? 'Something went wrong. Try again.');
-      window.location.assign(body.url);
+      await startCheckout(session.access_token, 'inventory');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
       setBusy(false);

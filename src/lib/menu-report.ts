@@ -64,7 +64,7 @@ export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-const STATUS_TEXT: Record<MenuLine['status'], string> = {
+export const STATUS_TEXT: Record<MenuLine['status'], string> = {
   over: 'Over target',
   on: 'On target',
   no_price: 'Needs a menu price',

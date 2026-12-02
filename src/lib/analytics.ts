@@ -6,7 +6,7 @@ import posthog from 'posthog-js';
  */
 export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu';
 
-export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory';
+export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export';
 
 type Events = {
   calculator_tab_changed: { tab: CalculatorName };
@@ -30,6 +30,11 @@ type Events = {
   unsaved_banner_shown: { bottles: number };
   menu_report_requested: { signed_in: boolean; lines: number };
   inventory_opened: { plan: string };
+  /** An export file was made. */
+  export_downloaded: { what: 'inventory' | 'menu'; format: 'pdf' | 'xlsx' };
+  /** Someone tried a Pro feature they don't have yet. */
+  export_locked: { what: 'inventory' | 'menu'; reason: 'signed_out' | 'not_pro' };
+  pro_feature_upgrade: { from: string };
   inventory_count_started: { items: number; resumed: boolean };
   inventory_count_saved: { items: number; edited: boolean };
   inventory_sales_saved: { drinks: number };

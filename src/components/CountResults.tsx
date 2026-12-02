@@ -16,6 +16,8 @@ import {
   type SaleLine,
 } from '@/lib/inventory';
 import { parseAmount } from '@/lib/parse';
+import { inventoryReport } from '@/lib/export-report';
+import ExportButtons from './ExportButtons';
 import type { PriceItem } from '@/lib/price-list';
 
 export function countDate(iso: string): string {
@@ -133,6 +135,8 @@ export default function CountResults({
           )}
         </div>
       </div>
+
+      <ExportButtons what="inventory" build={() => inventoryReport(count, previous, items, cocktails)} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="On hand" value={formatMoney(value.total)} hint={`${count.lines.length} items counted`} testId="count-value-total" />

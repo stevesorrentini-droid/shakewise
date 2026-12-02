@@ -19,6 +19,8 @@ import { parseAmount } from '@/lib/parse';
 import { useCocktailStore } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
 import MenuReportButton from './MenuReportButton';
+import ExportButtons from './ExportButtons';
+import { menuReport } from '@/lib/export-report';
 
 type Filter = 'all' | 'over' | 'no_price';
 
@@ -204,7 +206,10 @@ export default function MenuCheck() {
         />
       </div>
 
-      <MenuReportButton lines={lines} />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <MenuReportButton lines={lines} />
+        {lines.length > 0 && <ExportButtons what="menu" build={() => menuReport(lines)} />}
+      </div>
 
       {priceList.items.length === 0 && (
         <p className="text-sm text-muted" data-testid="menu-add-bottles-note">
