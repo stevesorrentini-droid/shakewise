@@ -32,13 +32,22 @@ export interface ReportColumn {
 
 export type ReportCell = string | number | null;
 
+/** A bold heading row across the table, e.g. "Spirits · Bourbon", that starts a group. */
+export interface ReportHeading {
+  heading: string;
+}
+
+export type ReportRow = ReportCell[] | ReportHeading;
+
+export const isHeading = (row: ReportRow): row is ReportHeading => !Array.isArray(row);
+
 export interface ReportSection {
   /** Also the Excel sheet name (31 characters at most). */
   title: string;
   /** One line under the title, e.g. the period a variance covers. */
   note?: string;
   columns: ReportColumn[];
-  rows: ReportCell[][];
+  rows: ReportRow[];
   /** A bold last row, e.g. totals. */
   total?: ReportCell[];
   /** Said instead of an empty table. */
@@ -80,6 +89,36 @@ function sizeText(l: { format: PriceItem['format']; sizeMl: number; unitsPerCase
   return `${Math.round(l.sizeMl)} ml`;
 }
 
+const CATEGORY_ORDER = ['spirit', 'wine', 'sake', 'beer'];
+const byText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+
+/**
+ * The count, grouped the way a bar is shelved: spirits, wine, sake, beer; within each, by type
+ * (Bourbon, Gin, Tequila…) A to Z, with bottles that have no type last; within a type, by name A to Z.
+ * Types match without caring about capitals ("bourbon" and "Bourbon" are one group).
+ */
+export function groupByType<T extends { category: string; type: string; name: string }>(lines: T[]): { heading: string; lines: T[] }[] {
+  const groups = new Map<string, { category: string; type: string; lines: T[] }>();
+  for (const line of lines) {
+    const type = line.type.trim();
+    const key = `${line.category}|${type.toLowerCase()}`;
+    const group = groups.get(key) ?? { category: line.category, type, lines: [] };
+    group.lines.push(line);
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .sort(
+      (a, b) =>
+        CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category) ||
+        Number(a.type === '') - Number(b.type === '') ||
+        byText(a.type, b.type),
+    )
+    .map((g) => ({
+      heading: `${INVENTORY_CATEGORY_LABEL[g.category as keyof typeof INVENTORY_CATEGORY_LABEL]} · ${g.type || 'No type'}`,
+      lines: [...g.lines].sort((a, b) => byText(a.name, b.name)),
+    }));
+}
+
 /** Everything in one count: the count itself, value, order list, and (with an earlier count) usage and variance. */
 export function inventoryReport(
   count: InventoryCount,
@@ -93,9 +132,7 @@ export function inventoryReport(
   const orders = orderList(count.lines, parById);
   const orderTotal = orders.reduce((s, o) => s + o.order * o.cost, 0);
 
-  const lines = [...count.lines].sort(
-    (a, b) => ['spirit', 'wine', 'sake', 'beer'].indexOf(a.category) - ['spirit', 'wine', 'sake', 'beer'].indexOf(b.category) || a.name.localeCompare(b.name),
-  );
+  const groups = groupByType(count.lines);
 
   const sections: ReportSection[] = [
     {
@@ -114,19 +151,22 @@ export function inventoryReport(
         col('Par', 'units', 7),
         col('Received', 'units', 9),
       ],
-      rows: lines.map((l) => [
-        l.name,
-        INVENTORY_CATEGORY_LABEL[l.category],
-        l.type || null,
-        sizeText(l),
-        l.full,
-        countsLooseUnits(l) ? l.partial : round(l.partial, 1),
-        onHand(l),
-        unitWord(l.format),
-        l.cost,
-        round(onHand(l) * l.cost, 2),
-        parById.get(l.itemId) ?? null,
-        l.received || null,
+      rows: groups.flatMap(({ heading, lines }): ReportRow[] => [
+        { heading },
+        ...lines.map((l): ReportCell[] => [
+          l.name,
+          INVENTORY_CATEGORY_LABEL[l.category],
+          l.type || null,
+          sizeText(l),
+          l.full,
+          countsLooseUnits(l) ? l.partial : round(l.partial, 1),
+          onHand(l),
+          unitWord(l.format),
+          l.cost,
+          round(onHand(l) * l.cost, 2),
+          parById.get(l.itemId) ?? null,
+          l.received || null,
+        ]),
       ]),
       total: ['Total', null, null, null, null, null, null, null, null, round(value.total, 2), null, null],
       empty: 'Nothing was counted.',

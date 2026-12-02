@@ -6,7 +6,7 @@
 import writeExcelFile, { type Cell, type SheetData } from 'write-excel-file/universal';
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
-import type { ColumnKind, Report, ReportCell, ReportSection } from './export-report';
+import { isHeading, type ColumnKind, type Report, type ReportCell, type ReportSection } from './export-report';
 
 const EXCEL_FORMAT: Partial<Record<ColumnKind, string>> = {
   money: '[$$-409]#,##0.00',
@@ -41,7 +41,13 @@ function sectionSheet(section: ReportSection): SheetData {
     section.columns.map((c) => ({ value: c.header, type: String, ...HEADER_STYLE, ...(c.kind === 'text' ? {} : { align: 'right' as const }) })),
   );
   if (section.rows.length === 0 && section.empty) data.push([{ value: section.empty, type: String }]);
-  for (const row of section.rows) data.push(row.map((v, i) => excelCell(v, section.columns[i].kind)));
+  for (const row of section.rows) {
+    if (isHeading(row)) {
+      data.push([{ value: row.heading, type: String, fontWeight: 'bold', backgroundColor: '#F7F3EC', columnSpan: section.columns.length }]);
+    } else {
+      data.push(row.map((v, i) => excelCell(v, section.columns[i].kind)));
+    }
+  }
   if (section.total) data.push(section.total.map((v, i) => excelCell(v, section.columns[i].kind, true)));
   return data;
 }
@@ -163,7 +169,11 @@ export function toPdfBytes(report: Report): ArrayBuffer {
     const body =
       section.rows.length === 0 && section.empty
         ? [[{ content: pdfText(section.empty), colSpan: section.columns.length, styles: { textColor: MUTED } }]]
-        : section.rows.map((r) => r.map((v, i) => pdfCell(v, section.columns[i].kind)));
+        : section.rows.map((r) =>
+            isHeading(r)
+              ? [{ content: pdfText(r.heading), colSpan: section.columns.length, styles: { fontStyle: 'bold' as const, fillColor: [247, 243, 236] as [number, number, number] } }]
+              : r.map((v, i) => pdfCell(v, section.columns[i].kind)),
+          );
     autoTable(doc, {
       startY: top + 6,
       margin: { left: margin, right: margin },

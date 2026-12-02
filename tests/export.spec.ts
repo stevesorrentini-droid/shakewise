@@ -61,7 +61,8 @@ test.describe('Exports', () => {
     const book = await sheetsOf(xlsx);
     expect(book.map((s) => s.sheet)).toEqual(['Summary', 'Count', 'Value by category', 'Order list', 'Usage and variance', 'Drinks sold']);
     const count = book[1].data;
-    expect(count[1].slice(0, 7)).toEqual(['Buffalo Trace', 'Spirits', 'Bourbon', '750 ml', 1, 0, 1]);
+    expect(count.map((r) => r[0])).toEqual(['Bottle', 'Spirits · Bourbon', 'Buffalo Trace', 'Beer · Lager', 'Miller Lite', 'Total']);
+    expect(count[2].slice(0, 7)).toEqual(['Buffalo Trace', 'Spirits', 'Bourbon', '750 ml', 1, 0, 1]);
     expect(count[count.length - 1]).toContainEqual(83); // total: $27 + 2 cases × $28
     expect(book[3].data[2]).toEqual(['Buffalo Trace', 1, 3, 2, 'bottles', 54]); // row 1 is the sheet's note
   });

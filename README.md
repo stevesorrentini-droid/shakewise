@@ -27,16 +27,16 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
 | **Branded sign-in email** | Sent from `login@shakewise.app` through Resend (SPF, DKIM, DMARC; 10/10 on mail-tester) |
 | **Inventory (Pro)** | Count the bar bottle by bottle on a phone: full bottles plus tenths of the open one (kegs too; cases as full cases plus loose cans), with deliveries received. Shows stock value by category, an order list from par levels, and variance: what was used since the last count (start + received − end) next to what the drinks sold should have used, biggest dollar gap first. A half-done count is kept on the device. Free while billing is off; the database itself refuses new counts from non-Pro accounts once `app_settings.inventory_requires_pro` is switched on |
-| **Download as PDF or Excel (Pro)** | Any inventory count (the count, value by category, order list, usage and variance, drinks sold) and the whole Menu check-up. Excel has a Summary sheet and one sheet per section, with numbers kept as numbers in money and percent formats; the PDF is a landscape report with the same content. Made in the browser (write-excel-file, jsPDF), so it's instant. Free while billing is off; Pro-only after |
+| **Download as PDF or Excel (Pro)** | Any inventory count (the count grouped by type, A to Z within each, then value by category, order list, usage and variance, drinks sold) and the whole Menu check-up. Excel has a Summary sheet and one sheet per section, with numbers kept as numbers in money and percent formats; the PDF is a landscape report with the same content. Made in the browser (write-excel-file, jsPDF), so it's instant. Free while billing is off; Pro-only after |
 | **Shakewise Pro (beta)** | Stripe subscription, $29/month per venue. Built and tested, but switched off: Pro is free during the beta |
 
 ## Testing
 
-**534 automated tests**, run with [Playwright](https://playwright.dev):
+**536 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 165 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
+| Unit tests | 167 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
 | End-to-end tests | 118 × 3 browsers = 354 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 5 × 3 browsers = 15 | The real payment, invoice and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
@@ -110,7 +110,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 534 tests
+npm test                      # all 536 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```

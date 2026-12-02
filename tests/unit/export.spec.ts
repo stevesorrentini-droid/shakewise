@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import readExcelFile from 'read-excel-file/node';
-import { inventoryReport, menuReport } from '../../src/lib/export-report';
+import { groupByType, inventoryReport, menuReport } from '../../src/lib/export-report';
 import { pdfCell, pdfText, sheetName, toExcel, toPdfBytes } from '../../src/lib/export-files';
 import { lineFor, type InventoryCount } from '../../src/lib/inventory';
 import { finish } from '../../src/lib/menu-check';
@@ -39,7 +39,7 @@ test.describe('Inventory export', () => {
     const gaps = r.sections[3];
     // Buffalo Trace: 3 + 1 − 1.4 = 2.6 used, 25 × 1.5 oz explains 1.4787 → gap 1.1213 × $27
     expect(gaps.rows[0]).toEqual(['Buffalo Trace', 3, 1, 1.4, 2.6, 1.4787, 1.1213, 'bottle', 30.28, expect.closeTo(0.7583, 3)]);
-    expect(gaps.rows[1].slice(0, 5)).toEqual(['Miller Lite', 3, 0, 2.25, 0.75]);
+    expect((gaps.rows[1] as unknown[]).slice(0, 5)).toEqual(['Miller Lite', 3, 0, 2.25, 0.75]);
   });
 
   test('a first count has no usage or variance sections', () => {
@@ -57,9 +57,12 @@ test.describe('Inventory export', () => {
 
     const countSheet = book[1].data;
     expect(countSheet[0]).toEqual(['Bottle', 'Category', 'Type', 'Size', 'Full', 'Open / loose', 'On hand', 'Unit', 'Cost each', 'Value', 'Par', 'Received']);
-    expect(countSheet[1]).toEqual(['Buffalo Trace', 'Spirits', 'Bourbon', '750 ml', 1, 0.4, 1.4, 'bottle', 27, 37.8, 3, 1]);
-    expect(countSheet[2]).toEqual(['Miller Lite', 'Beer', 'Lager', '24 × 355 ml', 2, 6, 2.25, 'case', 28, 63, null, null]);
-    expect(countSheet[3]).toEqual(['Total', null, null, null, null, null, null, null, null, 100.8, null, null]);
+    // Each type gets a heading row, then its bottles.
+    expect(countSheet[1][0]).toBe('Spirits · Bourbon');
+    expect(countSheet[2]).toEqual(['Buffalo Trace', 'Spirits', 'Bourbon', '750 ml', 1, 0.4, 1.4, 'bottle', 27, 37.8, 3, 1]);
+    expect(countSheet[3][0]).toBe('Beer · Lager');
+    expect(countSheet[4]).toEqual(['Miller Lite', 'Beer', 'Lager', '24 × 355 ml', 2, 6, 2.25, 'case', 28, 63, null, null]);
+    expect(countSheet[5]).toEqual(['Total', null, null, null, null, null, null, null, null, 100.8, null, null]);
 
     const variance = book[4].data;
     expect(String(variance[0][0])).toContain('Since Tue, Nov 24, 2026');
@@ -73,6 +76,53 @@ test.describe('Inventory export', () => {
     for (const text of ['Inventory', 'Order list', 'Usage and variance', 'Drinks sold', 'Buffalo Trace', '$100.80', '$54.00', 'Page 1 of']) {
       expect(pdf, text).toContain(text);
     }
+  });
+});
+
+test.describe('The count, grouped by type', () => {
+  const bottle = (name: string, category: string, type: string) => ({ name, category, type });
+  const shelf = [
+    bottle('Tito’s', 'spirit', 'Vodka'),
+    bottle('Modelo', 'beer', 'Lager'),
+    bottle('Woodford Reserve', 'spirit', 'Bourbon'),
+    bottle('Mystery bottle', 'spirit', ''),
+    bottle('Absolut', 'spirit', 'vodka'), // same type, other capitals
+    bottle('Buffalo Trace', 'spirit', 'Bourbon'),
+    bottle('Meiomi', 'wine', 'Red'),
+    bottle('Campari', 'spirit', 'Amaro'),
+    bottle('angel’s envy', 'spirit', 'Bourbon'), // A to Z ignores capitals
+  ];
+
+  test('categories in bar order, types A to Z (no type last), bottles A to Z within each type', () => {
+    expect(groupByType(shelf).map((g) => [g.heading, g.lines.map((l) => l.name)])).toEqual([
+      ['Spirits · Amaro', ['Campari']],
+      ['Spirits · Bourbon', ['angel’s envy', 'Buffalo Trace', 'Woodford Reserve']],
+      ['Spirits · Vodka', ['Absolut', 'Tito’s']],
+      ['Spirits · No type', ['Mystery bottle']],
+      ['Wine · Red', ['Meiomi']],
+      ['Beer · Lager', ['Modelo']],
+    ]);
+  });
+
+  test('the Excel Count sheet and the PDF both show the groups', async () => {
+    const shelfItems: PriceItem[] = shelf.map((b, i) =>
+      item({ id: `i${i}`, name: b.name, category: b.category as PriceItem['category'], type: b.type, format: 'bottle' }),
+    );
+    const c: InventoryCount = { id: 'c', countedAt: '2026-12-01T17:00:00.000Z', note: '', sales: [], lines: shelfItems.map((i) => ({ ...lineFor(i), full: 1 })) };
+    const report = inventoryReport(c, null, shelfItems, []);
+    const rows = (await sheets(await toExcel(report)))[1].data.map((r) => r[0]);
+    expect(rows).toEqual([
+      'Bottle',
+      'Spirits · Amaro', 'Campari',
+      'Spirits · Bourbon', 'angel’s envy', 'Buffalo Trace', 'Woodford Reserve',
+      'Spirits · Vodka', 'Absolut', 'Tito’s',
+      'Spirits · No type', 'Mystery bottle',
+      'Wine · Red', 'Meiomi',
+      'Beer · Lager', 'Modelo',
+      'Total',
+    ]);
+    const pdf = pdfString(toPdfBytes(report));
+    expect(pdf).toMatch(/\(Spirits .{1,4} Bourbon\)/); // the heading row (the · is stored in the PDF's own encoding)
   });
 });
 
