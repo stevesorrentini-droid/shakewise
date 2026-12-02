@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSupabase } from '@/lib/supabase';
 import {
+  COCKTAILS_CHANGED_EVENT,
   deleteAccountCocktail,
   listAccountCocktails,
   loadLocalCocktails,
@@ -54,8 +55,16 @@ export function useCocktailStore() {
         setReload((n) => n + 1);
       }
     };
+    // Saved from elsewhere in this tab (a price fix after an invoice): load again unless an edit is on its way.
+    const onChanged = () => {
+      if (pending.current.size === 0 && inFlight.current === 0) setReload((n) => n + 1);
+    };
     document.addEventListener('visibilitychange', onShow);
-    return () => document.removeEventListener('visibilitychange', onShow);
+    window.addEventListener(COCKTAILS_CHANGED_EVENT, onChanged);
+    return () => {
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener(COCKTAILS_CHANGED_EVENT, onChanged);
+    };
   }, [userId]);
 
   // Load (and, the first time, move this device's cocktails into) the account.

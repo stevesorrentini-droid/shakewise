@@ -178,6 +178,13 @@ export async function saveAccountCocktails(db: SupabaseClient, list: SavedCockta
   if (error) throw new Error(friendlyDbError(error.message));
 }
 
+/** Sent when cocktails were saved from outside the cocktail screens (a price-rise fix). */
+export const COCKTAILS_CHANGED_EVENT = 'shakewise:cocktails-changed';
+
+export function announceCocktailsChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(COCKTAILS_CHANGED_EVENT));
+}
+
 export async function deleteAccountCocktail(db: SupabaseClient, id: string): Promise<void> {
   const { error } = await db.from('cocktails').delete().eq('id', id);
   if (error) throw new Error(friendlyDbError(error.message));

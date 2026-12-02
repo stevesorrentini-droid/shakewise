@@ -16,6 +16,9 @@ import {
   type SpreadsheetKind,
 } from '@/lib/bottle-import';
 import { startCheckout } from '@/lib/checkout';
+import { listAccountCocktails, withoutExample, type SavedCocktail } from '@/lib/cocktails';
+import { applyUpdates, priceRiseReport, type PriceAlertReport } from '@/lib/price-alerts';
+import { getSupabase } from '@/lib/supabase';
 import { formatMoney } from '@/lib/costing';
 import {
   findMatch,
@@ -28,9 +31,10 @@ import {
   type SaveSummary,
 } from '@/lib/invoice';
 import { KEG_OPTIONS } from '@/lib/bottle-types';
-import { validatePriceItem, type PriceFormat } from '@/lib/price-list';
+import { validatePriceItem, type PriceFormat, type PriceItem } from '@/lib/price-list';
 import { useAuth } from './AuthProvider';
 import { AmountInput, inputClass } from './ui';
+import PriceAlerts from './PriceAlerts';
 import SignInForm from './SignInForm';
 import { usePlan } from './usePlan';
 import { usePriceList } from './usePriceList';
@@ -44,7 +48,7 @@ type Step =
   | { kind: 'pick'; error?: string; needsPro?: boolean }
   | { kind: 'reading'; spreadsheet?: boolean }
   | { kind: 'review'; invoice: InvoiceRead; label: string; extras: ReadExtras }
-  | { kind: 'done'; summary: SaveSummary };
+  | { kind: 'done'; summary: SaveSummary; report: PriceAlertReport | null; cocktails: SavedCocktail[] };
 
 const COPY: Record<
   Mode,
@@ -258,6 +262,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     const chosen = lines.filter((l) => l.include);
     const errors: Record<string, string> = {};
     const summary: SaveSummary = { added: 0, updated: 0, failed: 0 };
+    // The price list as it was, and each bottle as updated: for the price-rise alerts.
+    const before = priceList.items;
+    const updated: PriceItem[] = [];
     setSaving(true);
     for (const line of chosen) {
       const match = findMatch(line, priceList.items);
@@ -276,14 +283,17 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
         continue;
       }
       try {
-        await priceList.save(input);
-        if (match) summary.updated += 1;
-        else summary.added += 1;
+        const saved = await priceList.save(input);
+        if (match) {
+          summary.updated += 1;
+          updated.push(saved);
+        } else summary.added += 1;
       } catch (e) {
         errors[line.id] = e instanceof Error ? e.message : 'Could not save.';
         summary.failed += 1;
       }
     }
+    const { report, cocktails } = await priceAlertsFor(before, updated);
     setSaving(false);
     if (mode === 'import') track('bottle_import_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
     else track('invoice_scan_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
@@ -293,7 +303,19 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
       setLineErrors(errors);
       return;
     }
-    setStep({ kind: 'done', summary });
+    setStep({ kind: 'done', summary, report, cocktails });
+  }
+
+  /** Which drinks the saved prices pushed over target. Never blocks saving: no alert beats a failed save. */
+  async function priceAlertsFor(before: PriceItem[], updated: PriceItem[]): Promise<{ report: PriceAlertReport | null; cocktails: SavedCocktail[] }> {
+    if (updated.length === 0) return { report: null, cocktails: [] };
+    try {
+      const db = getSupabase();
+      const cocktails = db && session ? withoutExample(await listAccountCocktails(db)) : [];
+      return { report: priceRiseReport(before, applyUpdates(before, updated), cocktails), cocktails };
+    } catch {
+      return { report: priceRiseReport(before, applyUpdates(before, updated), []), cocktails: [] };
+    }
   }
 
   const chosenCount = lines.filter((l) => l.include).length;
@@ -676,6 +698,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
               <p className="text-sm text-muted">
                 Cocktails using these bottles are repriced already. Add menu prices on the Menu check-up tab.
               </p>
+              {step.report && <PriceAlerts report={step.report} cocktails={step.cocktails} testId={t('alerts')} />}
               <div className="flex gap-3">
                 <button type="button" onClick={() => setStep({ kind: 'pick' })} className="rounded-md border border-brass px-4 py-2 text-brass">
                   {copy.again}

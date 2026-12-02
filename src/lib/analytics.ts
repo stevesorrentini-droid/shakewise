@@ -52,6 +52,9 @@ type Events = {
   bottle_import_saved: { added: number; updated: number; failed: number };
   /** Someone without Pro tried to import (billing on). */
   bottle_import_locked: { reason: 'signed_out' | 'not_pro' };
+  /** After an invoice or import raised bottle costs. */
+  price_alerts_shown: { rises: number; over: number; locked: boolean };
+  price_alert_fixed: { source: 'cocktail' | 'price_list' };
   upgrade_clicked: Record<string, never>;
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;
