@@ -7,6 +7,7 @@
  */
 import { ozToMl } from './costing';
 import type { IngredientRow, SavedCocktail } from './cocktails';
+import { rowLiquidMl, yieldMl } from './batches';
 import { pourOf, soldByTheUnit } from './menu-check';
 import type { PriceCategory, PriceItem } from './price-list';
 import { parseAmount } from './parse';
@@ -189,6 +190,16 @@ export function expectedUsage(sales: SaleLine[], cocktails: SavedCocktail[], ite
       for (const r of cocktailById.get(id)?.rows ?? []) {
         const item = r.priceItemId ? byId.get(r.priceItemId) : undefined;
         if (item) add(item.id, rowMl(r, item) * sold);
+        // A house-made ingredient: its share of each bottle in the batch (1 oz of a 1 L syrup is 2.96% of it).
+        const batch = r.batchId ? cocktailById.get(r.batchId) : undefined;
+        const made = batch ? yieldMl(batch.batch) : null;
+        if (batch && made) {
+          const share = rowLiquidMl(r) / made;
+          for (const br of batch.rows) {
+            const inBatch = br.priceItemId ? byId.get(br.priceItemId) : undefined;
+            if (inBatch) add(inBatch.id, rowMl(br, inBatch) * share * sold);
+          }
+        }
       }
     } else if (kind === 'item') {
       const item = byId.get(id);

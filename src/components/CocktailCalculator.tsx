@@ -3,14 +3,17 @@
 import { useState } from 'react';
 import {
   formatMoney,
+  ozToMl,
   unitCostFor,
   type IngredientUnit,
   type PurchaseUnit,
 } from '@/lib/costing';
 import { track } from '@/lib/analytics';
 import { unitPriceOf, type PriceItem } from '@/lib/price-list';
+import { batchCosts, costPerMl as batchCostPerMl, isBatch, linkedRow, yieldMl, YIELD_UNITS, type BatchCost, type BatchInfo } from '@/lib/batches';
 import {
   addBottleToRows,
+  blankBatch,
   blankCocktail,
   exampleOldFashioned,
   isUntouchedExample,
@@ -45,9 +48,21 @@ const ROW_GRID = 'xl:grid-cols-[minmax(0,1fr)_160px_280px_64px_24px] xl:gap-2';
  * categories where you have no bottles of your own yet.
  * Option values are "mine:<id>" or "example:<id>".
  */
-function BottleOptions({ mine }: { mine: PriceItem[] }) {
+function BottleOptions({ mine, houseMade = [] }: { mine: PriceItem[]; houseMade?: BatchCost[] }) {
   return (
     <>
+      {houseMade.length > 0 && (
+        <optgroup label="Your house-made">
+          {houseMade.map((b) => {
+            const perMl = batchCostPerMl(b);
+            return (
+              <option key={b.id} value={`batch:${b.id}`}>
+                {b.name} · {perMl === null ? 'needs prices' : `${formatMoney(perMl * ozToMl(1))}/oz`}
+              </option>
+            );
+          })}
+        </optgroup>
+      )}
       {CATEGORIES.map((cat) => {
         const options = mine.filter((item) => item.category === cat);
         if (options.length === 0) return null;
@@ -78,17 +93,6 @@ function BottleOptions({ mine }: { mine: PriceItem[] }) {
       })}
     </>
   );
-}
-
-/**
- * A linked ingredient always uses the bottle's current price and size from the
- * price list, so a price change there reprices every cocktail that uses it.
- */
-function withListPrice(r: IngredientRow, byId: Map<string, PriceItem>): IngredientRow {
-  const item = r.priceItemId ? byId.get(r.priceItemId) : undefined;
-  if (!item) return r;
-  const unit = unitPriceOf(item);
-  return { ...r, price: String(unit.cost), size: String(unit.sizeMl), buyUnit: 'ml' };
 }
 
 function rowCost(r: IngredientRow) {
@@ -136,6 +140,13 @@ export default function CocktailCalculator() {
     track('cocktail_created', { cocktail_count: kept.length + 1 });
   }
 
+  function addHouseMade() {
+    const fresh = blankBatch();
+    commit([...cocktails, fresh], { saved: fresh.id });
+    setSelectedId(fresh.id);
+    track('house_made_created', { count: cocktails.filter(isBatch).length + 1 });
+  }
+
   function deleteSelected() {
     if (cocktails.length <= 1) return;
     const next = cocktails.filter((c) => c.id !== selected.id);
@@ -145,7 +156,12 @@ export default function CocktailCalculator() {
 
   const priceList = usePriceList();
   const byId = new Map(priceList.items.map((item) => [item.id, item]));
-  const rows = selected.rows.map((r) => withListPrice(r, byId));
+  // House-made recipes cost what's in them; a linked one reprices every drink that uses it.
+  const batches = batchCosts(cocktails, byId);
+  const rows = selected.rows.map((r) => linkedRow(r, byId, batches));
+  const selectedIsBatch = isBatch(selected);
+  // A house-made recipe uses bottles only (never another house-made recipe), so costs can't loop.
+  const houseMadeChoices = selectedIsBatch ? [] : [...batches.values()];
   const costs = rows.map(rowCost);
 
   /** Turns a picker value ("mine:<id>" / "example:<id>") into a bottle. */
@@ -153,6 +169,11 @@ export default function CocktailCalculator() {
     const split = value.indexOf(':');
     const source = value.slice(0, split);
     const id = value.slice(split + 1);
+    if (source === 'batch') {
+      const b = batches.get(id);
+      if (!b) return null;
+      return { name: b.name, category: 'house_made', cost: b.cost ?? 0, sizeMl: b.yieldMl ?? 1000, batchId: b.id };
+    }
     if (source === 'mine') {
       const item = byId.get(id);
       if (!item) return null;
@@ -164,7 +185,7 @@ export default function CocktailCalculator() {
   }
 
   function trackChoice(b: BottleChoice) {
-    track('cocktail_bottle_added', { source: b.priceItemId ? 'price_list' : 'example', category: b.category });
+    track('cocktail_bottle_added', { source: b.batchId ? 'house_made' : b.priceItemId ? 'price_list' : 'example', category: b.category });
     if (b.priceItemId) track('cocktail_ingredient_linked', { category: b.category });
   }
 
@@ -197,8 +218,17 @@ export default function CocktailCalculator() {
         >
           + New cocktail
         </button>
+        <button
+          type="button"
+          onClick={addHouseMade}
+          data-testid="new-house-made"
+          className="rounded-md border border-line px-3 py-2 text-sm text-cream hover:border-brass"
+        >
+          + New house-made
+          <span className="block text-xs text-muted">Syrup, infusion or batch</span>
+        </button>
         <ul className="flex flex-col gap-1">
-          {cocktails.map((c) => (
+          {cocktails.filter((c) => !isBatch(c)).map((c) => (
             <li key={c.id}>
               <button
                 type="button"
@@ -214,6 +244,28 @@ export default function CocktailCalculator() {
             </li>
           ))}
         </ul>
+        {cocktails.some(isBatch) && (
+          <>
+            <p className="px-1 pt-2 text-xs font-medium uppercase tracking-wider text-muted">House-made</p>
+            <ul className="flex flex-col gap-1">
+              {cocktails.filter(isBatch).map((c) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(c.id)}
+                    data-testid="house-made-item-name"
+                    className={
+                      'w-full rounded-md border px-3 py-2 text-left text-sm text-cream transition-colors ' +
+                      (c.id === selected.id ? 'border-brass bg-brass/10' : 'border-transparent hover:border-line hover:bg-panel')
+                    }
+                  >
+                    {c.name || 'Untitled'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         <SyncNote status={store.status} error={store.error} />
       </aside>
 
@@ -221,7 +273,7 @@ export default function CocktailCalculator() {
       <div className="flex min-w-0 flex-col gap-5">
         <div className="flex items-end gap-3">
           <label className="flex flex-1 flex-col gap-1.5 text-sm">
-            <span className="text-muted">Cocktail name</span>
+            <span className="text-muted">{selectedIsBatch ? 'House-made name (e.g. Demerara syrup)' : 'Cocktail name'}</span>
             <input
               className={inputClass + ' font-serif text-2xl'}
               value={selected.name}
@@ -268,7 +320,19 @@ export default function CocktailCalculator() {
                   onChange={(e) => updateRow(r.id, { name: e.target.value })}
                   aria-label={`Ingredient ${i + 1} name`}
                 />
-                {r.priceItemId && byId.has(r.priceItemId) ? (
+                {r.batchId && batches.has(r.batchId) ? (
+                  <div className="mt-1 flex items-center gap-2 text-xs" data-testid="linked-house-made">
+                    <span className="text-good">Your house-made {batches.get(r.batchId)?.name}</span>
+                    <button
+                      type="button"
+                      className="text-muted hover:text-cream"
+                      onClick={() => updateRow(r.id, { batchId: undefined, price: r.price, size: r.size, buyUnit: r.buyUnit })}
+                      data-testid="unlink-house-made"
+                    >
+                      Unlink
+                    </button>
+                  </div>
+                ) : r.priceItemId && byId.has(r.priceItemId) ? (
                   <div className="mt-1 flex items-center gap-2 text-xs" data-testid="linked-bottle">
                     <span className="text-good">Linked to your price list</span>
                     <button
@@ -294,7 +358,7 @@ export default function CocktailCalculator() {
                           ? 'Choose from your bottles or examples…'
                           : 'Choose an example bottle…'}
                       </option>
-                      <BottleOptions mine={priceList.items} />
+                      <BottleOptions mine={priceList.items} houseMade={houseMadeChoices} />
                     </select>
                     {hasExamplePrice(r) && (
                       <p className="mt-1 text-xs text-warn" data-testid="example-price-note">
@@ -340,7 +404,7 @@ export default function CocktailCalculator() {
                     inputMode="decimal"
                     placeholder="28"
                     value={r.price}
-                    onChange={(e) => updateRow(r.id, { price: e.target.value, priceItemId: undefined })}
+                    onChange={(e) => updateRow(r.id, { price: e.target.value, priceItemId: undefined, batchId: undefined })}
                     aria-label={`Ingredient ${i + 1} price`}
                   />
                   <span className="text-muted">for</span>
@@ -349,13 +413,13 @@ export default function CocktailCalculator() {
                     inputMode="decimal"
                     placeholder="750"
                     value={r.size}
-                    onChange={(e) => updateRow(r.id, { size: e.target.value, priceItemId: undefined })}
+                    onChange={(e) => updateRow(r.id, { size: e.target.value, priceItemId: undefined, batchId: undefined })}
                     aria-label={`Ingredient ${i + 1} purchase size`}
                   />
                   <select
                     className={fieldClass + ' w-20 shrink-0'}
                     value={r.buyUnit}
-                    onChange={(e) => updateRow(r.id, { buyUnit: e.target.value as PurchaseUnit, priceItemId: undefined })}
+                    onChange={(e) => updateRow(r.id, { buyUnit: e.target.value as PurchaseUnit, priceItemId: undefined, batchId: undefined })}
                     aria-label={`Ingredient ${i + 1} purchase unit`}
                   >
                     {BUY_UNITS.map((u) => (
@@ -403,7 +467,7 @@ export default function CocktailCalculator() {
             <option value="">
               {priceList.items.length > 0 ? '+ Add from your bottles' : '+ Add an example bottle'}
             </option>
-            <BottleOptions mine={priceList.items} />
+            <BottleOptions mine={priceList.items} houseMade={houseMadeChoices} />
           </select>
           <button
             type="button"
@@ -417,6 +481,10 @@ export default function CocktailCalculator() {
 
         {firstError && <p className="text-sm text-bad">{firstError}</p>}
 
+        {selectedIsBatch ? (
+          <HouseMadeYield cocktail={selected} cost={total} onChange={(batch) => update({ batch })} />
+        ) : (
+        <>
         <div className="grid gap-3 sm:grid-cols-3">
           <Stat
             label="Cost per serving"
@@ -435,6 +503,8 @@ export default function CocktailCalculator() {
           prefix="cocktail-"
           calculator="cocktail"
         />
+        </>
+        )}
 
         <SpecEditor cocktail={selected} onChange={(spec) => update({ spec })} />
         <SpecSheetButtons selected={selected} all={cocktails} />
@@ -455,5 +525,50 @@ function SyncNote({ status, error }: { status: ReturnType<typeof useCocktailStor
     <p className={'px-1 text-xs ' + (status === 'error' ? 'text-bad' : 'text-muted/70')} data-testid="cocktail-sync-status">
       {text[status]}
     </p>
+  );
+}
+
+/** A house-made recipe: how much one batch makes, what it costs, and the cost per oz used in drinks. */
+function HouseMadeYield({ cocktail, cost, onChange }: { cocktail: SavedCocktail; cost: number | null; onChange: (b: BatchInfo) => void }) {
+  const batch = cocktail.batch as BatchInfo;
+  const made = yieldMl(batch);
+  const perOz = cost !== null && made ? (cost / made) * ozToMl(1) : null;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span className="text-muted">One batch makes</span>
+          <input
+            className={fieldClass + ' w-28'}
+            inputMode="decimal"
+            value={batch.yieldAmount}
+            maxLength={20}
+            onChange={(e) => onChange({ ...batch, yieldAmount: e.target.value })}
+            data-testid="house-made-yield"
+          />
+        </label>
+        <select
+          className={fieldClass + ' w-24'}
+          value={batch.yieldUnit}
+          onChange={(e) => onChange({ ...batch, yieldUnit: e.target.value as BatchInfo['yieldUnit'] })}
+          aria-label="Yield unit"
+          data-testid="house-made-yield-unit"
+        >
+          {YIELD_UNITS.map((u) => (
+            <option key={u} value={u}>
+              {u}
+            </option>
+          ))}
+        </select>
+      </div>
+      {made === null && <p className="text-sm text-bad">Enter how much one batch makes.</p>}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="Batch cost" value={cost !== null ? formatMoney(cost) : '—'} testId="house-made-cost" />
+        <Stat label="Cost per oz" value={perOz !== null ? formatMoney(perOz) : '—'} testId="house-made-per-oz" />
+      </div>
+      <p className="text-sm text-muted">
+        Use it in a cocktail from <span className="text-cream">+ Add from your bottles → Your house-made</span>. Its cost follows your bottle prices.
+      </p>
+    </div>
   );
 }

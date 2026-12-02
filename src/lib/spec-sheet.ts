@@ -27,13 +27,16 @@ export function amountText(row: Pick<IngredientRow, 'quantity' | 'unit'>): strin
 
 export function specCard(c: SavedCocktail): SpecCard {
   const spec = cleanSpec(c.spec);
+  // A house-made recipe is a prep sheet: how much it makes, then the steps.
   const details: [string, string][] = (
-    [
-      ['Glass', spec.glass],
-      ['Ice', spec.ice],
-      ['Method', spec.method],
-      ['Garnish', spec.garnish],
-    ] as [string, string][]
+    c.batch
+      ? ([['Makes', [c.batch.yieldAmount.trim(), c.batch.yieldUnit].join(' ')]] as [string, string][]).filter(() => c.batch?.yieldAmount.trim())
+      : ([
+          ['Glass', spec.glass],
+          ['Ice', spec.ice],
+          ['Method', spec.method],
+          ['Garnish', spec.garnish],
+        ] as [string, string][])
   )
     .map(([label, value]) => [label, value.trim()] as [string, string])
     .filter(([, value]) => value);

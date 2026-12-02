@@ -11,14 +11,12 @@ import {
   mlToOz,
   suggestedPrice,
   targetStatus,
-  unitCostFor,
   type Category,
-  type IngredientUnit,
-  type PurchaseUnit,
 } from './costing';
 import { unitPriceOf, type PriceCategory, type PriceItem } from './price-list';
 import { parseAmount } from './parse';
 import type { IngredientRow, SavedCocktail } from './cocktails';
+import { costOfRow, linkedRow, type BatchCost } from './batches';
 
 export type MenuStatus = 'over' | 'on' | 'no_price' | 'no_cost';
 
@@ -63,24 +61,17 @@ export function finish(
   return { ...base, pct, status: over ? 'over' : 'on', suggested, gain: over ? suggested - menuPrice : null };
 }
 
-/** Cost of one cocktail ingredient row, using the price list for linked bottles. Null if incomplete. */
-export function rowCost(r: IngredientRow, byId: Map<string, PriceItem>): number | null {
-  const item = r.priceItemId ? byId.get(r.priceItemId) : undefined;
-  const unit = item ? unitPriceOf(item) : null;
-  const qty = num(r.quantity);
-  const price = unit ? unit.cost : num(r.price);
-  const size = unit ? unit.sizeMl : num(r.size);
-  const buyUnit: PurchaseUnit = unit ? 'ml' : r.buyUnit;
-  if (qty === null || price === null || size === null) return null;
-  try {
-    return qty * unitCostFor(price, size, buyUnit, r.unit as IngredientUnit);
-  } catch {
-    return null;
-  }
+/** Cost of one cocktail ingredient row, using the price list for linked bottles and house-made recipes. Null if incomplete. */
+export function rowCost(r: IngredientRow, byId: Map<string, PriceItem>, batches: Map<string, BatchCost> = new Map()): number | null {
+  return costOfRow(linkedRow(r, byId, batches));
 }
 
-export function cocktailLine(c: SavedCocktail, byId: Map<string, PriceItem> = new Map()): MenuLine {
-  const costs = c.rows.map((r) => rowCost(r, byId));
+export function cocktailLine(
+  c: SavedCocktail,
+  byId: Map<string, PriceItem> = new Map(),
+  batches: Map<string, BatchCost> = new Map(),
+): MenuLine {
+  const costs = c.rows.map((r) => rowCost(r, byId, batches));
   const cost = costs.length > 0 && costs.every((x) => x !== null) ? costs.reduce((a, b) => a + (b as number), 0) : null;
   const targetPct = num(c.targetPct);
   const ownTarget = targetPct === null ? null : targetPct / 100;

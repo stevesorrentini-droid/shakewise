@@ -5,6 +5,7 @@
 import { cocktailLine, priceItemLine, type MenuLine } from './menu-check';
 import { unitPriceOf, type PriceItem } from './price-list';
 import type { SavedCocktail } from './cocktails';
+import { batchCosts, costPerMl as batchCostPerMl, isBatch } from './batches';
 
 /** A bottle whose cost went up. Costs are per bottle, keg, or one can of a case. */
 export interface PriceRise {
@@ -67,10 +68,27 @@ export function priceRiseReport(before: PriceItem[], after: PriceItem[], cocktai
     const now = afterById.get(r.id) as PriceItem;
     affected.push(alertFor(priceItemLine(was), priceItemLine(now), [r.name]));
   }
+  // House-made recipes cost more when a bottle in them did: the drinks using them are affected too.
+  const batchesBefore = batchCosts(cocktails, beforeById);
+  const batchesAfter = batchCosts(cocktails, afterById);
+  const risenBatches = new Map<string, string>();
   for (const c of cocktails) {
-    const causes = [...new Set(c.rows.map((row) => (row.priceItemId ? risen.get(row.priceItemId) : undefined)).filter(Boolean))] as string[];
+    if (!isBatch(c)) continue;
+    const was = batchCostPerMl(batchesBefore.get(c.id));
+    const now = batchCostPerMl(batchesAfter.get(c.id));
+    if (was !== null && now !== null && now > was * 1.0001) risenBatches.set(c.id, c.name.trim() || 'House-made');
+  }
+  for (const c of cocktails) {
+    if (isBatch(c)) continue; // made, not sold: its drinks are what get checked
+    const causes = [
+      ...new Set(
+        c.rows
+          .map((row) => (row.priceItemId ? risen.get(row.priceItemId) : row.batchId ? risenBatches.get(row.batchId) : undefined))
+          .filter(Boolean),
+      ),
+    ] as string[];
     if (causes.length === 0) continue;
-    affected.push(alertFor(cocktailLine(c, beforeById), cocktailLine(c, afterById), causes));
+    affected.push(alertFor(cocktailLine(c, beforeById, batchesBefore), cocktailLine(c, afterById, batchesAfter), causes));
   }
 
   const overTarget = affected

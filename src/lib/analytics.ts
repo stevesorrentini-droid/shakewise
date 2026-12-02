@@ -42,7 +42,8 @@ type Events = {
   inventory_sales_saved: { drinks: number };
   menu_report_sent: { lines: number; queued: boolean };
   add_bottle_opened: { from_tab: string };
-  cocktail_bottle_added: { source: 'price_list' | 'example'; category: string };
+  cocktail_bottle_added: { source: 'price_list' | 'example' | 'house_made'; category: string };
+  house_made_created: { count: number };
   menu_price_set: { source: 'cocktail' | 'price_list'; how: 'typed' | 'suggested' };
   invoice_scan_opened: { from_tab: string };
   invoice_scan_started: { kind: 'photo' | 'pdf' };

@@ -37,12 +37,14 @@ export function SpecEditor({ cocktail, onChange }: { cocktail: SavedCocktail; on
       </datalist>
     </label>
   );
+  const houseMade = Boolean(cocktail.batch);
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-line p-4" data-testid="cocktail-spec">
       <div>
-        <h3 className="font-serif text-xl text-cream">Spec for your staff</h3>
+        <h3 className="font-serif text-xl text-cream">{houseMade ? 'Prep for your staff' : 'Spec for your staff'}</h3>
         <p className="text-sm text-muted">Goes on the printable spec sheet with the amounts above. No costs or prices are printed.</p>
       </div>
+      {!houseMade && (
       <div className="grid gap-3 sm:grid-cols-2">
         {pick('glass', 'Glass')}
         {pick('ice', 'Ice')}
@@ -58,13 +60,18 @@ export function SpecEditor({ cocktail, onChange }: { cocktail: SavedCocktail; on
           />
         </label>
       </div>
+      )}
       <label className="flex flex-col gap-1.5 text-sm">
         <span className="text-muted">Steps (one per line)</span>
         <textarea
           className={inputClass + ' min-h-24'}
           value={spec.steps}
           maxLength={1500}
-          placeholder={'Add everything to a mixing glass with ice\nStir 30 seconds\nStrain over a large cube'}
+          placeholder={
+            houseMade
+              ? 'Heat 1 part water, add 2 parts demerara sugar\nStir until dissolved\nCool, bottle, label with the date'
+              : 'Add everything to a mixing glass with ice\nStir 30 seconds\nStrain over a large cube'
+          }
           onChange={(e) => set({ steps: e.target.value })}
           data-testid="spec-steps"
         />

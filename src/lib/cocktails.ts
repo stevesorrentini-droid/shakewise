@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { parseAmount } from './parse';
 import { DEFAULT_TARGETS, type IngredientUnit, type PurchaseUnit } from './costing';
 import { friendlyDbError } from './price-list';
+import { cleanBatch, type BatchInfo } from './batches';
 
 export interface IngredientRow {
   id: string;
@@ -13,6 +14,8 @@ export interface IngredientRow {
   buyUnit: PurchaseUnit;
   /** Set when the ingredient is linked to a bottle on the venue's price list. */
   priceItemId?: string;
+  /** Set when the ingredient is one of the venue's house-made recipes (a syrup, infusion or batch). */
+  batchId?: string;
 }
 
 /** How staff build it, for the printable spec sheet. Text as typed. */
@@ -43,6 +46,8 @@ export interface SavedCocktail {
   targetPct: string;
   /** Missing on cocktails made before spec sheets. */
   spec?: CocktailSpec;
+  /** Set on a house-made recipe (syrup, infusion, batch): how much one batch makes. */
+  batch?: BatchInfo;
 }
 
 /** A random id in UUID format (the database's id column needs one). */
@@ -111,15 +116,20 @@ let exampleFingerprint: string | null = null;
 
 /** The starter Old Fashioned, exactly as it came. Once you've changed anything in it, it's yours. */
 export function isUntouchedExample(c: SavedCocktail): boolean {
-  if (c.name.trim() !== EXAMPLE_COCKTAIL_NAME) return false;
+  if (c.name.trim() !== EXAMPLE_COCKTAIL_NAME || c.batch) return false;
   exampleFingerprint ??= fingerprint(exampleOldFashioned());
   return fingerprint(c) === exampleFingerprint;
 }
 
-/** Your cocktails without the untouched example, once you have any of your own. */
+/** Your cocktails without the untouched example, once you have a cocktail of your own (a house-made syrup doesn't count). */
 export function withoutExample(list: SavedCocktail[]): SavedCocktail[] {
   const mine = list.filter((c) => !isUntouchedExample(c));
-  return mine.length > 0 ? mine : list;
+  return mine.some((c) => !c.batch) ? mine : list;
+}
+
+/** A blank house-made recipe: one liquid row, makes 1 L. */
+export function blankBatch(): SavedCocktail {
+  return { ...blankCocktail(), name: 'New house-made', sellPrice: '', batch: { yieldAmount: '1', yieldUnit: 'L' } };
 }
 
 export function blankCocktail(): SavedCocktail {
@@ -165,6 +175,7 @@ export interface CocktailRow {
   sell_price: number | null;
   target_pct: number | null;
   spec?: CocktailSpec;
+  batch?: BatchInfo | null;
 }
 
 function numberOrNull(text: string, min: number, max: number): number | null {
@@ -181,6 +192,7 @@ export function toCocktailRow(c: SavedCocktail): CocktailRow {
     sell_price: numberOrNull(c.sellPrice, 0, 100000),
     target_pct: numberOrNull(c.targetPct, 0.01, 99.99),
     spec: cleanSpec(c.spec),
+    batch: c.batch ? (cleanBatch(c.batch) ?? null) : null,
   };
 }
 
@@ -193,10 +205,11 @@ export function fromCocktailRow(r: CocktailRow): SavedCocktail {
     sellPrice: r.sell_price === null ? '' : String(Number(r.sell_price)),
     targetPct: r.target_pct === null ? '' : String(Number(r.target_pct)),
     spec: cleanSpec(r.spec),
+    ...(r.batch ? { batch: cleanBatch(r.batch) } : {}),
   };
 }
 
-const COLUMNS = 'id, name, ingredients, sell_price, target_pct, spec';
+const COLUMNS = 'id, name, ingredients, sell_price, target_pct, spec, batch';
 
 export async function listAccountCocktails(db: SupabaseClient): Promise<SavedCocktail[]> {
   const { data, error } = await db.from('cocktails').select(COLUMNS).order('created_at');
@@ -234,6 +247,8 @@ export interface BottleChoice {
   sizeMl: number;
   /** Set for the venue's own bottles: the ingredient then follows price-list changes. */
   priceItemId?: string;
+  /** Set for a house-made recipe: the ingredient then follows its batch cost. */
+  batchId?: string;
 }
 
 /** A row nobody has typed into yet (a new cocktail starts with one). */
@@ -252,6 +267,7 @@ export function fillFromBottle(r: IngredientRow, b: BottleChoice): IngredientRow
     unit: r.unit === 'oz' || r.unit === 'ml' ? r.unit : 'oz',
     quantity: r.quantity.trim() ? r.quantity : b.category === 'spirit' ? '1.5' : '1',
     priceItemId: b.priceItemId,
+    batchId: b.batchId,
   };
 }
 

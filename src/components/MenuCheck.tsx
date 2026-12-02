@@ -3,6 +3,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { track } from '@/lib/analytics';
 import { exampleOldFashioned, withoutExample } from '@/lib/cocktails';
+import { batchCosts, isBatch } from '@/lib/batches';
 import { formatMoney, formatPct, formatPctVsTarget, formatTarget } from '@/lib/costing';
 import {
   cocktailLine,
@@ -104,13 +105,15 @@ export default function MenuCheck() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const byId = useMemo(() => new Map(priceList.items.map((i) => [i.id, i])), [priceList.items]);
+  const batches = useMemo(() => batchCosts(cocktails, byId), [cocktails, byId]);
   const lines = useMemo(
     () =>
       sortLines([
-        ...cocktails.map((c) => cocktailLine(c, byId)),
+        // House-made recipes are made, not sold: only the drinks that use them are on the menu.
+        ...cocktails.filter((c) => !isBatch(c)).map((c) => cocktailLine(c, byId, batches)),
         ...priceList.items.map(priceItemLine),
       ]),
-    [cocktails, byId, priceList.items],
+    [cocktails, byId, batches, priceList.items],
   );
   const summary = summarize(lines);
   const shown = lines.filter((l) => filter === 'all' || l.status === filter);

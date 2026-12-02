@@ -122,6 +122,9 @@ for (const screen of SCREENS) {
       await page.getByTestId('cocktail-spec').scrollIntoViewIfNeeded();
       await expect(page.getByTestId('spec-steps')).toBeVisible();
       expect(await phoneProblems(page), 'cocktails').toEqual([]);
+      await page.getByTestId('new-house-made').click();
+      await expect(page.getByTestId('house-made-yield')).toBeVisible();
+      expect(await phoneProblems(page), 'house-made').toEqual([]);
     });
 
     test('all six tabs show without swiping', async ({ page }) => {
