@@ -82,6 +82,32 @@ for (const screen of SCREENS) {
       expect(await phoneProblems(page), 'count results').toEqual([]);
     });
 
+    test('import your bottle list: the picker and the review fit, with fields that don\'t zoom and buttons big enough to tap', async ({ page }) => {
+      await signInAs(page, 'owner@testbar.com');
+      await mockPriceItems(page, rows());
+      await page.route(`https://${ref}.supabase.co/rest/v1/{cocktails,subscriptions}**`, (r) => r.fulfill({ json: [] }));
+      await page.route('**/api/bottles/import', (route) =>
+        route.fulfill({
+          json: {
+            vendor: '',
+            invoiceDate: '',
+            lines: ['Buffalo Trace', 'Campari', 'Lillet Blanc'].map((name, i) => ({
+              id: `l${i}`, name, category: 'spirit', type: 'Liqueur', format: 'bottle', size_ml: 750, units_per_case: null, cost: 20 + i, quantity: null, note: null, include: true,
+            })),
+          },
+        }),
+      );
+      await openApp(page);
+      await page.getByTestId('import-open').click();
+      await expect(page.getByTestId('import-link')).toBeVisible();
+      expect(await phoneProblems(page), 'import picker').toEqual([]);
+
+      await page.getByTestId('import-file').setInputFiles({ name: 'list.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
+      await expect(page.getByTestId('import-save')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('import-line').first()).toBeInViewport();
+      expect(await phoneProblems(page), 'import review').toEqual([]);
+    });
+
     test('all six tabs show without swiping', async ({ page }) => {
       await openApp(page);
       const bar = (await page.getByRole('tablist').boundingBox())!;

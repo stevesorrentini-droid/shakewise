@@ -1,3 +1,4 @@
+import { IMPORT_LOG_PREFIX } from '@/lib/bottle-import';
 import { cleanInvoice, INVOICE_TYPES, MAX_INVOICE_BYTES, type InvoiceMediaType } from '@/lib/invoice';
 import { getAnthropic, readInvoiceWithAI } from '@/lib/server/invoice-ai';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
     .from('invoice_scans')
     .select('id', { count: 'exact', head: true })
     .eq('user_id', user.id)
+    .not('media_type', 'like', `${IMPORT_LOG_PREFIX}%`)
     .gte('created_at', since);
   if ((count ?? 0) >= DAILY_SCAN_LIMIT) {
     return errorResponse(429, `That's ${DAILY_SCAN_LIMIT} invoices today, the daily limit. Try again tomorrow.`);

@@ -6,7 +6,7 @@ import posthog from 'posthog-js';
  */
 export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu';
 
-export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export';
+export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import';
 
 type Events = {
   calculator_tab_changed: { tab: CalculatorName };
@@ -46,6 +46,12 @@ type Events = {
   invoice_scan_started: { kind: 'photo' | 'pdf' };
   invoice_scan_read: { lines: number; seconds: number };
   invoice_scan_saved: { added: number; updated: number; failed: number };
+  bottle_import_opened: { plan: string };
+  bottle_import_started: { kind: 'xlsx' | 'csv' | 'pdf' | 'photo' | 'google' };
+  bottle_import_read: { lines: number; seconds: number };
+  bottle_import_saved: { added: number; updated: number; failed: number };
+  /** Someone without Pro tried to import (billing on). */
+  bottle_import_locked: { reason: 'signed_out' | 'not_pro' };
   upgrade_clicked: Record<string, never>;
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

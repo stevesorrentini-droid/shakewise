@@ -15,6 +15,7 @@ import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
 import MenuCheck from './MenuCheck';
 import PourCalculator from './PourCalculator';
+import { usePlan } from './usePlan';
 
 const TABS = [
   { key: 'spirits', label: 'Spirits', testId: 'tab-spirits' },
@@ -50,6 +51,8 @@ export default function Calculator() {
   const { openSignIn } = useAuth();
   const [adding, setAdding] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const plan = usePlan();
   const [justAdded, setJustAdded] = useState<PriceItem | null>(null);
 
   function openAdd() {
@@ -98,6 +101,26 @@ export default function Calculator() {
         ))}
       </div>
       <div className="-mb-4 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            // Pro, but shown to everyone. Signed out, it opens sign-in; on the free plan the dialog offers the upgrade.
+            if (!priceList.signedIn) {
+              track('bottle_import_locked', { reason: 'signed_out' });
+              openSignIn('bottle_import');
+              return;
+            }
+            if (plan === 'free') track('bottle_import_locked', { reason: 'not_pro' });
+            setImporting(true);
+            track('bottle_import_opened', { plan: plan ?? 'signed_out' });
+          }}
+          className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
+          data-testid="import-open"
+          title={priceList.signedIn ? undefined : 'Sign in to import your bottle list'}
+        >
+          Import bottle list
+          <span className="ml-1.5 text-[10px] uppercase tracking-wider">Pro</span>
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -186,6 +209,7 @@ export default function Calculator() {
       {view === 'costing' && tab === 'menu' && <MenuCheck />}
 
       {scanning && <InvoiceScanner onClose={() => setScanning(false)} />}
+      {importing && <InvoiceScanner mode="import" onClose={() => setImporting(false)} />}
       {adding && <AddBottleDialog initialCategory={CATEGORY_FOR[tab]} onClose={() => setAdding(false)} onSaved={added} />}
     </div>
   );

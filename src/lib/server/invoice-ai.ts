@@ -81,6 +81,50 @@ export function invoiceFromResponse(message: { content: ReplyBlock[]; stop_reaso
   }
 }
 
+const BOTTLE_LIST_SYSTEM = `You read a bar or restaurant's own bottle list: an inventory sheet, order guide, price list or back-bar list they keep. Copy out every drink product on it.
+
+Rules:
+- One entry per product. Skip section headings, totals, blank rows and column headings.
+- name: brand and product as a bartender would say it (e.g. "Buffalo Trace", "Tito's Vodka", "Kim Crawford Sauvignon Blanc"). Leave out sizes, pack counts and item codes.
+- category: spirit, wine, sake, beer, or other (mixers, syrups, juice, garnish, supplies, food, anything not a drink). Use section headings for context: a row under "Vodka" is a spirit.
+- type: the style a bar groups it by, e.g. Bourbon, Tequila, Gin, Vodka, Red, White, Sparkling, Junmai, IPA, Lager. Use the list's own section or category column when it has one. Empty if unknown.
+- size_ml: size of ONE bottle or can in millilitres (1.75L = 1750, 1L = 1000, 750 = 750, 12 oz = 355). For a keg, the keg size (1/2 bbl = 58673.84, 1/4 bbl = 29336.92, 1/6 bbl = 19534.43).
+- format: "keg" for draft kegs; "case" for beer kept as a case/pack of cans or bottles; otherwise "bottle".
+- price: what the bar PAYS (cost, unit cost, bottle cost, wholesale), never the menu or selling price. If a row shows both, use the cost. For format "bottle", the cost of ONE bottle (if only a case cost is shown, divide by the bottles per case). For "case", the whole case. For "keg", one keg. A plain number, no $ sign.
+- units_per_case: bottles or cans per case, only for format "case".
+- quantity: how many are on hand or counted, if the list shows it.
+- note: a few plain words when something is unclear (e.g. "only a menu price shown", "size not shown", "price per case or bottle?"). Empty otherwise.
+Never invent a price or size you cannot see; use null and say so in note.`;
+
+/** Bottle lists have no vendor or date; the same JSON shape keeps one cleaner and one review screen. */
+export type BottleListInput =
+  | { kind: 'file'; base64: string; mediaType: InvoiceMediaType }
+  | { kind: 'text'; text: string };
+
+/**
+ * Reads one bottle list, or one part of a long spreadsheet (see splitIntoParts), with Claude.
+ * A part is up to 80 rows, so maxTokens stays well under what fits in the time limit.
+ */
+export async function readBottleListWithAI(ai: Anthropic, input: BottleListInput, maxTokens = 12000): Promise<unknown> {
+  const content =
+    input.kind === 'text'
+      ? [{ type: 'text' as const, text: `Here is the bottle list as spreadsheet text (CSV, one row per line):\n\n${input.text}` }]
+      : [
+          input.mediaType === 'application/pdf'
+            ? ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: input.base64 } } as const)
+            : ({ type: 'image', source: { type: 'base64', media_type: input.mediaType, data: input.base64 } } as const),
+          { type: 'text' as const, text: 'Read this bottle list.' },
+        ];
+  const message = await ai.messages.create({
+    model: process.env.INVOICE_AI_MODEL || DEFAULT_INVOICE_MODEL,
+    max_tokens: maxTokens,
+    system: BOTTLE_LIST_SYSTEM,
+    output_config: { format: { type: 'json_schema', schema: INVOICE_SCHEMA } },
+    messages: [{ role: 'user', content }],
+  });
+  return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);
+}
+
 export async function readInvoiceWithAI(
   ai: Anthropic,
   file: { base64: string; mediaType: InvoiceMediaType },

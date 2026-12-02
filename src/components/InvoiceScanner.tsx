@@ -2,6 +2,20 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { track } from '@/lib/analytics';
+import {
+  csvToText,
+  importFileKind,
+  MAX_IMPORT_ROWS,
+  MAX_IMPORT_TEXT,
+  NEEDS_PRO_IMPORT_MESSAGE,
+  OLD_EXCEL_MESSAGE,
+  parseGoogleLink,
+  ROWS_PER_PART,
+  sheetsToText,
+  UNSUPPORTED_FILE_MESSAGE,
+  type SpreadsheetKind,
+} from '@/lib/bottle-import';
+import { startCheckout } from '@/lib/checkout';
 import { formatMoney } from '@/lib/costing';
 import {
   findMatch,
@@ -16,13 +30,48 @@ import {
 import { validatePriceItem, type PriceFormat } from '@/lib/price-list';
 import { useAuth } from './AuthProvider';
 import { AmountInput, inputClass } from './ui';
+import { usePlan } from './usePlan';
 import { usePriceList } from './usePriceList';
 
+type Mode = 'invoice' | 'import';
+
+/** What the import route adds to a read: rows past the limit, and parts the AI couldn't read. */
+type ReadExtras = { skippedRows?: number; unreadParts?: number };
+
 type Step =
-  | { kind: 'pick'; error?: string }
-  | { kind: 'reading' }
-  | { kind: 'review'; invoice: InvoiceRead }
+  | { kind: 'pick'; error?: string; needsPro?: boolean }
+  | { kind: 'reading'; spreadsheet?: boolean }
+  | { kind: 'review'; invoice: InvoiceRead; label: string; extras: ReadExtras }
   | { kind: 'done'; summary: SaveSummary };
+
+const COPY: Record<
+  Mode,
+  { title: string; intro: string; reading: string; readingTime: string; empty: string; again: string; different: string; failed: string; endpoint: string }
+> = {
+  invoice: {
+    title: 'Scan an invoice',
+    intro: 'Photo or PDF of a distributor invoice. You check every line before anything is saved.',
+    reading: 'Reading your invoice…',
+    readingTime: 'This usually takes 10 to 30 seconds.',
+    empty: 'No products found on that invoice. Try a clearer photo or the PDF.',
+    again: 'Scan another',
+    different: 'Scan a different invoice',
+    failed: "Couldn't read that invoice. Try again.",
+    endpoint: '/api/invoices/read',
+  },
+  import: {
+    title: 'Import your bottle list',
+    intro:
+      'Upload the inventory sheet or bottle list you already keep. Shakewise fills in each bottle’s category, type, size and cost, and you check every one before anything is saved.',
+    reading: 'Reading your bottle list…',
+    readingTime: 'Short lists take about 30 seconds; long ones up to two minutes.',
+    empty: 'No bottles found in that file. Check it lists your bottles, or try the Excel or CSV version.',
+    again: 'Import another list',
+    different: 'Choose a different file',
+    failed: "Couldn't read that file. Try again.",
+    endpoint: '/api/bottles/import',
+  },
+};
 
 const CATEGORY_OPTIONS: { value: InvoiceLine['category']; label: string }[] = [
   { value: 'spirit', label: 'Spirit' },
@@ -37,11 +86,13 @@ const COST_LABEL: Record<PriceFormat, string> = { bottle: 'Price per bottle', ca
 const field = inputClass.replace('w-full ', '') + ' w-full min-w-0 py-1.5 text-sm';
 
 /** Photos are shrunk in the browser (max 2400 px, JPEG) so they upload fast and fit the 4 MB limit. */
-async function prepareFile(file: File): Promise<{ blob: Blob; name: string } | { error: string }> {
+async function prepareFile(file: File, mode: Mode): Promise<{ blob: Blob; name: string } | { error: string }> {
   if (file.type === 'application/pdf') {
-    return file.size > MAX_INVOICE_BYTES
-      ? { error: 'That PDF is over 4 MB. Try a smaller one, or a photo of each page.' }
-      : { blob: file, name: file.name };
+    const tooBig =
+      mode === 'import'
+        ? 'That PDF is over 4 MB. Upload the Excel or CSV version instead.'
+        : 'That PDF is over 4 MB. Try a smaller one, or a photo of each page.';
+    return file.size > MAX_INVOICE_BYTES ? { error: tooBig } : { blob: file, name: file.name };
   }
   if (!file.type.startsWith('image/')) return { error: 'Use a photo (JPG or PNG) or a PDF.' };
   try {
@@ -54,17 +105,47 @@ async function prepareFile(file: File): Promise<{ blob: Blob; name: string } | {
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
     if (!blob) throw new Error('no blob');
     if (blob.size > MAX_INVOICE_BYTES) return { error: 'That photo is too large. Try again a little further away.' };
-    return { blob, name: 'invoice.jpg' };
+    return { blob, name: mode === 'import' ? 'bottle-list.jpg' : 'invoice.jpg' };
   } catch {
     return { error: "That photo format can't be opened here. Try a JPG or PNG, or the PDF." };
   }
 }
 
-/** Scan an invoice: photo or PDF in, reviewed price-list updates out. Nothing saves until "Save". */
-export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
+/** A spreadsheet becomes text in the browser: the file never leaves as-is, and Excel needs no server reader. */
+async function spreadsheetText(file: File, kind: SpreadsheetKind): Promise<string | { error: string }> {
+  try {
+    const text =
+      kind === 'csv'
+        ? csvToText(await file.text(), file.name.replace(/\.[^.]+$/, '') || 'Sheet')
+        : sheetsToText(await (await import('read-excel-file/browser')).default(file));
+    if (!text) return { error: 'That file looks empty. Check it has your bottles in it.' };
+    if (text.length > MAX_IMPORT_TEXT) return { error: 'That spreadsheet is too big. Delete tabs or columns you don’t need and try again.' };
+    return text;
+  } catch {
+    return {
+      error:
+        kind === 'csv'
+          ? 'That CSV couldn’t be opened. Try exporting it again.'
+          : 'That Excel file couldn’t be opened. Try saving it again, or export it as CSV.',
+    };
+  }
+}
+
+/**
+ * Scan an invoice (photo or PDF), or, with mode="import", import a bar's own bottle list
+ * (Excel, CSV, PDF, photo or a Google Sheets/Docs link). Either way you review every line
+ * before anything is saved to the price list. Importing is a Pro feature.
+ */
+export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose: () => void; mode?: Mode }) {
   const { session } = useAuth();
   const priceList = usePriceList();
+  const plan = usePlan();
+  const copy = COPY[mode];
+  const t = (id: string) => `${mode}-${id}`;
   const [step, setStep] = useState<Step>({ kind: 'pick' });
+  const [link, setLink] = useState('');
+  const [upgrading, setUpgrading] = useState(false);
+  const locked = mode === 'import' && plan === 'free';
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -76,39 +157,92 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, saving]);
 
-  async function read(file: File) {
-    track('invoice_scan_started', { kind: file.type === 'application/pdf' ? 'pdf' : 'photo' });
-    const prepared = await prepareFile(file);
-    if ('error' in prepared) {
-      setStep({ kind: 'pick', error: prepared.error });
-      return;
+  async function read(input: { file: File } | { url: string }) {
+    const form = new FormData();
+    let label: string;
+    if ('url' in input) {
+      const parsed = parseGoogleLink(input.url);
+      if ('error' in parsed) {
+        setStep({ kind: 'pick', error: parsed.error });
+        return;
+      }
+      track('bottle_import_started', { kind: 'google' });
+      form.append('url', input.url.trim());
+      label = parsed.kind === 'doc' ? 'Your Google Doc' : 'Your Google Sheet';
+    } else {
+      const { file } = input;
+      label = file.name;
+      const kind = mode === 'import' ? importFileKind(file) : file.type === 'application/pdf' ? 'pdf' : 'image';
+      if (mode === 'invoice') track('invoice_scan_started', { kind: kind === 'pdf' ? 'pdf' : 'photo' });
+      if (kind === 'unsupported' || kind === 'old-excel') {
+        setStep({ kind: 'pick', error: kind === 'old-excel' ? OLD_EXCEL_MESSAGE : UNSUPPORTED_FILE_MESSAGE });
+        return;
+      }
+      if (mode === 'import') track('bottle_import_started', { kind: kind === 'image' ? 'photo' : kind });
+      if (kind === 'xlsx' || kind === 'csv') {
+        setStep({ kind: 'reading', spreadsheet: true });
+        const text = await spreadsheetText(file, kind);
+        if (typeof text !== 'string') {
+          setStep({ kind: 'pick', error: text.error });
+          return;
+        }
+        form.append('text', text);
+        form.append('name', file.name);
+      } else {
+        const prepared = await prepareFile(file, mode);
+        if ('error' in prepared) {
+          setStep({ kind: 'pick', error: prepared.error });
+          return;
+        }
+        form.append('file', prepared.blob, prepared.name);
+      }
     }
     setStep({ kind: 'reading' });
     const started = Date.now();
     try {
-      const form = new FormData();
-      form.append('file', prepared.blob, prepared.name);
-      const res = await fetch('/api/invoices/read', {
+      const res = await fetch(copy.endpoint, {
         method: 'POST',
         headers: { Authorization: `Bearer ${session?.access_token ?? ''}` },
         body: form,
       });
-      const body = (await res.json().catch(() => ({}))) as InvoiceRead & { error?: string };
-      if (!res.ok) throw new Error(body.error ?? "Couldn't read that invoice. Try again.");
-      if (!body.lines?.length) throw new Error("No products found on that invoice. Try a clearer photo or the PDF.");
+      const body = (await res.json().catch(() => ({}))) as InvoiceRead & ReadExtras & { error?: string };
+      if (res.status === 402) {
+        setStep({ kind: 'pick', error: body.error ?? 'This is part of Shakewise Pro.', needsPro: true });
+        return;
+      }
+      if (!res.ok) throw new Error(body.error ?? copy.failed);
+      if (!body.lines?.length) throw new Error(copy.empty);
       setLines(body.lines);
       setLineErrors({});
-      setStep({ kind: 'review', invoice: body });
-      track('invoice_scan_read', { lines: body.lines.length, seconds: Math.round((Date.now() - started) / 1000) });
+      setStep({
+        kind: 'review',
+        invoice: body,
+        label,
+        extras: { skippedRows: body.skippedRows ?? 0, unreadParts: body.unreadParts ?? 0 },
+      });
+      const seconds = Math.round((Date.now() - started) / 1000);
+      if (mode === 'import') track('bottle_import_read', { lines: body.lines.length, seconds });
+      else track('invoice_scan_read', { lines: body.lines.length, seconds });
     } catch (e) {
       // fetch() itself failing means no connection; browsers word it "Failed to fetch" or "Load failed".
       const offline = e instanceof TypeError;
       const message = offline
-        ? 'No connection, so the invoice wasn’t read. Check your internet and try again.'
+        ? `No connection, so the ${mode === 'import' ? 'list' : 'invoice'} wasn’t read. Check your internet and try again.`
         : e instanceof Error
           ? e.message
-          : "Couldn't read that invoice. Try again.";
+          : copy.failed;
       setStep({ kind: 'pick', error: message });
+    }
+  }
+
+  async function upgrade() {
+    if (!session) return;
+    setUpgrading(true);
+    try {
+      await startCheckout(session.access_token, 'bottle_import');
+    } catch (e) {
+      setStep({ kind: 'pick', error: e instanceof Error ? e.message : 'Something went wrong. Try again.', needsPro: true });
+      setUpgrading(false);
     }
   }
 
@@ -147,7 +281,8 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
       }
     }
     setSaving(false);
-    track('invoice_scan_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
+    if (mode === 'import') track('bottle_import_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
+    else track('invoice_scan_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
     if (summary.failed > 0) {
       // Keep the review open with only the lines that still need fixing.
       setLines((prev) => prev.filter((l) => errors[l.id]));
@@ -167,16 +302,19 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
         aria-labelledby="scan-title"
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-line bg-panel"
-        data-testid="invoice-dialog"
+        data-testid={t('dialog')}
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6 sm:pt-6 [@media(max-height:500px)]:pt-3">
           <div>
             <h2 id="scan-title" className="font-serif text-2xl text-cream">
-              Scan an invoice
+              {copy.title}
+              {mode === 'import' && (
+                <span className="ml-2 align-middle text-[10px] uppercase tracking-wider text-brass">Pro</span>
+              )}
             </h2>
             {/* On a phone held sideways, room goes to the invoice lines, not the description. */}
             <p className={'mt-1 text-sm text-muted ' + (step.kind === 'pick' ? '' : '[@media(max-height:500px)]:hidden')}>
-              Photo or PDF of a distributor invoice. You check every line before anything is saved.
+              {copy.intro}
             </p>
           </div>
           <button type="button" onClick={onClose} disabled={saving} className="-m-2 p-2 text-2xl leading-none text-muted hover:text-cream" aria-label="Close">
@@ -185,51 +323,134 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5 sm:px-6">
-          {step.kind === 'pick' && (
-            <div className="flex flex-col gap-3">
-              <input
-                ref={fileInput}
-                type="file"
-                accept="image/*,application/pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) void read(f);
-                }}
-                data-testid="invoice-file"
-              />
+          {step.kind === 'pick' && (locked || step.needsPro) && (
+            <div className="flex flex-col items-start gap-3 rounded-xl border border-brass/40 p-4" data-testid={t('locked')}>
+              <p className="text-cream">
+                {mode === 'import' ? 'Importing a bottle list' : 'This'} is part of Shakewise Pro.
+              </p>
+              <p className="text-sm text-muted">
+                Upload the sheet you already keep and your whole price list is built in a couple of minutes, instead of adding bottles one at a time.
+              </p>
               <button
                 type="button"
-                onClick={() => fileInput.current?.click()}
-                className="rounded-xl border border-dashed border-brass/60 px-4 py-10 text-center text-brass hover:bg-brass/5"
-                data-testid="invoice-choose"
+                onClick={() => void upgrade()}
+                disabled={upgrading}
+                className="rounded-md bg-brass px-4 py-2 font-medium text-ink disabled:opacity-60"
+                data-testid={t('upgrade')}
               >
-                <span className="block text-lg font-medium">Take a photo or choose a file</span>
-                <span className="mt-1 block text-sm text-muted">JPG, PNG or PDF up to 4 MB. Lay the invoice flat, in good light.</span>
+                {upgrading ? 'Opening checkout…' : 'Upgrade to Pro'}
               </button>
-              {step.error && (
-                <p className="text-sm text-bad" data-testid="invoice-error">
+              {step.error && step.error !== NEEDS_PRO_IMPORT_MESSAGE && (
+                <p className="text-sm text-bad" data-testid={t('error')}>
                   {step.error}
                 </p>
               )}
             </div>
           )}
 
+          {step.kind === 'pick' && !(locked || step.needsPro) && (
+            <div className="flex flex-col gap-3">
+              <input
+                ref={fileInput}
+                type="file"
+                accept={
+                  mode === 'import'
+                    ? '.xlsx,.csv,.tsv,.xls,.pdf,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*'
+                    : 'image/*,application/pdf'
+                }
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void read({ file: f });
+                }}
+                data-testid={t('file')}
+              />
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="rounded-xl border border-dashed border-brass/60 px-4 py-10 text-center text-brass hover:bg-brass/5"
+                data-testid={t('choose')}
+              >
+                {mode === 'import' ? (
+                  <>
+                    <span className="block text-lg font-medium">Choose your bottle list</span>
+                    <span className="mt-1 block text-sm text-muted">Excel (.xlsx), CSV or PDF. A photo of a printed list works too.</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="block text-lg font-medium">Take a photo or choose a file</span>
+                    <span className="mt-1 block text-sm text-muted">JPG, PNG or PDF up to 4 MB. Lay the invoice flat, in good light.</span>
+                  </>
+                )}
+              </button>
+              {mode === 'import' && (
+                <form
+                  className="flex flex-col gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (link.trim()) void read({ url: link });
+                  }}
+                >
+                  <label htmlFor="import-link" className="text-sm text-muted">
+                    Or paste a Google Sheets or Google Docs link
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="import-link"
+                      type="url"
+                      inputMode="url"
+                      autoComplete="off"
+                      className={inputClass + ' min-w-0 flex-1'}
+                      placeholder="https://docs.google.com/spreadsheets/d/…"
+                      value={link}
+                      onChange={(e) => setLink(e.target.value)}
+                      data-testid={t('link')}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!link.trim()}
+                      className="shrink-0 rounded-md border border-brass px-4 py-2 text-brass hover:bg-brass/10 disabled:opacity-50"
+                      data-testid={t('link-submit')}
+                    >
+                      Read link
+                    </button>
+                  </div>
+                  <p className="text-xs text-muted">Share it as “Anyone with the link can view” first. Every tab is read.</p>
+                </form>
+              )}
+              {step.error && (
+                <p className="text-sm text-bad" data-testid={t('error')}>
+                  {step.error}
+                </p>
+              )}
+            </div>
+          )}
           {step.kind === 'reading' && (
-            <div className="flex flex-col items-center gap-3 py-12 text-center" data-testid="invoice-reading">
+            <div className="flex flex-col items-center gap-3 py-12 text-center" data-testid={t('reading')}>
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-brass border-t-transparent" />
-              <p className="text-cream">Reading your invoice…</p>
-              <p className="text-sm text-muted">This usually takes 10 to 30 seconds.</p>
+              <p className="text-cream">{step.spreadsheet ? 'Opening your spreadsheet…' : copy.reading}</p>
+              {!step.spreadsheet && <p className="text-sm text-muted">{copy.readingTime}</p>}
             </div>
           )}
 
           {step.kind === 'review' && (
-            <div className="flex flex-col gap-4" data-testid="invoice-review">
-              <p className="text-sm text-muted">
-                {[step.invoice.vendor, step.invoice.invoiceDate].filter(Boolean).join(' · ') || 'Invoice'} ·{' '}
-                {lines.length} line{lines.length === 1 ? '' : 's'}. Untick anything you don&apos;t want saved.
+            <div className="flex flex-col gap-4" data-testid={t('review')}>
+              <p className="text-sm text-muted" data-testid={t('review-summary')}>
+                {mode === 'import'
+                  ? `${step.label} · ${lines.length} bottle${lines.length === 1 ? '' : 's'}. Check each one and fix anything that's wrong. Untick anything you don't want saved.`
+                  : `${[step.invoice.vendor, step.invoice.invoiceDate].filter(Boolean).join(' · ') || 'Invoice'} · ${lines.length} line${lines.length === 1 ? '' : 's'}. Untick anything you don't want saved.`}
               </p>
+              {(step.extras.skippedRows ?? 0) > 0 && (
+                <p className="text-sm text-warn" data-testid={t('skipped')}>
+                  Only the first {MAX_IMPORT_ROWS.toLocaleString()} rows were read ({step.extras.skippedRows} more not read). Save these, then import the rest as a second file.
+                </p>
+              )}
+              {(step.extras.unreadParts ?? 0) > 0 && (
+                <p className="text-sm text-warn" data-testid={t('unread')}>
+                  About {(step.extras.unreadParts ?? 0) * ROWS_PER_PART} rows couldn&apos;t be read this time. Save these, then import the file again to pick up the rest: bottles you already saved are matched, not doubled.
+                </p>
+              )}
               <ul className="flex flex-col gap-3">
                 {lines.map((line, i) => {
                   const match = findMatch(line, priceList.items);
@@ -239,7 +460,7 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                     <li
                       key={line.id}
                       className={'rounded-xl border p-3 ' + (line.include ? 'border-line bg-ink' : 'border-line/50 bg-ink/40 opacity-70')}
-                      data-testid="invoice-line"
+                      data-testid={t('line')}
                     >
                       <div className="flex items-start gap-3">
                         <input
@@ -248,7 +469,7 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                           onChange={(e) => update(line.id, { include: e.target.checked })}
                           className="mt-2.5 h-4 w-4 accent-[#c2a061]"
                           aria-label={`Save ${line.name}`}
-                          data-testid="invoice-line-include"
+                          data-testid={t('line-include')}
                         />
                         <div className="flex min-w-0 flex-1 flex-col gap-2">
                           <input
@@ -259,7 +480,7 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                             aria-label={`Line ${i + 1} name`}
                           />
                           <div className="flex flex-wrap items-center gap-x-2 text-xs">
-                            <p data-testid="invoice-line-match">
+                            <p data-testid={t('line-match')}>
                               {line.category === 'other' ? (
                                 <span className="text-muted">Not a drink. Skipped unless you pick a category.</span>
                               ) : match ? (
@@ -280,7 +501,7 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                                 type="button"
                                 onClick={() => update(line.id, { matchId: null })}
                                 className="py-1 text-brass underline-offset-2 hover:underline"
-                                data-testid="invoice-line-not-match"
+                                data-testid={t('line-not-match')}
                               >
                                 Different bottle? Save as new
                               </button>
@@ -290,7 +511,7 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                                 type="button"
                                 onClick={() => update(line.id, { matchId: candidate.item.id })}
                                 className="py-1 text-brass underline-offset-2 hover:underline"
-                                data-testid="invoice-line-use-match"
+                                data-testid={t('line-use-match')}
                               >
                                 Is this your {candidate.item.name} ({formatMoney(candidate.item.cost)})? Update it instead
                               </button>
@@ -336,7 +557,7 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                                 value={line.size_ml}
                                 onValue={(n) => update(line.id, { size_ml: n })}
                                 aria-label={`Line ${i + 1} size`}
-                                problemTestId="invoice-line-size-problem"
+                                problemTestId={t('line-size-problem')}
                               />
                             </label>
                             <label className="flex flex-col gap-1 text-xs text-muted">
@@ -346,8 +567,8 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                                 value={line.cost}
                                 onValue={(n) => update(line.id, { cost: n })}
                                 aria-label={`Line ${i + 1} price`}
-                                data-testid="invoice-line-price"
-                                problemTestId="invoice-line-price-problem"
+                                data-testid={t('line-price')}
+                                problemTestId={t('line-price-problem')}
                               />
                             </label>
                             {line.category === 'beer' && (
@@ -381,12 +602,12 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
                             )}
                           </div>
                           {line.note && (
-                            <p className="text-xs text-warn" data-testid="invoice-line-note">
+                            <p className="text-xs text-warn" data-testid={t('line-note')}>
                               Check: {line.note}
                             </p>
                           )}
                           {lineErrors[line.id] && (
-                            <p className="text-xs text-bad" data-testid="invoice-line-error">
+                            <p className="text-xs text-bad" data-testid={t('line-error')}>
                               {lineErrors[line.id]}
                             </p>
                           )}
@@ -400,8 +621,8 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
           )}
 
           {step.kind === 'done' && (
-            <div className="flex flex-col items-start gap-4 py-4" data-testid="invoice-done">
-              <p className="text-lg text-good" data-testid="invoice-summary">
+            <div className="flex flex-col items-start gap-4 py-4" data-testid={t('done')}>
+              <p className="text-lg text-good" data-testid={t('summary')}>
                 {summaryText(step.summary)}
               </p>
               <p className="text-sm text-muted">
@@ -409,9 +630,9 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
               </p>
               <div className="flex gap-3">
                 <button type="button" onClick={() => setStep({ kind: 'pick' })} className="rounded-md border border-brass px-4 py-2 text-brass">
-                  Scan another
+                  {copy.again}
                 </button>
-                <button type="button" onClick={onClose} className="rounded-md bg-brass px-4 py-2 font-medium text-ink" data-testid="invoice-close">
+                <button type="button" onClick={onClose} className="rounded-md bg-brass px-4 py-2 font-medium text-ink" data-testid={t('close')}>
                   Done
                 </button>
               </div>
@@ -422,14 +643,14 @@ export default function InvoiceScanner({ onClose }: { onClose: () => void }) {
         {step.kind === 'review' && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 sm:px-6 [@media(max-height:500px)]:py-2">
             <button type="button" onClick={() => setStep({ kind: 'pick' })} disabled={saving} className="-my-1 py-1 text-sm text-muted hover:text-cream">
-              Scan a different invoice
+              {copy.different}
             </button>
             <button
               type="button"
               onClick={save}
               disabled={saving || chosenCount === 0}
               className="rounded-md bg-brass px-4 py-2 font-medium text-ink disabled:opacity-50"
-              data-testid="invoice-save"
+              data-testid={t('save')}
             >
               {saving ? 'Saving…' : `Save ${chosenCount} to my price list`}
             </button>

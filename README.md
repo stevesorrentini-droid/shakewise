@@ -22,6 +22,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Linked cocktail specs** | Add bottles from your price list or the examples in one tap. Your own bottles stay linked, so a distributor price change reprices every cocktail that uses them. *Built from tester feedback.* |
 | **Menu check-up** | Every cocktail and saved bottle on one screen, worst cost % first. Type what you charge; anything over target shows the price that fixes it (one tap), what repricing adds per round, and your overall cost %. Pour sizes per bottle |
 | **Scan an invoice** | Photo or PDF of a distributor invoice; Claude reads every line (product, size, case count, price). You review and edit each line, see which bottles are new and which prices changed ("Buffalo Trace $26.50 → $27.75"), then save. Updates keep your menu prices; linked cocktails reprice automatically. Photos are shrunk in the browser; 30 scans per account per day. Needs an account, since each read costs AI time |
+| **Import your bottle list (Pro)** | Upload the inventory sheet or bottle list a bar already keeps: Excel (every tab), CSV, PDF, a photo, or a shared Google Sheets or Docs link. Claude fills in each bottle's category, type, size and **cost** (never the menu price), and the same review screen as invoices shows what's new and what changes, with every field editable before saving. Spreadsheets become text in the browser and long lists are read in parts of 80 rows side by side (up to 1,000 rows). The server builds the Google export address from the file id itself, so it can't be pointed at other sites. 10 imports per account per day. Shown to everyone; free while billing is off, Pro-only after (checked on the server) |
 | **Email me this report** | Menu check-up by email: every drink, its cost %, and the price that fixes it. Goes only to the signed-in person's own address. Signed out, it asks for an email, sends the sign-in link, and the report follows when the link is opened |
 | **Sign-up funnel** | The "Not saved yet" bar takes an email on the spot and warns before the tab is closed; PostHog tracks bar shown → email box opened → link requested → signed in, and which button each sign-up came from |
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
@@ -32,16 +33,16 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**536 automated tests**, run with [Playwright](https://playwright.dev):
+**614 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 167 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 118 × 3 browsers = 354 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
-| API tests | 5 × 3 browsers = 15 | The real payment, invoice and report routes refuse signed-out requests and forged webhooks |
+| Unit tests | 185 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 137 × 3 browsers = 411 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| API tests | 6 × 3 browsers = 18 | The real payment, invoice, import and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Database rules | 1 script | Runs every migration on a local Postgres and acts as two signed-in users: nobody sees another account's counts, nobody can flip the Pro switch, and once it's on only Pro can save ([supabase/tests](supabase/tests/inventory_lock.sql)) |
-| Manual tests | 15 | Invoice scanning with the real AI: blurry, rotated, dim and multi-page invoices, with an answer key ([docs/manual-tests](docs/manual-tests/invoice-scanning.md)) |
+| Manual tests | 21 | Invoice scanning with the real AI: blurry, rotated, dim and multi-page invoices, with an answer key ([docs/manual-tests](docs/manual-tests/invoice-scanning.md)). Bottle-list import: cost vs menu price, case prices, several tabs, Google links ([checklist](docs/manual-tests/bottle-import.md)) |
 
 **How the tests are built**
 - **Acceptance tests came first.** The original 7 tests (e.g. *"Buffalo Trace at $28/750 ml costs $1.10/oz and $1.66 per 1.5 oz pour"*) were written before the app existed. The app was built until they passed.
@@ -67,6 +68,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 13. **Signing out reached further than it should, and the email link outlived its use.** From a classmate's test plan: sign in on two devices, sign out, press Back. "Sign out" used Supabase's default `global` scope, so signing out on a shared bar laptop also signed you out on your phone; it now signs out this browser only. After the email link signed you in, the library cleared the address with `location.hash = ''`, which adds a history entry: **one press of Back put the sign-in tokens back in the address bar**. The app now reads the link itself and removes it with `history.replaceState`. An expired or reused link used to do nothing; it now says so and opens the email form. Also fixed: an edit made in the 0.7 s before signing out was sent after the sign-out and lost; a tab that missed a sign-out (hidden, or restored by Back) kept showing the price list; a second device only saw new bottles and cocktails after a reload; and changing a bottle deleted on another device showed a raw database error. Each has a test that plays it out.
 14. **Every field made iPhones zoom in.** From a classmate's test plan: try it on a small phone, sideways, with the keyboard up. Nothing scrolled sideways, but every input used 12–14px text, and iPhone Safari zooms the whole page in when you tap a field under 16px (and leaves it zoomed). On touch screens every field is now 16px. Seven buttons were under the 24px minimum tap size (Sign out, Use this price, the dialog close buttons, Remove ingredient, + Add ingredient, Scan a different invoice). On a phone held sideways, invoice review showed about one line; the description now steps aside there. On a 320px phone the Menu tab was off the edge. Dialogs use `dvh`, the height Safari actually shows, so its toolbar can't cover the Save button. The phone tests check every tab and dialog at four screen sizes, and fail if the 16px rule is removed. Also fixed: the `signed_in` analytics event fired every time a tab was shown again (146 "sign-ins" from 3 people).
 15. **Invoice lines that distributors really send were saved at the wrong price.** From a classmate's test plan: invoice edge cases. A case of wine with no bottle count was ticked at **$144 a bottle** (12× too high), and a beer case did the same per can. A $0.00 "free goods" line was ticked and would have made every drink using that bottle look free. Credits like "(27.75)" were unticked but unexplained. The same bottle twice on one invoice ticked every copy, and the second failed to save. A size of 1.75 (meant as litres) was accepted as 1.75 ml. The worst: **"Jameson Black Barrel" at $38 overwrote your "Jameson" at $27**, because one name contains the other. A similar name is now trusted only at a similar price (within 25%); otherwise the review asks "Is this your Jameson?", and you can overrule it either way. A dropped connection now says so instead of showing the browser's "Load failed". Reading quality itself (blur, rotation, several pages) needs the real AI, so it has a manual checklist with test invoices.
+16. **An uploaded spreadsheet's rows would have reached the AI with a hidden character on each.** Caught by the import tests before release. Browsers send line breaks in form fields as `\r\n` (the HTML form rules), so splitting the text on `\n` left a stray `\r` at the end of every row and column heading. The splitter now accepts both, and a unit test sends Windows line breaks on purpose.
 
 ### Release checklist
 
@@ -94,6 +96,8 @@ src/
   lib/cocktails.ts        Cocktail specs: device storage, account sync, conversion
   lib/analytics.ts        Every tracked event and its properties, in one typed list
   lib/billing.ts          Plan rules and the Stripe webhook logic (pure, unit-tested)
+  lib/invoice.ts          Cleans what the AI read and matches it to saved bottles
+  lib/bottle-import.ts    Bottle-list import: Google links, spreadsheets to text, parts
   lib/server/stripe.ts    Server-only Stripe and Supabase admin clients
   app/api/                Checkout, billing portal and Stripe webhook routes
   components/             Calculator screens, sign-in, sync hooks
@@ -136,7 +140,7 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 | `SUPABASE_SECRET_KEY` | Vercel (Sensitive) | **Yes** (`sb_secret_`) |
 | `STRIPE_PRICE_ID` | Vercel and `.env.local` | No |
 | `NEXT_PUBLIC_BILLING_ENABLED` | Vercel, only when charging | No |
-| `ANTHROPIC_API_KEY` | Vercel (Sensitive) and `.env.local` | **Yes** (`sk-ant-`), for invoice scanning (about 4¢ per invoice with Claude Sonnet 5.5) |
+| `ANTHROPIC_API_KEY` | Vercel (Sensitive) and `.env.local` | **Yes** (`sk-ant-`), for invoice scanning (about 4¢ per invoice with Claude Sonnet 5.5) and bottle-list import (a few cents per 80 rows) |
 | `RESEND_API_KEY` | Vercel (Sensitive) | **Yes** (`re_`), for emailing Menu check-up reports from `reports@shakewise.app` (5 per account per day) |
 
 - **Try it before launch:** open the site with `?billing=preview` (only your browser sees the Upgrade button; `?billing=off` hides it). Pay with Stripe's test card `4242 4242 4242 4242`.
@@ -156,6 +160,7 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - [x] Menu check-up: grade every drink against its target, worst first, with a one-tap fix
 - [x] Inventory (Pro): counts in tenths, stock value, pars and order list, variance against drinks sold
 - [x] Download inventory and the menu as PDF or Excel (Pro)
+- [x] Import an existing bottle list from Excel, CSV, PDF or Google (Pro)
 - [ ] Fill "received" from scanned invoices automatically
 
 ---
