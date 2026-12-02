@@ -10,7 +10,7 @@
 <body style="margin:0;padding:0;background-color:#121110;">
 <!-- Preview text shown in the inbox list -->
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#121110;">
-Your sign-in link for Shakewise. It works once and expires in 1 hour.
+Your sign-in link and code for Shakewise. They work once and expire in 1 hour.
 </div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#121110;">
   <tr>
@@ -40,15 +40,21 @@ Your sign-in link for Shakewise. It works once and expires in 1 hour.
           </td>
         </tr>
         <tr>
+          <td style="padding:20px 32px 0 32px;">
+            <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#a39a88;">Opening this in a different app or on another device? Type this code in Shakewise instead:</p>
+            <p style="margin:10px 0 0 0;font-family:Menlo,Consolas,monospace;font-size:30px;line-height:1.2;font-weight:600;letter-spacing:8px;color:#efe6d2;">{{ .Token }}</p>
+          </td>
+        </tr>
+        <tr>
           <td style="padding:16px 32px 0 32px;">
-            <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#a39a88;">This link works once and expires in 1 hour. If the button doesn't work, copy this link into your browser:</p>
+            <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#a39a88;">The link and code work once and expire in 1 hour. If the button doesn't work, copy this link into your browser:</p>
             <p style="margin:8px 0 0 0;font-family:Menlo,Consolas,monospace;font-size:12px;line-height:1.5;word-break:break-all;"><a href="{{ .ConfirmationURL }}" target="_blank" style="color:#c2a061;text-decoration:underline;">{{ .ConfirmationURL }}</a></p>
           </td>
         </tr>
         <tr>
           <td style="padding:28px 32px 32px 32px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #36312a;font-size:0;line-height:0;">&nbsp;</td></tr></table>
-            <p style="margin:20px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:#a39a88;">Didn't ask to sign in? You can ignore this email. No one can get into your account without this link.</p>
+            <p style="margin:20px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:#a39a88;">Didn't ask to sign in? You can ignore this email. No one can get into your account without this link or code.</p>
             <p style="margin:12px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:#a39a88;">Shakewise &middot; <a href="https://www.shakewise.app" target="_blank" style="color:#a39a88;text-decoration:underline;">shakewise.app</a></p>
           </td>
         </tr>

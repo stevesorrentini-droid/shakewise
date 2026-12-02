@@ -67,6 +67,7 @@ export type Row = {
   units_per_case?: number | null;
   menu_price?: number | null;
   pour_oz?: number | null;
+  par?: number | null;
 };
 
 /** A tiny fake of the price_items table: GET, insert, update and delete, kept in `rows`. */
@@ -104,6 +105,41 @@ export async function mockPriceItems(page: Page, rows: Row[]) {
       }
       Object.assign(row, req.postDataJSON());
       return reply(single ? row : [row]);
+    }
+    if (req.method() === 'DELETE') {
+      rows.splice(rows.findIndex((r) => r.id === id), 1);
+      return route.fulfill({ status: 204 });
+    }
+    return route.continue();
+  });
+}
+
+/** A saved inventory count as the database returns it. */
+export type CountRow = { id: string; counted_at: string; note: string; lines: unknown[]; sales: unknown[] };
+
+/**
+ * A tiny fake of the inventory_counts table: list, add, update and delete, kept in `rows`.
+ * `refuse` makes saving fail the way the database does when Pro is required.
+ */
+export async function mockInventory(page: Page, rows: CountRow[], opts: { refuse?: boolean } = {}) {
+  let next = 1;
+  await page.route(`https://${ref}.supabase.co/rest/v1/inventory_counts**`, async (route: Route) => {
+    const req = route.request();
+    const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
+    const reply = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (req.method() === 'GET') return reply([...rows].sort((a, b) => b.counted_at.localeCompare(a.counted_at)));
+    if ((req.method() === 'POST' || req.method() === 'PATCH') && opts.refuse) {
+      return reply({ code: '42501', message: 'new row violates row-level security policy for table "inventory_counts"' }, 403);
+    }
+    if (req.method() === 'POST') {
+      const row = { id: `count-${next++}`, ...(req.postDataJSON() as Omit<CountRow, 'id'>) };
+      rows.push(row);
+      return reply(row);
+    }
+    if (req.method() === 'PATCH') {
+      const row = rows.find((r) => r.id === id)!;
+      Object.assign(row, req.postDataJSON());
+      return reply(row);
     }
     if (req.method() === 'DELETE') {
       rows.splice(rows.findIndex((r) => r.id === id), 1);

@@ -1,0 +1,162 @@
+import { test, expect, type Page } from '@playwright/test';
+import { mockInventory, mockPriceItems, openApp, ref, signInAs, type CountRow, type Row } from './helpers';
+
+/**
+ * Inventory (a Pro feature): count the bar, see what it's worth, get an order list, and compare
+ * what was used with what was sold. Free for signed-in accounts while billing is off.
+ */
+
+const bar = (): Row[] => [
+  { id: 'bt', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', format: 'bottle', size_ml: 750, cost: 27, par: 3 },
+  { id: 'cam', name: 'Campari', category: 'spirit', type: 'Liqueur', format: 'bottle', size_ml: 1000, cost: 31, par: null },
+  { id: 'mod', name: 'Modelo Especial', category: 'beer', type: 'Lager', format: 'keg', size_ml: 58673.84, cost: 189 },
+  { id: 'ml', name: 'Miller Lite', category: 'beer', type: 'Lager', format: 'case', size_ml: 355, units_per_case: 24, cost: 28 },
+];
+
+const row = (page: Page, name: string) => page.locator(`[data-testid="count-row"][data-item="${name}"]`);
+
+async function openInventory(page: Page, rows: Row[], counts: CountRow[] = [], opts: { refuse?: boolean } = {}) {
+  await signInAs(page, 'owner@testbar.com');
+  await mockPriceItems(page, rows);
+  await mockInventory(page, counts, opts);
+  await page.route(`https://${ref}.supabase.co/rest/v1/{cocktails,subscriptions}**`, (r) => r.fulfill({ json: [] }));
+  await openApp(page);
+  await page.getByTestId('view-inventory').click();
+}
+
+test.describe('Inventory', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  test('signed out: what it does, and a sign-in box', async ({ page }) => {
+    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await openApp(page);
+    await page.getByTestId('view-inventory').click();
+    await expect(page.getByTestId('inventory-locked')).toContainText('Count the bar in tenths');
+    await expect(page.getByTestId('inventory-email')).toBeVisible();
+    await expect(page.getByTestId('tab-spirits')).toHaveCount(0); // the calculators are hidden here
+  });
+
+  test('during the beta it is free, and says so', async ({ page }) => {
+    await openInventory(page, bar());
+    await expect(page.getByTestId('inventory-plan')).toHaveText('Pro · free during the beta');
+    await expect(page.getByTestId('inventory-no-counts')).toHaveText('No counts yet. 4 bottles are on your list, ready to count.');
+  });
+
+  test('with nothing on the price list, it says how to add bottles first', async ({ page }) => {
+    await openInventory(page, []);
+    await expect(page.getByTestId('inventory-empty')).toContainText('Add them with + Add a bottle');
+  });
+
+  test('count the bar: tenths, kegs, cases with loose cans, a par; then value and the order list', async ({ page }) => {
+    const rows = bar();
+    const counts: CountRow[] = [];
+    await openInventory(page, rows, counts);
+    await page.getByTestId('inventory-start').click();
+
+    const bt = row(page, 'Buffalo Trace');
+    await bt.getByTestId('count-full-plus').click();
+    await bt.getByTestId('count-partial').selectOption('0.4');
+    await expect(bt.getByTestId('count-row-value')).toHaveText('$37.80'); // 1.4 × $27
+
+    await row(page, 'Modelo Especial').getByTestId('count-full').fill('1');
+    await row(page, 'Modelo Especial').getByTestId('count-partial').selectOption('0.5');
+    await row(page, 'Miller Lite').getByTestId('count-full').fill('2');
+    await row(page, 'Miller Lite').getByTestId('count-partial').fill('6'); // loose cans
+    await expect(row(page, 'Miller Lite').getByTestId('count-row-value')).toHaveText('$63.00'); // 2.25 cases × $28
+
+    // A par set while counting saves to the price list.
+    await row(page, 'Campari').getByTestId('count-par').fill('2');
+    await row(page, 'Campari').getByTestId('count-par').blur();
+    await expect.poll(() => rows.find((r) => r.id === 'cam')?.par).toBe(2);
+
+    await expect(page.getByTestId('count-total')).toHaveText('$384.30');
+    await page.getByTestId('count-save').click();
+
+    await expect(page.getByTestId('count-value-total')).toHaveText('$384.30');
+    await expect(page.getByTestId('count-value-spirit')).toHaveText('$37.80');
+    await expect(page.getByTestId('count-value-beer')).toHaveText('$346.50');
+    await expect(page.getByTestId('order-row')).toHaveCount(2);
+    await expect(page.getByTestId('order-row').filter({ hasText: 'Buffalo Trace' }).getByTestId('order-qty')).toHaveText('Order 2 bottles');
+    await expect(page.getByTestId('order-row').filter({ hasText: 'Campari' }).getByTestId('order-qty')).toHaveText('Order 2 bottles');
+    await expect(page.getByTestId('variance-needs-two')).toBeVisible();
+
+    // What was saved: every bottle, with the day's price and size.
+    expect(counts).toHaveLength(1);
+    expect(counts[0].lines).toHaveLength(4);
+    expect(counts[0].lines).toContainEqual(expect.objectContaining({ itemId: 'ml', full: 2, partial: 6, cost: 28, unitsPerCase: 24 }));
+  });
+
+  test('a half-done count is kept on the device through a refresh', async ({ page }) => {
+    await openInventory(page, bar());
+    await page.getByTestId('inventory-start').click();
+    await row(page, 'Buffalo Trace').getByTestId('count-full').fill('5');
+    await page.reload();
+    await page.locator('[data-hydrated="true"]').waitFor();
+    await page.getByTestId('view-inventory').click();
+    await expect(page.getByTestId('inventory-start')).toHaveText('Continue your count');
+    await page.getByTestId('inventory-start').click();
+    await expect(row(page, 'Buffalo Trace').getByTestId('count-full')).toHaveValue('5');
+  });
+
+  test('variance: used since the last count vs what the drinks sold explain', async ({ page }) => {
+    const last: CountRow = {
+      id: 'prev',
+      counted_at: '2026-11-24T17:00:00.000Z',
+      note: '',
+      lines: [{ itemId: 'bt', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', format: 'bottle', sizeMl: 750, unitsPerCase: null, cost: 27, full: 3, partial: 0, received: 0 }],
+      sales: [],
+    };
+    const counts = [last];
+    await openInventory(page, bar(), counts);
+    await page.getByTestId('inventory-start').click();
+    await row(page, 'Buffalo Trace').getByTestId('count-full').fill('1');
+    await row(page, 'Buffalo Trace').getByTestId('count-received').fill('1');
+    await page.getByTestId('count-save').click();
+
+    // 3 + 1 received − 1 = 3 bottles used. 25 pours of 1.5 oz explain 1.48 of them.
+    await page.getByTestId('sales-input').first().waitFor();
+    await page.getByLabel('Buffalo Trace sold').fill('25');
+    await page.getByTestId('sales-save').click();
+    await expect(page.getByTestId('sales-status')).toHaveText('Saved. Variance below is updated.');
+
+    await expect(page.getByTestId('variance-used')).toHaveText('$81.00');
+    await expect(page.getByTestId('variance-expected')).toHaveText('$39.92');
+    await expect(page.getByTestId('variance-gap')).toHaveText('$41.08');
+    await expect(page.getByTestId('variance-row')).toHaveCount(1);
+    expect(counts.find((c) => c.id !== 'prev')?.sales).toEqual([{ key: 'item:bt', name: 'Buffalo Trace', sold: 25 }]);
+  });
+
+  test('if the database requires Pro, saving says so plainly', async ({ page }) => {
+    await openInventory(page, bar(), [], { refuse: true });
+    await page.getByTestId('inventory-start').click();
+    await page.getByTestId('count-save').click();
+    await expect(page.getByTestId('count-error')).toHaveText('Inventory is part of Shakewise Pro. Upgrade to save counts.');
+  });
+});
+
+test.describe('Inventory once billing is on', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  async function withBilling(page: Page, subscription: unknown[]) {
+    await signInAs(page, 'owner@testbar.com');
+    await mockPriceItems(page, bar());
+    await mockInventory(page, []);
+    await page.route(`https://${ref}.supabase.co/rest/v1/cocktails**`, (r) => r.fulfill({ json: [] }));
+    await page.route(`https://${ref}.supabase.co/rest/v1/subscriptions**`, (r) => r.fulfill({ json: subscription }));
+    await openApp(page, '/?billing=preview');
+    await page.getByTestId('view-inventory').click();
+  }
+
+  test('without Pro: a preview and Upgrade, no counting', async ({ page }) => {
+    await withBilling(page, []);
+    await expect(page.getByTestId('inventory-locked')).toBeVisible();
+    await expect(page.getByTestId('inventory-upgrade')).toHaveText('Upgrade to Pro · $29/month per venue');
+    await expect(page.getByTestId('inventory-start')).toHaveCount(0);
+  });
+
+  test('with Pro: counting works', async ({ page }) => {
+    await withBilling(page, [{ user_id: '00000000-0000-0000-0000-000000000001', status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }]);
+    await expect(page.getByTestId('inventory-plan')).toHaveText('Pro');
+    await expect(page.getByTestId('inventory-start')).toBeVisible();
+  });
+});

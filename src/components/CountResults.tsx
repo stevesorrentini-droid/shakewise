@@ -1,0 +1,279 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import type { SavedCocktail } from '@/lib/cocktails';
+import { formatMoney, formatPct } from '@/lib/costing';
+import {
+  countValue,
+  expectedUsage,
+  formatUnits,
+  INVENTORY_CATEGORY_LABEL,
+  orderList,
+  summarizeVariance,
+  usageBetween,
+  variance,
+  type InventoryCount,
+  type SaleLine,
+} from '@/lib/inventory';
+import { parseAmount } from '@/lib/parse';
+import type { PriceItem } from '@/lib/price-list';
+
+export function countDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function Stat({ label, value, hint, tone, testId }: { label: string; value: string; hint?: string; tone?: string; testId: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-panel p-4">
+      <p className="text-xs uppercase tracking-wider text-muted">{label}</p>
+      <p className={'mt-1 text-2xl font-semibold tabular-nums ' + (tone ?? 'text-cream')} data-testid={testId}>
+        {value}
+      </p>
+      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+/** A drink that can be sold: a cocktail with linked bottles, or a bottle poured on its own. */
+interface Sellable {
+  key: string;
+  name: string;
+  detail: string;
+}
+
+function sellables(cocktails: SavedCocktail[], items: PriceItem[]): Sellable[] {
+  return [
+    ...cocktails
+      .filter((c) => c.rows.some((r) => r.priceItemId))
+      .map((c) => ({ key: `cocktail:${c.id}`, name: c.name.trim() || 'Untitled cocktail', detail: 'Cocktail' })),
+    ...items.map((i) => ({ key: `item:${i.id}`, name: i.name, detail: `${INVENTORY_CATEGORY_LABEL[i.category]} on its own` })),
+  ];
+}
+
+/**
+ * One saved count: what the shelf is worth, what to order, and (against the count before it)
+ * what was used and how much of that the drinks sold explain.
+ */
+export default function CountResults({
+  count,
+  previous,
+  items,
+  cocktails,
+  onSaveSales,
+  onEdit,
+  onDelete,
+}: {
+  count: InventoryCount;
+  previous: InventoryCount | null;
+  items: PriceItem[];
+  cocktails: SavedCocktail[];
+  onSaveSales: (sales: SaleLine[]) => Promise<void>;
+  onEdit: () => void;
+  onDelete: () => Promise<void>;
+}) {
+  const value = countValue(count.lines);
+  const parById = useMemo(() => new Map(items.map((i) => [i.id, i.par ?? null])), [items]);
+  const orders = orderList(count.lines, parById);
+  const orderTotal = orders.reduce((s, o) => s + o.order * o.cost, 0);
+
+  const drinks = useMemo(() => sellables(cocktails, items), [cocktails, items]);
+  const [sold, setSold] = useState<Record<string, string>>(() =>
+    Object.fromEntries(count.sales.map((s) => [s.key, String(s.sold)])),
+  );
+  const [salesState, setSalesState] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string }>({ kind: 'idle' });
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const usage = previous ? usageBetween(previous, count) : [];
+  const expected = expectedUsage(count.sales, cocktails, items);
+  const rows = variance(usage, expected).filter((r) => r.used !== 0 || r.expected !== 0);
+  const costById = new Map(count.lines.map((l) => [l.itemId, l.cost]));
+  const totals = summarizeVariance(rows, costById);
+  const formatById = new Map(count.lines.map((l) => [l.itemId, l.format]));
+
+  async function saveSales() {
+    const sales: SaleLine[] = drinks
+      .map((d) => ({ key: d.key, name: d.name, sold: Math.max(0, Math.floor(parseAmount(sold[d.key] ?? '') ?? 0)) }))
+      .filter((s) => s.sold > 0);
+    setSalesState({ kind: 'saving' });
+    try {
+      await onSaveSales(sales);
+      setSalesState({ kind: 'saved', text: 'Saved. Variance below is updated.' });
+    } catch (e) {
+      setSalesState({ kind: 'error', text: e instanceof Error ? e.message : 'Could not save. Try again.' });
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-8" data-testid="count-results">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <div>
+          <h3 className="font-serif text-2xl text-cream" data-testid="count-results-date">
+            {countDate(count.countedAt)}
+          </h3>
+          {count.note && <p className="text-sm text-muted">{count.note}</p>}
+        </div>
+        <div className="flex gap-3 text-sm">
+          <button type="button" onClick={onEdit} className="-my-1 py-1 text-brass hover:underline" data-testid="count-edit">
+            Edit count
+          </button>
+          {confirmDelete ? (
+            <span className="flex gap-2">
+              <span className="text-muted">Delete this count?</span>
+              <button type="button" onClick={() => void onDelete()} className="-my-1 py-1 text-bad hover:underline" data-testid="count-delete-confirm">
+                Delete
+              </button>
+              <button type="button" onClick={() => setConfirmDelete(false)} className="-my-1 py-1 text-muted hover:text-cream">
+                Keep
+              </button>
+            </span>
+          ) : (
+            <button type="button" onClick={() => setConfirmDelete(true)} className="-my-1 py-1 text-muted hover:text-bad" data-testid="count-delete">
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="On hand" value={formatMoney(value.total)} hint={`${count.lines.length} items counted`} testId="count-value-total" />
+        {value.byCategory.map((c) => (
+          <Stat
+            key={c.category}
+            label={INVENTORY_CATEGORY_LABEL[c.category]}
+            value={formatMoney(c.value)}
+            testId={`count-value-${c.category}`}
+          />
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-3" data-testid="order-list">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h4 className="text-lg text-cream">Order list</h4>
+          {orders.length > 0 && <p className="text-sm text-muted">About {formatMoney(orderTotal)} at your current prices</p>}
+        </div>
+        {orders.length === 0 ? (
+          <p className="text-sm text-muted" data-testid="order-empty">
+            {[...parById.values()].some((p) => p) ? 'Everything is at or above par.' : 'Set a par on the count sheet to get an order list.'}
+          </p>
+        ) : (
+          <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
+            {orders.map((o) => (
+              <li key={o.itemId} className="flex items-baseline justify-between gap-3 px-4 py-2" data-testid="order-row">
+                <span className="text-cream">
+                  {o.name}{' '}
+                  <span className="text-xs text-muted">
+                    {formatUnits(o.onHand, o.format)} on hand · par {o.par}
+                  </span>
+                </span>
+                <span className="shrink-0 font-medium tabular-nums text-brass" data-testid="order-qty">
+                  Order {formatUnits(o.order, o.format)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-3" data-testid="variance">
+        <h4 className="text-lg text-cream">Usage and variance</h4>
+        {!previous ? (
+          <p className="text-sm text-muted" data-testid="variance-needs-two">
+            This is your first count. Count again (say, in a week) to see what was used in between, and how much of it your
+            sales explain.
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-muted">
+              Since {countDate(previous.countedAt)}: what went out (last count + received − this count), next to what the
+              drinks you sold should have used. A gap is pour heavy, comps, spills, breakage or theft.
+            </p>
+
+            <details className="rounded-xl border border-line bg-panel p-4" open={count.sales.length === 0}>
+              <summary className="cursor-pointer text-sm text-cream">
+                Drinks sold since {countDate(previous.countedAt)} {count.sales.length > 0 ? `(${count.sales.length} entered)` : ''}
+              </summary>
+              <p className="mt-2 text-xs text-muted">From your POS sales report. Cocktails count the bottles linked in their spec.</p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {drinks.map((d) => (
+                  <label key={d.key} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="min-w-0 text-cream">
+                      {d.name} <span className="text-xs text-muted">{d.detail}</span>
+                    </span>
+                    <input
+                      className="w-20 shrink-0 rounded-md border border-line bg-raised px-2 py-1 text-right tabular-nums text-cream focus:border-brass focus:outline-none"
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={sold[d.key] ?? ''}
+                      onChange={(e) => setSold((s) => ({ ...s, [d.key]: e.target.value.replace(/[^\d]/g, '') }))}
+                      aria-label={`${d.name} sold`}
+                      data-testid="sales-input"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="mt-3 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void saveSales()}
+                  disabled={salesState.kind === 'saving'}
+                  className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
+                  data-testid="sales-save"
+                >
+                  {salesState.kind === 'saving' ? 'Saving…' : 'Save drinks sold'}
+                </button>
+                {salesState.text && (
+                  <p className={'text-sm ' + (salesState.kind === 'error' ? 'text-bad' : 'text-good')} data-testid="sales-status">
+                    {salesState.text}
+                  </p>
+                )}
+              </div>
+            </details>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Stat label="Used" value={formatMoney(totals.usedValue)} hint="at cost" testId="variance-used" />
+              <Stat label="Sales explain" value={formatMoney(totals.expectedValue)} hint="from drinks sold" testId="variance-expected" />
+              <Stat
+                label="Unaccounted"
+                value={formatMoney(totals.gapValue)}
+                tone={totals.gapValue > 0.005 ? 'text-bad' : 'text-good'}
+                hint={totals.usedValue > 0 ? `${formatPct(Math.max(0, totals.gapValue) / totals.usedValue)} of what was used` : undefined}
+                testId="variance-gap"
+              />
+            </div>
+
+            {rows.length > 0 && (
+              <div className="overflow-x-auto rounded-xl border border-line">
+                <table className="w-full min-w-[520px] text-sm">
+                  <thead className="bg-panel text-left text-xs uppercase tracking-wider text-muted">
+                    <tr>
+                      <th className="px-3 py-2">Bottle</th>
+                      <th className="px-3 py-2 text-right">Used</th>
+                      <th className="px-3 py-2 text-right">Sales explain</th>
+                      <th className="px-3 py-2 text-right">Gap</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {rows.map((r) => {
+                      const fmt = formatById.get(r.itemId) ?? 'bottle';
+                      return (
+                        <tr key={r.itemId} data-testid="variance-row">
+                          <td className="px-3 py-2 text-cream">{r.name}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{formatUnits(Math.round(r.used * 100) / 100, fmt)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{formatUnits(Math.round(r.expected * 100) / 100, fmt)}</td>
+                          <td className={'px-3 py-2 text-right tabular-nums ' + (r.gapValue > 0.005 ? 'text-bad' : 'text-muted')} data-testid="variance-gap-value">
+                            {formatMoney(r.gapValue)}
+                            {r.gapPct !== null && <span className="text-xs"> ({formatPct(r.gapPct)})</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

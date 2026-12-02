@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockPriceItems, openApp, ref, signInAs, type Row } from './helpers';
+import { mockInventory, mockPriceItems, openApp, ref, signInAs, type Row } from './helpers';
 
 /**
  * Phones: the smallest screens in use, sideways, and the on-screen keyboard.
@@ -64,6 +64,22 @@ for (const screen of SCREENS) {
       expect(await phoneProblems(page), 'Add a bottle').toEqual([]);
       await page.getByTestId('add-save').scrollIntoViewIfNeeded();
       await expect(page.getByTestId('add-save')).toBeInViewport();
+    });
+
+    test('inventory: the count sheet and its results fit, with fields that don\'t zoom and buttons big enough to tap', async ({ page }) => {
+      await signInAs(page, 'owner@testbar.com');
+      await mockPriceItems(page, rows());
+      await mockInventory(page, []);
+      await page.route(`https://${ref}.supabase.co/rest/v1/{cocktails,subscriptions}**`, (r) => r.fulfill({ json: [] }));
+      await openApp(page);
+      await page.getByTestId('view-inventory').click();
+      expect(await phoneProblems(page), 'inventory home').toEqual([]);
+      await page.getByTestId('inventory-start').click();
+      expect(await phoneProblems(page), 'count sheet').toEqual([]);
+      await page.getByTestId('count-full-plus').first().click();
+      await page.getByTestId('count-save').click();
+      await expect(page.getByTestId('count-results')).toBeVisible();
+      expect(await phoneProblems(page), 'count results').toEqual([]);
     });
 
     test('all six tabs show without swiping', async ({ page }) => {

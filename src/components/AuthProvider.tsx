@@ -17,6 +17,11 @@ interface AuthState {
   /** Why the email link this page was opened with didn't sign you in, if it didn't. */
   linkError: string | null;
   sendSignInLink: (email: string, from: SignInSource) => Promise<void>;
+  /**
+   * Signs in with the code from the email, in this tab. Works when the link would open in a
+   * different browser (the Gmail app's own browser, another device), where this tab's work can't follow.
+   */
+  verifyCode: (email: string, code: string, from: SignInSource) => Promise<void>;
   signOut: () => Promise<void>;
   /** Run `task` before signing out. Returns a function that removes it. */
   beforeSignOut: (task: BeforeSignOut) => () => void;
@@ -31,11 +36,19 @@ const AuthContext = createContext<AuthState>({
   email: null,
   linkError: null,
   sendSignInLink: async () => {},
+  verifyCode: async () => {},
   signOut: async () => {},
   beforeSignOut: () => () => {},
   signInOpen: false,
   openSignIn: () => {},
 });
+
+/** What a wrong, old or overused code means, in plain words. */
+export function codeErrorMessage(message: string): string {
+  if (/expired|invalid/i.test(message)) return 'That code is wrong or has expired. Check the newest email, or send a new link.';
+  if (/rate|too many|security purposes/i.test(message)) return 'Too many tries. Wait a minute, then try again.';
+  return message;
+}
 
 export function useAuth(): AuthState {
   return useContext(AuthContext);
@@ -115,6 +128,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (error) throw new Error(error.message);
         setLinkError(null);
         track('sign_in_link_requested', { from });
+      },
+      async verifyCode(email: string, code: string, from: SignInSource) {
+        const db = getSupabase();
+        if (!db) throw new Error('Accounts are not available right now.');
+        const token = code.replace(/\D/g, '');
+        if (token.length < 6) throw new Error('Enter the whole code from the email.');
+        const { error } = await db.auth.verifyOtp({ email: email.trim(), token, type: 'email' });
+        if (error) throw new Error(codeErrorMessage(error.message));
+        setLinkError(null);
+        setSignInOpen(false);
+        track('sign_in_code_used', { from });
       },
       async signOut() {
         // Save anything still waiting first, while we're still allowed to.

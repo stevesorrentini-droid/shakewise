@@ -22,6 +22,8 @@ export interface PriceItem {
   menu_price?: number | null;
   /** Pour size in oz when it isn't the usual one for the category. */
   pour_oz?: number | null;
+  /** Inventory: how many to keep on hand (bottles, kegs or cases). Below it, the order list says how many to buy. */
+  par?: number | null;
 }
 
 export type PriceItemInput = Omit<PriceItem, 'id'> & { id?: string };
@@ -54,6 +56,10 @@ export function validatePriceItem(input: PriceItemInput): string | null {
   if (input.pour_oz != null) {
     if (!Number.isFinite(input.pour_oz) || input.pour_oz <= 0) return 'Pour must be more than zero.';
     if (input.pour_oz > 64) return 'That pour looks too big (64 oz max).';
+  }
+  if (input.par != null) {
+    if (!Number.isFinite(input.par) || input.par < 0) return "Par can't be negative.";
+    if (input.par > 10000) return 'That par looks too high.';
   }
   return null;
 }
@@ -100,6 +106,7 @@ function toItem(row: Record<string, unknown>): PriceItem {
     // Left out (not null) when the database doesn't have these columns yet, so saving never sends them.
     ...('menu_price' in row ? { menu_price: numOrNull(row.menu_price) } : {}),
     ...('pour_oz' in row ? { pour_oz: numOrNull(row.pour_oz) } : {}),
+    ...('par' in row ? { par: numOrNull(row.par) } : {}),
   };
 }
 

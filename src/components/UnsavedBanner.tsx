@@ -61,7 +61,7 @@ export default function UnsavedBanner({ count }: { count: number }) {
           testIdPrefix="unsaved"
           autoFocus
           intro={<>Your email, and we&apos;ll send a link that saves your {bottles}.</>}
-          sentNote="Keep this tab open: your bottles move into your account when you open the link."
+          sentNote="Keep this tab open: your bottles are saved as soon as you sign in."
           onSent={() => setSent(true)}
         />
       )}

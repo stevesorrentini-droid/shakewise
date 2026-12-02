@@ -40,8 +40,14 @@ Confirm your email to start saving your prices and cocktails.
           </td>
         </tr>
         <tr>
+          <td style="padding:20px 32px 0 32px;">
+            <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#a39a88;">Opening this in a different app or on another device? Type this code in Shakewise instead:</p>
+            <p style="margin:10px 0 0 0;font-family:Menlo,Consolas,monospace;font-size:30px;line-height:1.2;font-weight:600;letter-spacing:8px;color:#efe6d2;">{{ .Token }}</p>
+          </td>
+        </tr>
+        <tr>
           <td style="padding:16px 32px 0 32px;">
-            <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#a39a88;">This link works once and expires in 1 hour. If the button doesn't work, copy this link into your browser:</p>
+            <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#a39a88;">The link and code work once and expire in 1 hour. If the button doesn't work, copy this link into your browser:</p>
             <p style="margin:8px 0 0 0;font-family:Menlo,Consolas,monospace;font-size:12px;line-height:1.5;word-break:break-all;"><a href="{{ .ConfirmationURL }}" target="_blank" style="color:#c2a061;text-decoration:underline;">{{ .ConfirmationURL }}</a></p>
           </td>
         </tr>

@@ -243,8 +243,10 @@ export function priceCheck(cost: number, target: number, sellPrice?: number): Pr
 
 // ---------- Display ----------
 
+/** $27.00; a negative amount reads −$2.64 (never "$-2.64"), and −0.001 rounds to $0.00. */
 export function formatMoney(value: number): string {
-  return `$${value.toFixed(2)}`;
+  const cents = Math.round(value * 100);
+  return cents < 0 ? `−$${(-cents / 100).toFixed(2)}` : `$${(cents / 100).toFixed(2)}`;
 }
 
 export function formatPct(fraction: number): string {

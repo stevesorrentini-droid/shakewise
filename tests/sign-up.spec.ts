@@ -9,17 +9,33 @@ import { mockPriceItems, openApp, ref, type Row } from './helpers';
 
 const USER_ID = '00000000-0000-0000-0000-000000000001';
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const GOOD_CODE = '482913';
+const USER = { id: USER_ID, aud: 'authenticated', role: 'authenticated', email: 'new@testbar.com', app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
+/** A session shaped like the real one (the access token is a JWT, which the library checks). */
+function session() {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const access_token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: USER_ID, exp, role: 'authenticated' })}.c2lnbmF0dXJl`;
+  return { access_token, refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: exp };
+}
 
 /** Fakes Supabase's sign-in server: the link request and the user lookup. */
-async function mockAuth(page: Page, otpRequests: string[] = []) {
+async function mockAuth(page: Page, otpRequests: string[] = [], codes: string[] = []) {
   await page.route(`https://${ref}.supabase.co/auth/v1/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/otp')) {
       otpRequests.push((route.request().postDataJSON() as { email: string }).email);
       return route.fulfill({ json: {} });
     }
+    if (url.pathname.endsWith('/verify') && route.request().method() === 'POST') {
+      const { token, email, type } = route.request().postDataJSON() as { token: string; email: string; type: string };
+      codes.push(`${email} ${token} ${type}`);
+      if (token !== GOOD_CODE) {
+        return route.fulfill({ status: 403, json: { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' } });
+      }
+      return route.fulfill({ json: { ...session(), user: USER } });
+    }
     if (url.pathname.endsWith('/user')) {
-      return route.fulfill({ json: { id: USER_ID, aud: 'authenticated', role: 'authenticated', email: 'new@testbar.com', app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() } });
+      return route.fulfill({ json: USER });
     }
     return route.fulfill({ status: 400, json: { error: 'unexpected call in test' } });
   });
@@ -28,9 +44,8 @@ async function mockAuth(page: Page, otpRequests: string[] = []) {
 
 /** Opens the emailed sign-in link, the way an email app does: in a new tab. */
 async function openEmailLink(page: Page) {
-  const exp = Math.floor(Date.now() / 1000) + 3600;
-  const token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: USER_ID, exp, role: 'authenticated' })}.c2lnbmF0dXJl`;
-  await page.goto(`/#access_token=${token}&expires_at=${exp}&expires_in=3600&refresh_token=r&token_type=bearer&type=magiclink`);
+  const { access_token, expires_at } = session();
+  await page.goto(`/#access_token=${access_token}&expires_at=${expires_at}&expires_in=3600&refresh_token=r&token_type=bearer&type=magiclink`);
 }
 
 async function addBottle(page: Page, name: string, cost: string) {
@@ -57,7 +72,7 @@ test.describe('Getting an email', () => {
     await page.getByTestId('unsaved-submit').click();
 
     await expect(page.getByTestId('unsaved-message')).toHaveText(
-      'Check new@testbar.com for your sign-in link. Keep this tab open: your bottles move into your account when you open the link.',
+      'Check new@testbar.com for your sign-in link. Keep this tab open: your bottles are saved as soon as you sign in.',
     );
     expect(otp).toEqual(['new@testbar.com']);
   });
@@ -101,6 +116,75 @@ test.describe('Getting an email', () => {
   });
 });
 
+test.describe('Signing in with the code (the link opened in another browser)', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  test('typing the emailed code in this tab signs in and saves the bottles here', async ({ page }) => {
+    const rows: Row[] = [];
+    const codes: string[] = [];
+    await mockAuth(page, [], codes);
+    await mockPriceItems(page, rows);
+    await openApp(page);
+    await addBottle(page, 'Buffalo Trace', '26.50');
+    await page.getByTestId('unsaved-sign-in').click();
+    await page.getByTestId('unsaved-email').fill('new@testbar.com');
+    await page.getByTestId('unsaved-submit').click();
+
+    await expect(page.getByTestId('unsaved-code')).toBeVisible();
+    await page.getByTestId('unsaved-code').fill('482 913'); // spaces, as people copy them
+    await page.getByTestId('unsaved-code-submit').click();
+
+    await expect(page.getByTestId('account-signed-in')).toContainText('new@testbar.com');
+    expect(codes).toEqual(['new@testbar.com 482913 email']);
+    await expect.poll(() => rows.map((r) => r.name)).toEqual(['Buffalo Trace']);
+    await expect(page.getByTestId('unsaved-banner')).toHaveCount(0);
+  });
+
+  test('a wrong or expired code says so and lets you try again', async ({ page }) => {
+    await mockAuth(page);
+    await mockPriceItems(page, []);
+    await openApp(page);
+    await page.getByTestId('sign-in-open').click();
+    await page.getByTestId('sign-in-email').fill('new@testbar.com');
+    await page.getByTestId('sign-in-submit').click();
+
+    await page.getByTestId('sign-in-code').fill('111111');
+    await page.getByTestId('sign-in-code-submit').click();
+    await expect(page.getByTestId('sign-in-code-error')).toHaveText(
+      'That code is wrong or has expired. Check the newest email, or send a new link.',
+    );
+
+    await page.getByTestId('sign-in-code').fill('12');
+    await page.getByTestId('sign-in-code-submit').click();
+    await expect(page.getByTestId('sign-in-code-error')).toHaveText('Enter the whole code from the email.');
+
+    await page.getByTestId('sign-in-code').fill('482913');
+    await page.getByTestId('sign-in-code-submit').click();
+    await expect(page.getByTestId('account-signed-in')).toBeVisible();
+  });
+
+  test('the menu report is sent from this tab after signing in with the code', async ({ page }) => {
+    await mockAuth(page);
+    await mockPriceItems(page, []);
+    const sent: string[] = [];
+    await page.route('**/api/report/menu', (route) => {
+      sent.push(route.request().headers()['authorization'] ?? '');
+      return route.fulfill({ json: { sentTo: 'new@testbar.com' } });
+    });
+    await openApp(page);
+    await page.getByTestId('tab-menu').click();
+    await page.getByTestId('menu-report-open').click();
+    await page.getByTestId('report-email').fill('new@testbar.com');
+    await page.getByTestId('report-submit').click();
+    await page.getByTestId('report-code').fill('482913');
+    await page.getByTestId('report-code-submit').click();
+
+    await expect(page.getByTestId('report-status')).toHaveText('Your menu report is on its way to new@testbar.com.');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatch(/^Bearer /);
+  });
+});
+
 test.describe('Email me this report', () => {
   test.skip(!ref, 'Supabase is not configured in .env.local');
 
@@ -125,7 +209,7 @@ test.describe('Email me this report', () => {
     await work.getByTestId('report-email').fill('new@testbar.com');
     await work.getByTestId('report-submit').click();
     await expect(work.getByTestId('report-message')).toHaveText(
-      'Check new@testbar.com for your sign-in link. Open it on this device and your report follows.',
+      'Check new@testbar.com for your sign-in link. Your report is sent as soon as you sign in.',
     );
 
     const link = await context.newPage();

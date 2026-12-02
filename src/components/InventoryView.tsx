@@ -1,0 +1,349 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { track } from '@/lib/analytics';
+import { PRO_PRICE_LABEL } from '@/lib/billing';
+import { formatMoney } from '@/lib/costing';
+import { countValue, type InventoryCount, type SaleLine } from '@/lib/inventory';
+import { deleteCount, listCounts, saveCount } from '@/lib/inventory-db';
+import type { PriceItem } from '@/lib/price-list';
+import { getSupabase } from '@/lib/supabase';
+import { useAuth } from './AuthProvider';
+import CountResults, { countDate } from './CountResults';
+import CountSheet, { draftLines, emptyEntry, type CountDraft } from './CountSheet';
+import SignInForm from './SignInForm';
+import { useCocktailStore } from './useCocktailStore';
+import { usePlan } from './usePlan';
+import { usePriceList } from './usePriceList';
+
+const WHAT_IT_DOES = [
+  'Count the bar in tenths, bottle by bottle, on your phone',
+  'See what your stock is worth, by category',
+  'Set pars and get an order list after every count',
+  'Variance: what went out vs what your sales explain',
+];
+
+/** Inventory: a Pro feature. Free for every signed-in account while billing is off. */
+export default function InventoryView() {
+  const { enabled, session } = useAuth();
+  const plan = usePlan();
+
+  return (
+    <section className="flex flex-col gap-6" data-testid="inventory-view">
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="font-serif text-3xl text-cream">Inventory</h2>
+          <span className="rounded-full border border-brass/50 px-3 py-0.5 text-xs text-brass" data-testid="inventory-plan">
+            {plan === 'beta' ? 'Pro · free during the beta' : 'Pro'}
+          </span>
+        </div>
+        <p className="mt-1 max-w-2xl text-sm text-muted">
+          Count what&apos;s on the shelf, see what it&apos;s worth, know what to order, and find where pours go missing.
+        </p>
+      </div>
+
+      {!enabled ? (
+        <p className="text-sm text-muted">Inventory needs accounts, which aren&apos;t set up on this copy of Shakewise.</p>
+      ) : !session ? (
+        <Locked reason="signin" />
+      ) : plan === 'loading' || plan === null ? (
+        <p className="text-sm text-muted">Checking your plan…</p>
+      ) : plan === 'free' ? (
+        <Locked reason="upgrade" />
+      ) : (
+        <Workspace userId={session.user.id} />
+      )}
+    </section>
+  );
+}
+
+/** Signed out, or signed in without Pro once billing is on: what inventory does, and the way in. */
+function Locked({ reason }: { reason: 'signin' | 'upgrade' }) {
+  const { session } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function upgrade() {
+    if (!session) return;
+    setBusy(true);
+    setError('');
+    track('upgrade_clicked', {});
+    try {
+      const res = await fetch('/api/billing/checkout', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } });
+      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok || !body.url) throw new Error(body.error ?? 'Something went wrong. Try again.');
+      window.location.assign(body.url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-5" data-testid="inventory-locked">
+      <ul className="flex flex-col gap-1.5 text-sm text-cream">
+        {WHAT_IT_DOES.map((t) => (
+          <li key={t}>· {t}</li>
+        ))}
+      </ul>
+      {reason === 'signin' ? (
+        <SignInForm
+          from="inventory"
+          testIdPrefix="inventory"
+          intro={<>Sign in to count inventory. It&apos;s part of Shakewise Pro, free during the beta.</>}
+          sentNote="Your bottles are ready to count as soon as you sign in."
+        />
+      ) : (
+        <div className="flex flex-col items-start gap-2">
+          <button
+            type="button"
+            onClick={() => void upgrade()}
+            disabled={busy}
+            className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
+            data-testid="inventory-upgrade"
+          >
+            {busy ? 'Opening checkout…' : `Upgrade to Pro · ${PRO_PRICE_LABEL}`}
+          </button>
+          {error && <p className="text-sm text-bad">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const DRAFT_KEY = (userId: string) => `shakewise.inventoryDraft.v1:${userId}`;
+
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Noon local time, so a date never shifts a day when shown in another time zone. */
+const dateToIso = (date: string) => new Date(`${date}T12:00:00`).toISOString();
+const isoToDate = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+function loadDraft(userId: string): CountDraft | null {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY(userId));
+    const parsed = raw ? (JSON.parse(raw) as CountDraft) : null;
+    return parsed && typeof parsed.date === 'string' && parsed.entries ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeDraft(userId: string, draft: CountDraft | null) {
+  try {
+    if (draft) window.localStorage.setItem(DRAFT_KEY(userId), JSON.stringify(draft));
+    else window.localStorage.removeItem(DRAFT_KEY(userId));
+  } catch {
+    // Storage blocked: the count still works until the page closes.
+  }
+}
+
+type Mode = { kind: 'home' } | { kind: 'counting' } | { kind: 'view'; id: string };
+
+function Workspace({ userId }: { userId: string }) {
+  const priceList = usePriceList();
+  const store = useCocktailStore();
+  const [counts, setCounts] = useState<InventoryCount[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraftState] = useState<CountDraft | null>(() => loadDraft(userId));
+  const [mode, setMode] = useState<Mode>({ kind: 'home' });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const setDraft = useCallback(
+    (next: CountDraft | null) => {
+      setDraftState(next);
+      storeDraft(userId, next);
+    },
+    [userId],
+  );
+
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db) return;
+    let cancelled = false;
+    listCounts(db)
+      .then((rows) => !cancelled && setCounts(rows))
+      .catch((e: Error) => !cancelled && setLoadError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  // Oldest first is easier to reason about for "the count before this one".
+  const byDate = useMemo(
+    () => [...(counts ?? [])].sort((a, b) => a.countedAt.localeCompare(b.countedAt)),
+    [counts],
+  );
+  const items = priceList.items;
+
+  function startCount() {
+    if (!draft) setDraft({ date: today(), note: '', entries: {} });
+    setSaveError(null);
+    setMode({ kind: 'counting' });
+    track('inventory_count_started', { items: items.length, resumed: Boolean(draft) });
+  }
+
+  function editCount(count: InventoryCount) {
+    setDraft({
+      date: isoToDate(count.countedAt),
+      note: count.note,
+      editingId: count.id,
+      entries: Object.fromEntries(
+        count.lines.map((l) => [l.itemId, { ...emptyEntry(), full: l.full ? String(l.full) : '', partial: l.partial, received: l.received ? String(l.received) : '' }]),
+      ),
+    });
+    setSaveError(null);
+    setMode({ kind: 'counting' });
+  }
+
+  async function save() {
+    const db = getSupabase();
+    if (!db || !draft) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const existing = draft.editingId ? (counts ?? []).find((c) => c.id === draft.editingId) : undefined;
+      const saved = await saveCount(db, {
+        id: draft.editingId,
+        countedAt: dateToIso(draft.date),
+        note: draft.note.trim(),
+        lines: draftLines(items, draft),
+        sales: existing?.sales ?? [],
+      });
+      setCounts((prev) => [saved, ...(prev ?? []).filter((c) => c.id !== saved.id)]);
+      setDraft(null);
+      setMode({ kind: 'view', id: saved.id });
+      track('inventory_count_saved', { items: saved.lines.length, edited: Boolean(draft.editingId) });
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : 'Could not save the count. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveSales(count: InventoryCount, sales: SaleLine[]) {
+    const db = getSupabase();
+    if (!db) throw new Error('Accounts are not available right now.');
+    const saved = await saveCount(db, { ...count, sales });
+    setCounts((prev) => (prev ?? []).map((c) => (c.id === saved.id ? saved : c)));
+    track('inventory_sales_saved', { drinks: sales.length });
+  }
+
+  async function remove(count: InventoryCount) {
+    const db = getSupabase();
+    if (!db) return;
+    await deleteCount(db, count.id);
+    setCounts((prev) => (prev ?? []).filter((c) => c.id !== count.id));
+    setMode({ kind: 'home' });
+  }
+
+  async function savePar(item: PriceItem, par: number | null) {
+    await priceList.save({ ...item, par });
+  }
+
+  if (loadError) return <p className="text-sm text-bad">{loadError}</p>;
+  if (counts === null || priceList.loading) return <p className="text-sm text-muted">Loading your counts…</p>;
+
+  if (items.length === 0) {
+    return (
+      <p className="rounded-xl border border-line bg-panel p-5 text-sm text-muted" data-testid="inventory-empty">
+        Inventory counts the bottles on your price list. Add them with <span className="text-cream">+ Add a bottle</span> or{' '}
+        <span className="text-cream">Scan an invoice</span>, then come back here.
+      </p>
+    );
+  }
+
+  if (mode.kind === 'counting' && draft) {
+    return (
+      <CountSheet
+        items={items}
+        draft={draft}
+        onChange={setDraft}
+        onSavePar={savePar}
+        onSave={() => void save()}
+        onCancel={() => {
+          setDraft(null);
+          setMode(draft.editingId ? { kind: 'view', id: draft.editingId } : { kind: 'home' });
+        }}
+        saving={saving}
+        error={saveError}
+      />
+    );
+  }
+
+  if (mode.kind === 'view') {
+    const index = byDate.findIndex((c) => c.id === mode.id);
+    const count = byDate[index];
+    if (count) {
+      return (
+        <div className="flex flex-col gap-4">
+          <button type="button" onClick={() => setMode({ kind: 'home' })} className="-my-1 w-fit py-1 text-sm text-brass hover:underline" data-testid="inventory-back">
+            ← All counts
+          </button>
+          <CountResults
+            key={count.id}
+            count={count}
+            previous={index > 0 ? byDate[index - 1] : null}
+            items={items}
+            cocktails={store.cocktails}
+            onSaveSales={(sales) => saveSales(count, sales)}
+            onEdit={() => editCount(count)}
+            onDelete={() => remove(count)}
+          />
+        </div>
+      );
+    }
+  }
+
+  const latest = byDate[byDate.length - 1];
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={startCount} className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink" data-testid="inventory-start">
+          {draft ? (draft.editingId ? 'Continue editing a count' : 'Continue your count') : 'Start a count'}
+        </button>
+        {draft && (
+          <span className="text-sm text-muted" data-testid="inventory-draft-note">
+            {Object.keys(draft.entries).length} bottles entered so far, kept on this device.
+          </span>
+        )}
+      </div>
+
+      {counts.length === 0 ? (
+        <p className="text-sm text-muted" data-testid="inventory-no-counts">
+          No counts yet. {items.length} bottles are on your list, ready to count.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-lg text-cream">Counts</h3>
+          <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
+            {[...byDate].reverse().map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => setMode({ kind: 'view', id: c.id })}
+                  className="flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left hover:bg-raised"
+                  data-testid="count-history-row"
+                >
+                  <span className="text-cream">
+                    {countDate(c.countedAt)}
+                    {c === latest && <span className="ml-2 text-xs text-brass">latest</span>}
+                    {c.note && <span className="block text-xs text-muted">{c.note}</span>}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-cream">{formatMoney(countValue(c.lines).total)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

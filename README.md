@@ -16,7 +16,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Price to a target** | Enter a target cost % and get the suggested price, rounded **up** to the next $0.25 so a drink never lands over target |
 | **Owner summary** | Plain-language result, e.g. *"At $6.00, Buffalo Trace runs 27.6%, over your 20% target. Raising it to $8.50 adds $2.50 per drink."* |
 | **Grouped by type** | Spirits, wine and sake each have their own tab, grouped by type (Bourbon, Tequila, Red, Sparkling, Junmai…), with type filters. *Built from tester feedback.* |
-| **Sign in with an email link** | No passwords |
+| **Sign in with an email link or code** | No passwords. The email also has a 6-digit code to type in, for when the link would open in a different browser (the Gmail app's own browser, another device) and lose the work in this tab. Templates: `supabase/email-templates/` |
 | **Price list, no login needed** | Add bottles and build your list without an account; it lasts while the tab is open. Signing in saves it: the bottles move into your account (keeping their links to cocktails) and stay private to it |
 | **Add a bottle** | Pick spirits, wine, sake or beer, then the type (or type your own), name, size and cost. Beer can be a draft keg or a case of bottles/cans |
 | **Linked cocktail specs** | Add bottles from your price list or the examples in one tap. Your own bottles stay linked, so a distributor price change reprices every cocktail that uses them. *Built from tester feedback.* |
@@ -26,18 +26,20 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Sign-up funnel** | The "Not saved yet" bar takes an email on the spot and warns before the tab is closed; PostHog tracks bar shown → email box opened → link requested → signed in, and which button each sign-up came from |
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
 | **Branded sign-in email** | Sent from `login@shakewise.app` through Resend (SPF, DKIM, DMARC; 10/10 on mail-tester) |
+| **Inventory (Pro)** | Count the bar bottle by bottle on a phone: full bottles plus tenths of the open one (kegs too; cases as full cases plus loose cans), with deliveries received. Shows stock value by category, an order list from par levels, and variance: what was used since the last count (start + received − end) next to what the drinks sold should have used, biggest dollar gap first. A half-done count is kept on the device. Free while billing is off; the database itself refuses new counts from non-Pro accounts once `app_settings.inventory_requires_pro` is switched on |
 | **Shakewise Pro (beta)** | Stripe subscription, $29/month per venue. Built and tested, but switched off: Pro is free during the beta |
 
 ## Testing
 
-**443 automated tests**, run with [Playwright](https://playwright.dev):
+**507 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 140 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 96 × 3 browsers = 288 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 156 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 112 × 3 browsers = 336 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 5 × 3 browsers = 15 | The real payment, invoice and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
+| Database rules | 1 script | Runs every migration on a local Postgres and acts as two signed-in users: nobody sees another account's counts, nobody can flip the Pro switch, and once it's on only Pro can save ([supabase/tests](supabase/tests/inventory_lock.sql)) |
 | Manual tests | 15 | Invoice scanning with the real AI: blurry, rotated, dim and multi-page invoices, with an answer key ([docs/manual-tests](docs/manual-tests/invoice-scanning.md)) |
 
 **How the tests are built**
@@ -107,7 +109,7 @@ tests/
 npm install
 npx playwright install        # test browsers
 npm run dev                   # http://localhost:3000
-npm test                      # all 443 tests
+npm test                      # all 507 tests
 npm run test:unit             # engine tests only (fast)
 npm run test:live             # smoke test the live site
 ```
@@ -120,7 +122,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
 NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=...
 ```
 
-Then run the `supabase/*.sql` files in order (001 to 008) in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
+Then run the `supabase/*.sql` files in order (001 to 009) in the Supabase SQL Editor. All three values are public browser keys; data is protected by row-level security, so each account can only read and change its own rows.
 
 ### Payments (Stripe)
 
@@ -139,6 +141,7 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - **Try it before launch:** open the site with `?billing=preview` (only your browser sees the Upgrade button; `?billing=off` hides it). Pay with Stripe's test card `4242 4242 4242 4242`.
 - **How it works:** Upgrade → `/api/billing/checkout` (checks the Supabase sign-in) → Stripe Checkout → Stripe calls `/api/stripe/webhook` (signature checked) → the `subscriptions` table → the app shows Pro. Signed-in users can only read their own subscription row; only the server can write it.
 - **Before real charges:** move Vercel to Pro (Hobby is non-commercial), switch to live Stripe keys, and set `NEXT_PUBLIC_BILLING_ENABLED=true`.
+- **Make inventory Pro-only** at the same time, in the Supabase SQL Editor: `update public.app_settings set inventory_requires_pro = true;` (the app locks it as soon as billing is on; this makes the database refuse it too).
 
 ## Roadmap
 
@@ -150,6 +153,8 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - [ ] Turn on paid plans once testers want them
 - [x] Invoice photo/PDF reading with a confirm step
 - [x] Menu check-up: grade every drink against its target, worst first, with a one-tap fix
+- [x] Inventory (Pro): counts in tenths, stock value, pars and order list, variance against drinks sold
+- [ ] Fill "received" from scanned invoices automatically
 
 ---
 

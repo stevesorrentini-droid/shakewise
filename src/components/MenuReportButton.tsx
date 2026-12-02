@@ -56,7 +56,7 @@ export default function MenuReportButton({ lines }: { lines: MenuLine[] }) {
           testIdPrefix="report"
           autoFocus
           intro={<>Where should we send it? You&apos;ll get a sign-in link first; open it and the report follows.</>}
-          sentNote="Open it on this device and your report follows."
+          sentNote="Your report is sent as soon as you sign in."
           onSent={() => {
             savePendingReport(reportInput(lines));
             track('menu_report_requested', { signed_in: false, lines: lines.length });

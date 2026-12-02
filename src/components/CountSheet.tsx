@@ -1,0 +1,304 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { formatMoney } from '@/lib/costing';
+import {
+  countsLooseUnits,
+  INVENTORY_CATEGORY_LABEL,
+  lineFor,
+  onHand,
+  TENTHS,
+  type CountLine,
+} from '@/lib/inventory';
+import { parseAmount } from '@/lib/parse';
+import type { PriceItem } from '@/lib/price-list';
+import { inputClass } from './ui';
+
+/** What's typed for one bottle while counting. Kept as text so half-typed numbers aren't lost. */
+export interface DraftEntry {
+  full: string;
+  partial: number;
+  received: string;
+}
+
+export interface CountDraft {
+  /** yyyy-mm-dd */
+  date: string;
+  note: string;
+  entries: Record<string, DraftEntry>;
+  /** Set when an existing count is being corrected. */
+  editingId?: string;
+}
+
+export const emptyEntry = (): DraftEntry => ({ full: '', partial: 0, received: '' });
+
+const small = 'w-full rounded-md border border-line bg-raised px-2 py-1.5 text-cream tabular-nums focus:border-brass focus:outline-none';
+
+/** Count lines from the draft, for every bottle on the list (an uncounted bottle counts as zero). */
+export function draftLines(items: PriceItem[], draft: CountDraft): CountLine[] {
+  return items.map((item) => {
+    const e = draft.entries[item.id] ?? emptyEntry();
+    return {
+      ...lineFor(item),
+      full: Math.max(0, Math.floor(parseAmount(e.full) ?? 0)),
+      partial: e.partial,
+      received: Math.max(0, parseAmount(e.received) ?? 0),
+    };
+  });
+}
+
+function sizeLabel(item: PriceItem): string {
+  if (item.format === 'keg') return 'keg';
+  if (item.format === 'case') return `case of ${item.units_per_case ?? '?'} × ${Math.round(item.size_ml)} ml`;
+  return `${Math.round(item.size_ml)} ml`;
+}
+
+/**
+ * The count: walk the bar and enter each bottle. Full ones by number, the open one in tenths
+ * (or loose cans for a case), plus anything delivered since the last count and the par level.
+ */
+export default function CountSheet({
+  items,
+  draft,
+  onChange,
+  onSavePar,
+  onSave,
+  onCancel,
+  saving,
+  error,
+}: {
+  items: PriceItem[];
+  draft: CountDraft;
+  onChange: (draft: CountDraft) => void;
+  onSavePar: (item: PriceItem, par: number | null) => Promise<void>;
+  onSave: () => void;
+  onCancel: () => void;
+  saving: boolean;
+  error: string | null;
+}) {
+  const [search, setSearch] = useState('');
+  const [parErrors, setParErrors] = useState<Record<string, string>>({});
+  const lines = useMemo(() => draftLines(items, draft), [items, draft]);
+  const total = lines.reduce((s, l) => s + onHand(l) * l.cost, 0);
+  const counted = Object.values(draft.entries).filter((e) => e.full !== '' || e.partial > 0).length;
+
+  const shown = items.filter((i) => !search.trim() || `${i.name} ${i.type}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const groups = (['spirit', 'wine', 'sake', 'beer'] as const)
+    .map((category) => ({ category, items: shown.filter((i) => i.category === category) }))
+    .filter((g) => g.items.length > 0);
+
+  function setEntry(id: string, patch: Partial<DraftEntry>) {
+    onChange({ ...draft, entries: { ...draft.entries, [id]: { ...(draft.entries[id] ?? emptyEntry()), ...patch } } });
+  }
+
+  function step(id: string, by: number) {
+    const now = Math.max(0, Math.floor(parseAmount(draft.entries[id]?.full ?? '') ?? 0));
+    setEntry(id, { full: String(Math.max(0, now + by)) });
+  }
+
+  async function savePar(item: PriceItem, text: string) {
+    const value = text.trim() === '' ? null : parseAmount(text);
+    if (value !== null && (value < 0 || !Number.isFinite(value))) {
+      setParErrors((p) => ({ ...p, [item.id]: 'Enter a number, like 3.' }));
+      return;
+    }
+    if ((item.par ?? null) === value) return;
+    try {
+      await onSavePar(item, value);
+      setParErrors((p) => {
+        const next = { ...p };
+        delete next[item.id];
+        return next;
+      });
+    } catch (e) {
+      setParErrors((p) => ({ ...p, [item.id]: e instanceof Error ? e.message : 'Could not save the par.' }));
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-5" data-testid="count-sheet">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Count date
+          <input
+            type="date"
+            className={inputClass + ' w-auto'}
+            value={draft.date}
+            onChange={(e) => onChange({ ...draft, date: e.target.value })}
+            data-testid="count-date"
+          />
+        </label>
+        <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-muted">
+          Find a bottle
+          <input
+            type="search"
+            enterKeyHint="search"
+            className={inputClass}
+            placeholder="e.g. tequila"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            data-testid="count-search"
+          />
+        </label>
+      </div>
+
+      <p className="text-sm text-muted">
+        Full bottles (or kegs, or cases), then how much of the open one is left. Uncounted bottles save as zero. Your count
+        is kept on this device until you save it.
+      </p>
+
+      {groups.map((g) => (
+        <div key={g.category} className="flex flex-col gap-2">
+          <h3 className="text-[11px] uppercase tracking-[0.2em] text-brass">{INVENTORY_CATEGORY_LABEL[g.category]}</h3>
+          {g.items.map((item) => {
+            const e = draft.entries[item.id] ?? emptyEntry();
+            const line = lines.find((l) => l.itemId === item.id)!;
+            const loose = countsLooseUnits(line);
+            return (
+              <div key={item.id} className="rounded-xl border border-line bg-panel p-3" data-testid="count-row" data-item={item.name}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="min-w-0 text-cream">
+                    {item.name}{' '}
+                    <span className="text-xs text-muted">
+                      {[item.type, sizeLabel(item)].filter(Boolean).join(' · ')} · {formatMoney(item.cost)}
+                    </span>
+                  </p>
+                  <p className="shrink-0 text-sm tabular-nums text-muted" data-testid="count-row-value">
+                    {formatMoney(onHand(line) * line.cost)}
+                  </p>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Full
+                    <div className="flex">
+                      <button
+                        type="button"
+                        onClick={() => step(item.id, -1)}
+                        className="rounded-l-md border border-line px-3 text-cream"
+                        aria-label={`One fewer ${item.name}`}
+                      >
+                        −
+                      </button>
+                      <input
+                        className="w-full min-w-0 border-y border-line bg-raised px-2 py-1.5 text-center tabular-nums text-cream focus:border-brass focus:outline-none"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={e.full}
+                        onChange={(ev) => setEntry(item.id, { full: ev.target.value.replace(/[^\d]/g, '') })}
+                        aria-label={`${item.name} full`}
+                        data-testid="count-full"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => step(item.id, 1)}
+                        className="rounded-r-md border border-line px-3 text-cream"
+                        aria-label={`One more ${item.name}`}
+                        data-testid="count-full-plus"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    {loose ? 'Loose cans' : 'Open one'}
+                    {loose ? (
+                      <input
+                        className={small}
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={e.partial ? String(e.partial) : ''}
+                        onChange={(ev) => setEntry(item.id, { partial: Math.min(Number(ev.target.value.replace(/[^\d]/g, '')) || 0, (item.units_per_case ?? 1) - 1) })}
+                        aria-label={`${item.name} loose cans`}
+                        data-testid="count-partial"
+                      />
+                    ) : (
+                      <select
+                        className={small}
+                        value={String(e.partial)}
+                        onChange={(ev) => setEntry(item.id, { partial: Number(ev.target.value) })}
+                        aria-label={`${item.name} open bottle`}
+                        data-testid="count-partial"
+                      >
+                        {TENTHS.map((t) => (
+                          <option key={t} value={String(t)}>
+                            {t === 0 ? 'None' : `${t * 10}/10`}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Received
+                    <input
+                      className={small}
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={e.received}
+                      onChange={(ev) => setEntry(item.id, { received: ev.target.value.replace(/[^\d.]/g, '') })}
+                      aria-label={`${item.name} received since last count`}
+                      data-testid="count-received"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Par
+                    <input
+                      className={small}
+                      inputMode="decimal"
+                      placeholder="—"
+                      defaultValue={item.par == null ? '' : String(item.par)}
+                      onBlur={(ev) => void savePar(item, ev.target.value)}
+                      aria-label={`${item.name} par`}
+                      data-testid="count-par"
+                    />
+                  </label>
+                </div>
+                {parErrors[item.id] && (
+                  <p className="mt-1 text-xs text-bad" data-testid="count-par-error">
+                    {parErrors[item.id]}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+
+      <label className="flex flex-col gap-1 text-xs text-muted">
+        Note (optional)
+        <input
+          className={inputClass}
+          maxLength={500}
+          placeholder="e.g. Sunday close, counted by Sam"
+          value={draft.note}
+          onChange={(e) => onChange({ ...draft, note: e.target.value })}
+          data-testid="count-note"
+        />
+      </label>
+
+      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-ink/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
+        <p className="text-sm text-muted">
+          {counted} of {items.length} counted · <span className="text-cream" data-testid="count-total">{formatMoney(total)}</span> on hand
+        </p>
+        <div className="flex gap-2">
+          <button type="button" onClick={onCancel} className="px-3 py-2 text-sm text-muted hover:text-cream" data-testid="count-cancel">
+            {draft.editingId ? 'Cancel' : 'Discard'}
+          </button>
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={saving || !draft.date}
+            className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
+            data-testid="count-save"
+          >
+            {saving ? 'Saving…' : draft.editingId ? 'Save changes' : 'Save count'}
+          </button>
+        </div>
+        {error && (
+          <p className="w-full text-sm text-bad" data-testid="count-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}

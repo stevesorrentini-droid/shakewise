@@ -9,6 +9,7 @@ import InvoiceScanner from './InvoiceScanner';
 import { usePriceList } from './usePriceList';
 import { useAuth } from './AuthProvider';
 import UnsavedBanner from './UnsavedBanner';
+import InventoryView from './InventoryView';
 import PendingReportSender from './PendingReportSender';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
@@ -40,6 +41,8 @@ const noSubscription = () => () => {};
 
 export default function Calculator() {
   const [tab, setTab] = useState<TabKey>('spirits');
+  // Costing (the calculators) or Inventory (a Pro feature).
+  const [view, setView] = useState<'costing' | 'inventory'>('costing');
   // false in the server's HTML, true once the page is interactive in the browser.
   // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
@@ -56,6 +59,8 @@ export default function Calculator() {
 
   function added(item: PriceItem) {
     setAdding(false);
+    // While counting inventory, a new bottle just joins the count sheet.
+    if (view === 'inventory') return;
     setJustAdded(item);
     setTab(TAB_FOR[item.category]);
   }
@@ -66,6 +71,31 @@ export default function Calculator() {
 
   return (
     <div className="flex flex-col gap-8" data-hydrated={hydrated ? 'true' : 'false'}>
+      <div className="-mb-2 grid grid-cols-2 rounded-full border border-line p-1 sm:w-fit" role="group" aria-label="Costing or inventory">
+        {(
+          [
+            ['costing', 'Costing'],
+            ['inventory', 'Inventory'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === key}
+            onClick={() => {
+              setView(key);
+              if (key === 'inventory') track('inventory_opened', { plan: priceList.signedIn ? 'signed_in' : 'signed_out' });
+            }}
+            className={
+              'rounded-full px-5 py-1.5 text-sm transition-colors ' + (view === key ? 'bg-brass text-ink' : 'text-muted hover:text-cream')
+            }
+            data-testid={`view-${key}`}
+          >
+            {label}
+            {key === 'inventory' && <span className={'ml-1.5 text-[10px] uppercase tracking-wider ' + (view === key ? 'text-ink/70' : 'text-brass')}>Pro</span>}
+          </button>
+        ))}
+      </div>
       <div className="-mb-4 flex flex-wrap justify-end gap-2">
         <button
           type="button"
@@ -95,35 +125,37 @@ export default function Calculator() {
       </div>
       <PendingReportSender />
       {priceList.unsaved && priceList.items.length > 0 && <UnsavedBanner count={priceList.items.length} />}
-      <nav className="flex gap-2 overflow-x-auto border-b border-line min-[360px]:gap-4 sm:gap-6" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => {
-              setTab(t.key);
-              setJustAdded(null);
-              track('calculator_tab_changed', { tab: t.key === 'cocktails' ? 'cocktail' : t.key });
-            }}
-            data-testid={t.testId}
-            className={
-              '-mb-px shrink-0 border-b-2 pb-3 text-sm transition-colors sm:tracking-wide ' +
-              (tab === t.key ? 'border-brass text-cream' : 'border-transparent text-muted hover:text-cream')
-            }
-          >
-            {'short' in t ? (
-              <>
-                <span className="sm:hidden">{t.short}</span>
-                <span className="hidden sm:inline">{t.label}</span>
-              </>
-            ) : (
-              t.label
-            )}
-          </button>
-        ))}
-      </nav>
+      {view === 'costing' && (
+        <nav className="flex gap-2 overflow-x-auto border-b border-line min-[360px]:gap-4 sm:gap-6" role="tablist">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => {
+                setTab(t.key);
+                setJustAdded(null);
+                track('calculator_tab_changed', { tab: t.key === 'cocktails' ? 'cocktail' : t.key });
+              }}
+              data-testid={t.testId}
+              className={
+                '-mb-px shrink-0 border-b-2 pb-3 text-sm transition-colors sm:tracking-wide ' +
+                (tab === t.key ? 'border-brass text-cream' : 'border-transparent text-muted hover:text-cream')
+              }
+            >
+              {'short' in t ? (
+                <>
+                  <span className="sm:hidden">{t.short}</span>
+                  <span className="hidden sm:inline">{t.label}</span>
+                </>
+              ) : (
+                t.label
+              )}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {priceList.notice && (
         <div className="-mt-4 flex items-start justify-between gap-3 rounded-md border border-warn/40 px-3 py-2 text-sm">
@@ -136,19 +168,21 @@ export default function Calculator() {
         </div>
       )}
 
+      {view === 'inventory' && <InventoryView />}
+
       {/* key= gives each category its own fresh calculator */}
-      {justAdded && (
+      {view === 'costing' && justAdded && (
         <p className="-mt-4 text-sm text-good" data-testid="add-bottle-success">
           Added {justAdded.name} to your {CATEGORY_LABELS[justAdded.category]} list.
         </p>
       )}
 
-      {tab === 'spirits' && <PourCalculator key={tabKey('spirit')} category="spirit" initialSaved={addedHere('spirit')} />}
-      {tab === 'wine' && <PourCalculator key={tabKey('wine')} category="wine" initialSaved={addedHere('wine')} />}
-      {tab === 'sake' && <PourCalculator key={tabKey('sake')} category="sake" initialSaved={addedHere('sake')} />}
-      {tab === 'beer' && <BeerCalculator key={tabKey('beer')} initialSaved={addedHere('beer')} />}
-      {tab === 'cocktails' && <CocktailCalculator />}
-      {tab === 'menu' && <MenuCheck />}
+      {view === 'costing' && tab === 'spirits' && <PourCalculator key={tabKey('spirit')} category="spirit" initialSaved={addedHere('spirit')} />}
+      {view === 'costing' && tab === 'wine' && <PourCalculator key={tabKey('wine')} category="wine" initialSaved={addedHere('wine')} />}
+      {view === 'costing' && tab === 'sake' && <PourCalculator key={tabKey('sake')} category="sake" initialSaved={addedHere('sake')} />}
+      {view === 'costing' && tab === 'beer' && <BeerCalculator key={tabKey('beer')} initialSaved={addedHere('beer')} />}
+      {view === 'costing' && tab === 'cocktails' && <CocktailCalculator />}
+      {view === 'costing' && tab === 'menu' && <MenuCheck />}
 
       {scanning && <InvoiceScanner onClose={() => setScanning(false)} />}
       {adding && <AddBottleDialog initialCategory={CATEGORY_FOR[tab]} onClose={() => setAdding(false)} onSaved={added} />}
