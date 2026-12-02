@@ -1,0 +1,13 @@
+Menu Group,Item,Qty Sold,Gross Sales,Discounts,Net Sales
+Cocktails,House Old Fash,42,$588.00,$0.00,$588.00
+Cocktails,OF - Happy Hour,12,$120.00,$0.00,$120.00
+Cocktails,Negroni,17,$221.00,$13.00,$208.00
+Cocktails Total,,71,$929.00,$13.00,$916.00
+Spirits,BT Neat,20,$240.00,$0.00,$240.00
+Spirits,Titos Soda,31,$341.00,$0.00,$341.00
+Beer,Modelo Draft,58,$406.00,$0.00,$406.00
+Beer,Miller Lite,40,$200.00,$0.00,$200.00
+Food,Wings,30,$390.00,$0.00,$390.00
+Food,Fries,22,$154.00,$0.00,$154.00
+Comps,House Old Fash (comp),-2,-$28.00,$0.00,-$28.00
+Grand Total,,267,$3540.00,$13.00,$3527.00

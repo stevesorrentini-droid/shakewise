@@ -3,23 +3,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { track } from '@/lib/analytics';
 import {
-  csvToText,
   importFileKind,
   MAX_IMPORT_ROWS,
-  MAX_IMPORT_TEXT,
   NEEDS_PRO_IMPORT_MESSAGE,
   OLD_EXCEL_MESSAGE,
   parseGoogleLink,
   ROWS_PER_PART,
-  sheetsToText,
   UNSUPPORTED_FILE_MESSAGE,
-  type SpreadsheetKind,
 } from '@/lib/bottle-import';
 import { startCheckout } from '@/lib/checkout';
 import { listAccountCocktails, withoutExample, type SavedCocktail } from '@/lib/cocktails';
 import { applyUpdates, priceRiseReport, type PriceAlertReport } from '@/lib/price-alerts';
 import { getSupabase } from '@/lib/supabase';
 import { recordDeliveries } from '@/lib/deliveries';
+import { spreadsheetText } from '@/lib/spreadsheet-text';
 import { formatMoney } from '@/lib/costing';
 import {
   findMatch,
@@ -126,26 +123,6 @@ async function prepareFile(file: File, mode: Mode): Promise<{ blob: Blob; name: 
     return { blob, name: mode === 'import' ? 'bottle-list.jpg' : 'invoice.jpg' };
   } catch {
     return { error: "That photo format can't be opened here. Try a JPG or PNG, or the PDF." };
-  }
-}
-
-/** A spreadsheet becomes text in the browser: the file never leaves as-is, and Excel needs no server reader. */
-async function spreadsheetText(file: File, kind: SpreadsheetKind): Promise<string | { error: string }> {
-  try {
-    const text =
-      kind === 'csv'
-        ? csvToText(await file.text(), file.name.replace(/\.[^.]+$/, '') || 'Sheet')
-        : sheetsToText(await (await import('read-excel-file/browser')).default(file));
-    if (!text) return { error: 'That file looks empty. Check it has your bottles in it.' };
-    if (text.length > MAX_IMPORT_TEXT) return { error: 'That spreadsheet is too big. Delete tabs or columns you don’t need and try again.' };
-    return text;
-  } catch {
-    return {
-      error:
-        kind === 'csv'
-          ? 'That CSV couldn’t be opened. Try exporting it again.'
-          : 'That Excel file couldn’t be opened. Try saving it again, or export it as CSV.',
-    };
   }
 }
 

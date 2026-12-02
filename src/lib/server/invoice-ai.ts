@@ -125,6 +125,60 @@ export async function readBottleListWithAI(ai: Anthropic, input: BottleListInput
   return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);
 }
 
+const SALES_SYSTEM = `You read a bar or restaurant's POS sales report (a product mix or item sales report from Toast, Square, Clover, Lightspeed or similar) and list how many of each drink item sold. Then match each one to the bar's own drinks.
+
+Rules:
+- One entry per item sold. sold is the COUNT of items sold (the quantity or "qty sold" column), never a dollar amount. If only dollars are shown, skip the item.
+- Skip food, merchandise, gift cards, category and group subtotals, grand totals, discounts, comps, taxes, tips, service charges, voids and refunds.
+- Modifiers that are a whole drink choice (e.g. "Tito's" under "Vodka Soda") are their own item only when the report counts them separately.
+- name: the item exactly as printed on the report.
+- match: the key of the bar's drink this item clearly is, from the list below. Abbreviations and short names count ("OF" or "Old Fash" is the Old Fashioned; "Tito's" or "Titos Soda" is the Tito's pour when it's listed "on its own"). Use an empty string when it's not on the list or you're not sure. Never invent a key.
+- note: a few plain words when something is unclear (e.g. "two drinks could match", "quantity hard to read"). Empty otherwise.`;
+
+const SALES_SCHEMA = {
+  type: 'object',
+  properties: {
+    lines: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          sold: { type: 'number' },
+          match: { type: 'string' },
+          note: { type: 'string' },
+        },
+        required: ['name', 'sold', 'match', 'note'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['lines'],
+  additionalProperties: false,
+} as const;
+
+/** Reads one sales report, or one part of a long one, and matches its items to the bar's drinks. */
+export async function readSalesWithAI(ai: Anthropic, input: BottleListInput, drinkList: string, maxTokens = 12000): Promise<unknown> {
+  const listText = `The bar's drinks (key | name | kind):\n${drinkList || '(none yet)'}`;
+  const content =
+    input.kind === 'text'
+      ? [{ type: 'text' as const, text: `${listText}\n\nThe sales report as spreadsheet text (CSV, one row per line):\n\n${input.text}` }]
+      : [
+          input.mediaType === 'application/pdf'
+            ? ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: input.base64 } } as const)
+            : ({ type: 'image', source: { type: 'base64', media_type: input.mediaType, data: input.base64 } } as const),
+          { type: 'text' as const, text: `${listText}\n\nRead this sales report.` },
+        ];
+  const message = await ai.messages.create({
+    model: process.env.INVOICE_AI_MODEL || DEFAULT_INVOICE_MODEL,
+    max_tokens: maxTokens,
+    system: SALES_SYSTEM,
+    output_config: { format: { type: 'json_schema', schema: SALES_SCHEMA } },
+    messages: [{ role: 'user', content }],
+  });
+  return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);
+}
+
 export async function readInvoiceWithAI(
   ai: Anthropic,
   file: { base64: string; mediaType: InvoiceMediaType },

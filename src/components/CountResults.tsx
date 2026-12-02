@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { SavedCocktail } from '@/lib/cocktails';
+import SalesUpload from './SalesUpload';
 import { formatMoney, formatPct } from '@/lib/costing';
 import {
   countValue,
@@ -197,6 +198,13 @@ export default function CountResults({
                 Drinks sold since {countDate(previous.countedAt)} {count.sales.length > 0 ? `(${count.sales.length} entered)` : ''}
               </summary>
               <p className="mt-2 text-xs text-muted">From your POS sales report. Cocktails count the bottles linked in their spec.</p>
+              <SalesUpload
+                drinks={drinks}
+                onApply={(fromReport) => {
+                  setSold(Object.fromEntries(Object.entries(fromReport).map(([key, n]) => [key, String(n)])));
+                  setSalesState({ kind: 'idle', text: undefined });
+                }}
+              />
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {drinks.map((d) => (
                   <label key={d.key} className="flex items-center justify-between gap-3 text-sm">
