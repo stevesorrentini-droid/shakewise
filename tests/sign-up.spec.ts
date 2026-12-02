@@ -163,6 +163,29 @@ test.describe('Signing in with the code (the link opened in another browser)', (
     await expect(page.getByTestId('account-signed-in')).toBeVisible();
   });
 
+  test('Import bottle list, signed out: sign in with the code inside the dialog, then the file picker appears', async ({ page }) => {
+    const otp: string[] = [];
+    const codes: string[] = [];
+    await mockAuth(page, otp, codes);
+    await mockPriceItems(page, []);
+    await openApp(page);
+
+    await page.getByTestId('import-open').click();
+    await page.getByTestId('import-sign-in-email').fill('new@testbar.com');
+    await page.getByTestId('import-sign-in-submit').click();
+    await expect(page.getByTestId('import-sign-in-message')).toHaveText(
+      'Check new@testbar.com for your sign-in link. Enter the code from the email below to carry on here.',
+    );
+    await page.getByTestId('import-sign-in-code').fill('482913');
+    await page.getByTestId('import-sign-in-code-submit').click();
+
+    await expect(page.getByTestId('import-choose')).toBeVisible();
+    await expect(page.getByTestId('import-signed-out')).toHaveCount(0);
+    await expect(page.getByTestId('account-signed-in')).toContainText('new@testbar.com');
+    expect(otp).toEqual(['new@testbar.com']);
+    expect(codes).toEqual(['new@testbar.com 482913 email']);
+  });
+
   test('the menu report is sent from this tab after signing in with the code', async ({ page }) => {
     await mockAuth(page);
     await mockPriceItems(page, []);

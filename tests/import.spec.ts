@@ -292,13 +292,18 @@ test.describe('Import your bottle list', () => {
     await expect(page.getByTestId('invoice-link')).toHaveCount(0);
   });
 
-  test('signed out, the button is shown with its Pro tag and opens sign-in', async ({ page }) => {
+  test('signed out, the button is shown with its Pro tag, and the dialog opens asking for an email (a tap that changed only the header lost a visitor)', async ({ page }) => {
     await openApp(page);
     await expect(page.getByTestId('import-open')).toContainText('Import bottle list');
     await expect(page.getByTestId('import-open')).toContainText('Pro');
     await page.getByTestId('import-open').click();
-    await expect(page.getByTestId('sign-in-email')).toBeFocused();
-    await expect(page.getByTestId('import-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('import-dialog')).toContainText('Import your bottle list');
+    await expect(page.getByTestId('import-signed-out')).toContainText('Sign in to import your bottle list.');
+    await expect(page.getByTestId('import-sign-in-email')).toBeFocused();
+    await expect(page.getByTestId('import-choose')).toHaveCount(0);
+    await expect(page.getByTestId('import-link')).toHaveCount(0);
+    // The header's own sign-in button is left alone.
+    await expect(page.getByTestId('sign-in-open')).toBeVisible();
   });
 
   test('importing requires signing in', async ({ request }) => {

@@ -216,10 +216,11 @@ test.describe('Scan an invoice', () => {
     );
   });
 
-  test('signed out, Scan an invoice opens sign-in instead (reading costs AI time)', async ({ page }) => {
+  test('signed out, Scan an invoice opens and asks for an email first (reading costs AI time)', async ({ page }) => {
     await openApp(page);
     await page.getByTestId('invoice-open').click();
-    await expect(page.getByTestId('sign-in-email')).toBeFocused();
+    await expect(page.getByTestId('invoice-signed-out')).toContainText('Sign in to scan invoices.');
+    await expect(page.getByTestId('invoice-sign-in-email')).toBeFocused();
     await expect(page.getByTestId('invoice-file')).toHaveCount(0);
   });
   test('reading an invoice requires signing in', async ({ request }) => {

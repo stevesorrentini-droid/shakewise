@@ -7,7 +7,6 @@ import type { PriceCategory, PriceItem } from '@/lib/price-list';
 import AddBottleDialog from './AddBottleDialog';
 import InvoiceScanner from './InvoiceScanner';
 import { usePriceList } from './usePriceList';
-import { useAuth } from './AuthProvider';
 import UnsavedBanner from './UnsavedBanner';
 import InventoryView from './InventoryView';
 import PendingReportSender from './PendingReportSender';
@@ -48,7 +47,6 @@ export default function Calculator() {
   // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   const priceList = usePriceList();
-  const { openSignIn } = useAuth();
   const [adding, setAdding] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -104,13 +102,12 @@ export default function Calculator() {
         <button
           type="button"
           onClick={() => {
-            // Pro, but shown to everyone. Signed out, it opens sign-in; on the free plan the dialog offers the upgrade.
+            // Pro, but shown to everyone. The dialog always opens, so the tap visibly does something:
+            // signed out, it explains importing and asks for an email; on the free plan it offers the upgrade.
             if (!priceList.signedIn) {
               track('bottle_import_locked', { reason: 'signed_out' });
-              openSignIn('bottle_import');
-              return;
-            }
-            if (plan === 'free') track('bottle_import_locked', { reason: 'not_pro' });
+              track('sign_in_opened', { from: 'bottle_import' });
+            } else if (plan === 'free') track('bottle_import_locked', { reason: 'not_pro' });
             setImporting(true);
             track('bottle_import_opened', { plan: plan ?? 'signed_out' });
           }}
@@ -124,11 +121,8 @@ export default function Calculator() {
         <button
           type="button"
           onClick={() => {
-            // Reading an invoice costs AI time, so it needs an account. Signed out, this opens sign-in.
-            if (!priceList.signedIn) {
-              openSignIn('invoice_scan');
-              return;
-            }
+            // Reading an invoice costs AI time, so it needs an account. Signed out, the dialog asks for an email.
+            if (!priceList.signedIn) track('sign_in_opened', { from: 'invoice_scan' });
             setScanning(true);
             track('invoice_scan_opened', { from_tab: tab });
           }}

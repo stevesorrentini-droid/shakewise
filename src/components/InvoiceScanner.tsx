@@ -31,6 +31,7 @@ import { KEG_OPTIONS } from '@/lib/bottle-types';
 import { validatePriceItem, type PriceFormat } from '@/lib/price-list';
 import { useAuth } from './AuthProvider';
 import { AmountInput, inputClass } from './ui';
+import SignInForm from './SignInForm';
 import { usePlan } from './usePlan';
 import { usePriceList } from './usePriceList';
 
@@ -138,7 +139,7 @@ async function spreadsheetText(file: File, kind: SpreadsheetKind): Promise<strin
  * before anything is saved to the price list. Importing is a Pro feature.
  */
 export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose: () => void; mode?: Mode }) {
-  const { session } = useAuth();
+  const { session, enabled } = useAuth();
   const priceList = usePriceList();
   const plan = usePlan();
   const copy = COPY[mode];
@@ -147,6 +148,8 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   const [link, setLink] = useState('');
   const [upgrading, setUpgrading] = useState(false);
   const locked = mode === 'import' && plan === 'free';
+  // Signed out, the dialog still opens (a tap that seems to do nothing loses people): it asks for an email first.
+  const signedOut = !session;
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -324,7 +327,26 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5 sm:px-6">
-          {step.kind === 'pick' && (locked || step.needsPro) && (
+          {step.kind === 'pick' && signedOut && (
+            <div className="flex flex-col gap-3" data-testid={t('signed-out')}>
+              <p className="text-cream">
+                {mode === 'import' ? 'Sign in to import your bottle list.' : 'Sign in to scan invoices.'}
+              </p>
+              {enabled ? (
+                <SignInForm
+                  from={mode === 'import' ? 'bottle_import' : 'invoice_scan'}
+                  testIdPrefix={t('sign-in')}
+                  autoFocus
+                  intro={<>No password: we email you a link and a 6-digit code. Enter the code here and you can upload right away.</>}
+                  sentNote="Enter the code from the email below to carry on here."
+                />
+              ) : (
+                <p className="text-sm text-muted">Accounts aren&apos;t set up on this site yet.</p>
+              )}
+            </div>
+          )}
+
+          {step.kind === 'pick' && !signedOut && (locked || step.needsPro) && (
             <div className="flex flex-col items-start gap-3 rounded-xl border border-brass/40 p-4" data-testid={t('locked')}>
               <p className="text-cream">
                 {mode === 'import' ? 'Importing a bottle list' : 'This'} is part of Shakewise Pro.
@@ -349,7 +371,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
             </div>
           )}
 
-          {step.kind === 'pick' && !(locked || step.needsPro) && (
+          {step.kind === 'pick' && !signedOut && !(locked || step.needsPro) && (
             <div className="flex flex-col gap-3">
               <input
                 ref={fileInput}

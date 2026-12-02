@@ -108,6 +108,14 @@ for (const screen of SCREENS) {
       expect(await phoneProblems(page), 'import review').toEqual([]);
     });
 
+    test('signed out, Import bottle list opens a sign-in that fits, with an email field that doesn\'t zoom', async ({ page }) => {
+      await openApp(page);
+      await page.getByTestId('import-open').click();
+      await expect(page.getByTestId('import-sign-in-email')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('import-sign-in-submit')).toBeInViewport({ ratio: 1 });
+      expect(await phoneProblems(page), 'signed-out import').toEqual([]);
+    });
+
     test('all six tabs show without swiping', async ({ page }) => {
       await openApp(page);
       const bar = (await page.getByRole('tablist').boundingBox())!;
