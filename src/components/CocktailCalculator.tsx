@@ -38,7 +38,8 @@ const fieldClass = inputClass.replace('w-full ', '');
 const ROW_GRID = 'xl:grid-cols-[minmax(0,1fr)_160px_280px_64px_24px] xl:gap-2';
 
 /**
- * The bottles you can add to a spec: your price list first, then the examples.
+ * The bottles you can add to a spec: your price list first, then examples for the
+ * categories where you have no bottles of your own yet.
  * Option values are "mine:<id>" or "example:<id>".
  */
 function BottleOptions({ mine }: { mine: PriceItem[] }) {
@@ -58,6 +59,8 @@ function BottleOptions({ mine }: { mine: PriceItem[] }) {
         );
       })}
       {CATEGORIES.map((cat) => {
+        // Your own bottles in a category replace its examples.
+        if (mine.some((item) => item.category === cat)) return null;
         const options = SAMPLE_BOTTLES.filter((b) => b.category === cat);
         if (options.length === 0) return null;
         return (

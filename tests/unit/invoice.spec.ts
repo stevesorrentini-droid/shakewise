@@ -7,11 +7,13 @@ import {
   nameKey,
   parseMoney,
   parseSizeMl,
+  snapKegSize,
   summaryText,
   toPriceItemInput,
 } from '../../src/lib/invoice';
 import { INVOICE_SCHEMA, invoiceFromResponse } from '../../src/lib/server/invoice-ai';
 import type { PriceItem } from '../../src/lib/price-list';
+import { KEG_OPTIONS } from '../../src/lib/bottle-types';
 
 const saved = (o: Partial<PriceItem>): PriceItem => ({
   id: 'bt',
@@ -61,6 +63,43 @@ test.describe('Cleaning what the AI read', () => {
     const line = cleanLine({ name: 'Lager', category: 'beer', size_ml: 355, format: 'case', price: 30 })!;
     expect(line).toMatchObject({ format: 'case', cost: 30, units_per_case: null, include: false });
     expect(line.note).toContain('Enter how many cans or bottles are in the case.');
+  });
+
+  test('a keg read as a case ("Pack: 1/6 bbl" on a bar\'s sheet) is saved as a keg (it was left unticked)', () => {
+    const line = cleanLine({ name: 'Lagunitas IPA', category: 'beer', type: 'IPA', size_ml: 19534.43, format: 'case', units_per_case: null, price: 98 })!;
+    expect(line).toMatchObject({ format: 'keg', size_ml: KEG_OPTIONS[2].ml, units_per_case: null, cost: 98, include: true, note: '' });
+    // Same when the size comes as text, or the AI called it a bottle.
+    expect(cleanLine({ name: 'Modelo', category: 'beer', size: '1/2 bbl', format: 'bottle', price: 189 })).toMatchObject({
+      format: 'keg',
+      size_ml: KEG_OPTIONS[0].ml,
+      include: true,
+    });
+  });
+
+  test('a real case with its count stays a case, even if its size looks big', () => {
+    expect(cleanLine({ name: 'Miller Lite', category: 'beer', size_ml: 355, format: 'case', units_per_case: 24, price: 28 })).toMatchObject({
+      format: 'case',
+      units_per_case: 24,
+      include: true,
+    });
+    expect(cleanLine({ name: 'Odd', category: 'beer', size_ml: 8520, format: 'case', units_per_case: 24, price: 28 })).toMatchObject({ format: 'case' });
+  });
+
+  test('only beer becomes a keg: a 5 L box of wine stays a bottle', () => {
+    expect(cleanLine({ name: 'Franzia', category: 'wine', size_ml: 5000, format: 'bottle', price: 18 })).toMatchObject({ format: 'bottle', size_ml: 5000 });
+  });
+
+  test('a keg with no size asks for one of the three keg sizes', () => {
+    const line = cleanLine({ name: 'Guinness', category: 'beer', size_ml: null, format: 'keg', price: 210 })!;
+    expect(line).toMatchObject({ format: 'keg', size_ml: null, include: false });
+    expect(line.note).toBe('Pick the keg size: 1/2, 1/4 or 1/6 barrel.');
+  });
+
+  test('keg sizes close to a standard keg snap to it; others are kept', () => {
+    expect(snapKegSize(58673.84)).toBe(KEG_OPTIONS[0].ml);
+    expect(snapKegSize(19534.43)).toBe(KEG_OPTIONS[2].ml);
+    expect(snapKegSize(30000)).toBe(30000); // a 30 L European keg
+    expect(snapKegSize(null)).toBeNull();
   });
 
   test('wine by the case with no bottle count is not saved at the case price (it was 12x too high)', () => {

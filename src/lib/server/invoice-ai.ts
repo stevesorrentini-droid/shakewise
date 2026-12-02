@@ -25,7 +25,7 @@ Rules:
 - category: spirit, wine, sake, beer, or other (mixers, syrups, garnish, non-drinks, fees).
 - type: the style a bar groups it by, e.g. Bourbon, Tequila, Gin, Red, White, Sparkling, Junmai, IPA, Lager. Empty if unknown.
 - size_ml: size of ONE bottle or can in millilitres (1.75L = 1750, 1L = 1000, 12 oz = 355). For a keg, the keg size (1/2 bbl = 58673.84, 1/4 bbl = 29336.92, 1/6 bbl = 19534.43).
-- format: "keg" for draft kegs; "case" for beer bought as a case/pack of cans or bottles; otherwise "bottle".
+- format: "keg" for draft kegs, including any size written as a barrel fraction (1/2 bbl, 1/4 bbl, 1/6 bbl, half barrel, quarter barrel, sixtel) or as 20L/30L/50L, even when it sits in a column named Pack or Case. "case" only for beer bought as a case/pack of cans or bottles. Otherwise "bottle".
 - price: for format "bottle", the price of ONE bottle (if only a case price is shown, divide by the bottles per case). For "case", the price of the whole case. For "keg", the price of one keg. Use the price after any line discount, before tax and deposits. A plain number, no $ sign.
 - units_per_case: bottles or cans per case, only for format "case".
 - quantity: how many were ordered (bottles, cases or kegs), if shown.
@@ -89,7 +89,7 @@ Rules:
 - category: spirit, wine, sake, beer, or other (mixers, syrups, juice, garnish, supplies, food, anything not a drink). Use section headings for context: a row under "Vodka" is a spirit.
 - type: the style a bar groups it by, e.g. Bourbon, Tequila, Gin, Vodka, Red, White, Sparkling, Junmai, IPA, Lager. Use the list's own section or category column when it has one. Empty if unknown.
 - size_ml: size of ONE bottle or can in millilitres (1.75L = 1750, 1L = 1000, 750 = 750, 12 oz = 355). For a keg, the keg size (1/2 bbl = 58673.84, 1/4 bbl = 29336.92, 1/6 bbl = 19534.43).
-- format: "keg" for draft kegs; "case" for beer kept as a case/pack of cans or bottles; otherwise "bottle".
+- format: "keg" for draft kegs, including any size written as a barrel fraction (1/2 bbl, 1/4 bbl, 1/6 bbl, half barrel, quarter barrel, sixtel) or as 20L/30L/50L, even when it sits in a column named Pack or Case. "case" only for beer kept as a case/pack of cans or bottles, with units_per_case set to the count. Otherwise "bottle".
 - price: what the bar PAYS (cost, unit cost, bottle cost, wholesale), never the menu or selling price. If a row shows both, use the cost. For format "bottle", the cost of ONE bottle (if only a case cost is shown, divide by the bottles per case). For "case", the whole case. For "keg", one keg. A plain number, no $ sign.
 - units_per_case: bottles or cans per case, only for format "case".
 - quantity: how many are on hand or counted, if the list shows it.

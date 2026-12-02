@@ -56,8 +56,13 @@ function sizeLabel(ml: number): string {
 export default function PourCalculator({ category, initialSaved }: { category: BottleCategory; initialSaved?: PriceItem }) {
   const inCategory = bottlesIn(category);
   const copy = COPY[category];
+  const priceList = usePriceList();
+  const mine = priceList.items.filter((i) => i.category === category && i.format === 'bottle').map(fromSaved);
+  // Once you have bottles of your own here (added, imported or scanned), the examples step aside.
+  const hasMine = mine.length > 0;
+  const examples = hasMine ? [] : inCategory;
   const first = inCategory[0];
-  const start: Bottle = initialSaved ? fromSaved(initialSaved) : first;
+  const start: Bottle = initialSaved ? fromSaved(initialSaved) : (mine[0] ?? first);
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
@@ -65,8 +70,6 @@ export default function PourCalculator({ category, initialSaved }: { category: B
   const [saveName, setSaveName] = useState(start.name);
   const [saveType, setSaveType] = useState(start.type);
   const [saveState, setSaveState] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; message?: string }>({ kind: 'idle' });
-  const priceList = usePriceList();
-  const mine = priceList.items.filter((i) => i.category === category && i.format === 'bottle').map(fromSaved);
   const [bottleCost, setBottleCost] = useState(String(start.cost));
   const [sizeMl, setSizeMl] = useState(start.sizeMl);
   const [pourOz, setPourOz] = useState(String(DEFAULT_POUR_OZ[category]));
@@ -74,7 +77,8 @@ export default function PourCalculator({ category, initialSaved }: { category: B
   const [targetPct, setTargetPct] = useState(String(DEFAULT_TARGETS[category] * 100));
   const [sellPrice, setSellPrice] = useState('');
 
-  function choose(bottle: Bottle) {
+  /** Puts a bottle on screen with its own size, cost and defaults. */
+  function show(bottle: Bottle) {
     setSelected(bottle);
     setSaveName(bottle.name);
     setSaveType(bottle.type);
@@ -84,8 +88,17 @@ export default function PourCalculator({ category, initialSaved }: { category: B
     setPourOz(String(DEFAULT_POUR_OZ[bottle.category]));
     setTargetPct(String(DEFAULT_TARGETS[bottle.category] * 100));
     setSellPrice('');
+  }
+
+  function choose(bottle: Bottle) {
+    show(bottle);
     track('bottle_selected', { bottle_id: bottle.id, bottle_type: bottle.type, category: bottle.category });
   }
+
+  // An example is on screen but your own bottles just arrived (signed in, or the list loaded):
+  // switch to your first bottle, since the examples are hidden now. Never mid-save, when the
+  // bottle being saved is about to become the selection.
+  if (hasMine && !selected.savedId && saveState.kind !== 'saving') show(mine[0]);
 
   function filterType(type: string | null) {
     setTypeFilter(type);
@@ -109,9 +122,9 @@ export default function PourCalculator({ category, initialSaved }: { category: B
     pours?.error ??
     null;
 
-  const types = typesOf([...mine, ...inCategory]);
+  const types = typesOf([...mine, ...examples]);
   const keep = (b: SampleBottle) => typeFilter === null || b.type === typeFilter;
-  const matches = searchBottles(query, inCategory).filter(keep);
+  const matches = searchBottles(query, examples).filter(keep);
   const groups = groupByType(matches);
   const myGroups = groupByType(searchBottles(query, mine).filter(keep));
 
@@ -147,7 +160,8 @@ export default function PourCalculator({ category, initialSaved }: { category: B
     if (!item) return;
     try {
       await priceList.remove(item);
-      choose(first);
+      // Your next bottle, or an example once the last one of yours is gone.
+      choose(mine.find((b) => b.savedId !== item.id) ?? first);
     } catch (e) {
       setSaveState({ kind: 'error', message: e instanceof Error ? e.message : 'Could not delete. Try again.' });
     }
@@ -223,7 +237,7 @@ export default function PourCalculator({ category, initialSaved }: { category: B
                 <ul className="flex flex-col gap-1">{g.bottles.map((b) => bottleButton(b, 'my-bottle-item'))}</ul>
               </section>
             ))}
-            <p className="px-1 pt-1 text-xs font-medium text-cream">Examples</p>
+            {!hasMine && <p className="px-1 pt-1 text-xs font-medium text-cream">Examples</p>}
           </div>
           {groups.map((g) => (
             <section key={g.type} data-testid="type-group">

@@ -26,8 +26,8 @@ columns), Wine, Beer and Supplies.
 | Aperol / Campari | Spirit · Liqueur or Aperitivo · 1000 ml · $26.00 / $33.00 |
 | Kim Crawford / Meiomi / La Marca | Wine · White / Red / Sparkling · $11.50 / $14.00 / $12.00 |
 | Miller Lite | Beer · case of **24** · 355 ml · $28.00 per case |
-| Modelo Especial | Beer · keg · 58673.84 ml · $189.00 |
-| Lagunitas IPA | Beer · keg · 19534.43 ml · $98.00 |
+| Modelo Especial | Beer · keg · **1/2 barrel** button lit · $189.00 |
+| Lagunitas IPA | Beer · keg · **1/6 barrel** button lit · $98.00 · **ticked** (the first live run left it unticked as a case; fixed) |
 | Simple syrup, Limes | **Not a drink**, unticked |
 
 Section rows (VODKA, BOURBON / WHISKEY…) and column headings must **not** appear as bottles.

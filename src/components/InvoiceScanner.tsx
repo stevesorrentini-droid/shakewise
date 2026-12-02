@@ -27,6 +27,7 @@ import {
   type InvoiceRead,
   type SaveSummary,
 } from '@/lib/invoice';
+import { KEG_OPTIONS } from '@/lib/bottle-types';
 import { validatePriceItem, type PriceFormat } from '@/lib/price-list';
 import { useAuth } from './AuthProvider';
 import { AmountInput, inputClass } from './ui';
@@ -579,7 +580,12 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
                                   value={line.format}
                                   onChange={(e) => {
                                     const format = e.target.value as PriceFormat;
-                                    update(line.id, { format, units_per_case: format === 'case' ? (line.units_per_case ?? 24) : null });
+                                    update(line.id, {
+                                      format,
+                                      units_per_case: format === 'case' ? (line.units_per_case ?? 24) : null,
+                                      // A can size isn't a keg size: clear it so the keg buttons below are used.
+                                      ...(format === 'keg' && (line.size_ml ?? 0) < 5000 ? { size_ml: null } : {}),
+                                    });
                                   }}
                                   aria-label={`Line ${i + 1} bought as`}
                                 >
@@ -601,6 +607,26 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
                               </label>
                             )}
                           </div>
+                          {line.format === 'keg' && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label={`Line ${i + 1} keg size`}>
+                              <span className="text-muted">Keg size:</span>
+                              {KEG_OPTIONS.map((k) => (
+                                <button
+                                  key={k.key}
+                                  type="button"
+                                  aria-pressed={line.size_ml === k.ml}
+                                  onClick={() => update(line.id, { size_ml: k.ml })}
+                                  className={
+                                    'rounded-full border px-3 py-1.5 ' +
+                                    (line.size_ml === k.ml ? 'border-brass bg-brass text-ink' : 'border-line text-cream hover:border-brass')
+                                  }
+                                  data-testid={t('line-keg')}
+                                >
+                                  {k.label.split(' (')[0]}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                           {line.note && (
                             <p className="text-xs text-warn" data-testid={t('line-note')}>
                               Check: {line.note}

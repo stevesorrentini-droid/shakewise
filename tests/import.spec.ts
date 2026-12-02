@@ -140,6 +140,40 @@ test.describe('Import your bottle list', () => {
     await expect(page.getByTestId('import-done')).toContainText('Import another list');
   });
 
+  test('a keg with no size gets one tap: pick 1/6 barrel, tick, save', async ({ page }) => {
+    const rows: Row[] = [];
+    await setup(page, rows, {
+      reply: {
+        json: {
+          ...READ,
+          lines: [line('k', 'Lagunitas IPA', { category: 'beer', type: 'IPA', format: 'keg', size_ml: null, cost: 98, include: false, note: 'Pick the keg size: 1/2, 1/4 or 1/6 barrel.' })],
+        },
+      },
+    });
+    await page.getByTestId('import-file').setInputFiles({ name: 'beer.csv', mimeType: 'text/csv', buffer: Buffer.from('Beer,Pack,Cost\nLagunitas IPA,1/6 bbl,98\n') });
+    const keg = bottle(page, 'Lagunitas IPA');
+    await expect(keg.getByTestId('import-line-note')).toHaveText('Check: Pick the keg size: 1/2, 1/4 or 1/6 barrel.');
+    await keg.getByRole('button', { name: '1/6 barrel' }).click();
+    await expect(keg.getByRole('button', { name: '1/6 barrel' })).toHaveAttribute('aria-pressed', 'true');
+    await keg.getByTestId('import-line-include').check();
+    await page.getByTestId('import-save').click();
+    await expect(page.getByTestId('import-summary')).toHaveText('Saved 1 to your price list: 1 new.');
+    expect(rows[0]).toMatchObject({ name: 'Lagunitas IPA', category: 'beer', format: 'keg', cost: 98 });
+    expect(rows[0].size_ml).toBeCloseTo(19532.72, 1);
+  });
+
+  test('switching a beer to Keg clears a can size so a keg size is picked', async ({ page }) => {
+    await setup(page, [], {
+      reply: { json: { ...READ, lines: [line('m', 'Modelo Especial', { category: 'beer', type: 'Lager', format: 'case', size_ml: 355, units_per_case: 24, cost: 28 })] } },
+    });
+    await page.getByTestId('import-file').setInputFiles({ name: 'b.csv', mimeType: 'text/csv', buffer: Buffer.from('Beer\nModelo\n') });
+    const beer = bottle(page, 'Modelo Especial');
+    await expect(beer.getByTestId('import-line-keg')).toHaveCount(0);
+    await beer.getByLabel('Line 1 bought as').selectOption('keg');
+    await expect(beer.getByLabel('Line 1 size')).toHaveValue('');
+    await expect(beer.getByTestId('import-line-keg')).toHaveCount(3);
+  });
+
   test('a CSV goes up as the same text', async ({ page }) => {
     const sent = await setup(page, []);
     await page.getByTestId('import-file').setInputFiles({

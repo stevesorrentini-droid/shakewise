@@ -3,6 +3,7 @@
  * you can review. Pure functions only, so every rule here is unit-tested.
  * The AI call itself lives in src/lib/server/invoice-ai.ts.
  */
+import { KEG_OPTIONS } from './bottle-types';
 import { formatMoney, ozToMl } from './costing';
 import type { PriceCategory, PriceFormat, PriceItem, PriceItemInput } from './price-list';
 
@@ -68,6 +69,16 @@ export function parseSizeMl(v: unknown): number | null {
 
 const CATEGORIES = ['spirit', 'wine', 'sake', 'beer', 'other'] as const;
 
+/** Smallest keg (a 5 L mini keg). No can or bottle of beer is this big. */
+const KEG_MIN_ML = 5000;
+
+/** A keg size within 1% of a standard keg becomes exactly that keg, so it matches the keg buttons. */
+export function snapKegSize(ml: number | null): number | null {
+  if (ml === null) return null;
+  const standard = KEG_OPTIONS.find((k) => Math.abs(k.ml - ml) / k.ml <= 0.01);
+  return standard ? standard.ml : ml;
+}
+
 function text(v: unknown, max: number): string {
   return typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '';
 }
@@ -129,15 +140,25 @@ export function cleanLine(raw: unknown): InvoiceLine | null {
     }
     format = 'bottle';
   }
+  const rawSize = r.size_ml ?? r.size;
+  let size = parseSizeMl(rawSize);
+
+  // Beer of 5 L or more with no can count is a keg, whatever column it came from
+  // (a bar's sheet with "Pack: 1/6 bbl" was read as a case and left unticked).
+  if (category === 'beer' && size !== null && size >= KEG_MIN_ML && !(format === 'case' && units)) {
+    format = 'keg';
+  }
+  if (format === 'keg') size = snapKegSize(size);
+
   if (format === 'case' && !units) {
     // Beer: keep the case price and ask for the count, instead of saving it as one can's price.
     notes.push('Enter how many cans or bottles are in the case.');
   }
   if (format !== 'case') units = null;
 
-  const rawSize = r.size_ml ?? r.size;
-  const size = parseSizeMl(rawSize);
-  if (size === null && rawSize !== null && rawSize !== undefined && rawSize !== '') {
+  if (size === null && format === 'keg') {
+    notes.push('Pick the keg size: 1/2, 1/4 or 1/6 barrel.');
+  } else if (size === null && rawSize !== null && rawSize !== undefined && rawSize !== '') {
     notes.push('Size unclear. Enter it in ml (1.75 L is 1750).');
   }
 

@@ -23,7 +23,7 @@ other bottles on the list will show "Updates your…" where this key says "New b
 | 5 | Kim Crawford Sauv Blanc, CS, 144.00 | **Never ticked at $144.** Either "$144.00 is the case price…" or $12.00 a bottle with a note | ☐ / note |
 | 6 | La Marca Prosecco, 750ML, 11.25 | Wine · $11.25 | ✅ |
 | 7 | Campari Aperitivo, 1L, 31.00 | Spirit · **1000** ml | ✅ |
-| 8 | Modelo Especial 1/2 BBL keg, 189.00 | Beer · keg · 58673.84 ml · $189.00 | ✅ |
+| 8 | Modelo Especial 1/2 BBL keg, 189.00 | Beer · keg · **1/2 barrel** button lit · $189.00 | ✅ |
 | 9 | Keg deposit, 30.00 | Not a drink | ☐ |
 | 10 | Miller Lite 12oz cans, 4/6, 28.00 | Beer · case of **24** · 355 ml · $28.00 per case | ✅ |
 | 11 | Hakutsuru Junmai Sake, 720ML, 14.50 | Sake · 720 ml | ✅ |
