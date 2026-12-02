@@ -1,9 +1,72 @@
 /**
  * Shakewise Pro billing rules, shared by the browser and the server.
- * Pure functions only: no Stripe or Supabase imports, so they're easy to unit-test.
+ * Pure functions only: no Stripe or Supabase code (Stripe types only), so they're easy to unit-test.
  */
 
+import type Stripe from 'stripe';
+
 export const PRO_PRICE_LABEL = '$29/month per venue';
+
+/** Days of Pro free before the first charge. A card is taken at the start; cancel anytime before. */
+export const PRO_TRIAL_DAYS = 30;
+
+/**
+ * The free trial is for accounts that have never had a subscription (any status, even one that
+ * was cancelled), so it can't be taken twice. Unknown (the check failed) counts as no trial.
+ */
+export function trialEligible(subscription: { status?: string | null } | null | undefined, checked = true): boolean {
+  return checked && !subscription;
+}
+
+/** Said under a trial button, so nobody is surprised by the card step or the first charge. */
+export const TRIAL_NOTE = `Card needed to start. You won't be charged for ${PRO_TRIAL_DAYS} days, and you can cancel anytime before then.`;
+
+/** How signed-out messages describe Pro's price: free in the beta, a free trial once billing is on. */
+export function proFreeText(billingOn: boolean): string {
+  return billingOn ? `free for ${PRO_TRIAL_DAYS} days` : 'free during the beta';
+}
+
+/** What an Upgrade button says. */
+export function upgradeLabel(eligible: boolean): string {
+  return eligible ? `Start ${PRO_TRIAL_DAYS}-day free trial` : 'Upgrade to Pro';
+}
+
+/** The trial's last day, while on one: Stripe's first billing date is the trial's end. */
+export function trialEndsAt(sub: { status?: string | null; current_period_end?: string | null }): string | null {
+  return sub.status === 'trialing' ? (sub.current_period_end ?? null) : null;
+}
+
+/**
+ * What a Stripe Checkout for Pro asks for. With a trial, the card is still taken up front
+ * (payment_method_collection "always"), and if it's somehow missing when the trial ends the
+ * subscription cancels rather than running on unpaid.
+ */
+export function checkoutParams(o: {
+  priceId: string;
+  userId: string;
+  email: string | null | undefined;
+  existingCustomerId: string | null | undefined;
+  hadSubscription: boolean;
+  origin: string;
+}): Stripe.Checkout.SessionCreateParams {
+  const trial = !o.hadSubscription;
+  return {
+    mode: 'subscription' as const,
+    line_items: [{ price: o.priceId, quantity: 1 }],
+    client_reference_id: o.userId,
+    ...(o.existingCustomerId ? { customer: o.existingCustomerId } : o.email ? { customer_email: o.email } : {}),
+    payment_method_collection: 'always' as const,
+    subscription_data: {
+      metadata: { user_id: o.userId },
+      ...(trial
+        ? { trial_period_days: PRO_TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: 'cancel' as const } } }
+        : {}),
+    },
+    allow_promotion_codes: true,
+    success_url: `${o.origin}/?checkout=success`,
+    cancel_url: `${o.origin}/?checkout=cancelled`,
+  };
+}
 
 /**
  * While this is false, everyone who signs in gets every feature free ("beta").

@@ -34,7 +34,8 @@ import { useAuth } from './AuthProvider';
 import { AmountInput, inputClass } from './ui';
 import PriceAlerts from './PriceAlerts';
 import SignInForm from './SignInForm';
-import { usePlan } from './usePlan';
+import { usePlanInfo } from './usePlan';
+import { upgradeLabel } from '@/lib/billing';
 import { usePriceList } from './usePriceList';
 
 type Mode = 'invoice' | 'import';
@@ -134,7 +135,7 @@ async function prepareFile(file: File, mode: Mode): Promise<{ blob: Blob; name: 
 export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose: () => void; mode?: Mode }) {
   const { session, enabled } = useAuth();
   const priceList = usePriceList();
-  const plan = usePlan();
+  const { plan, trial } = usePlanInfo();
   const copy = COPY[mode];
   const t = (id: string) => `${mode}-${id}`;
   const [step, setStep] = useState<Step>({ kind: 'pick' });
@@ -395,7 +396,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
                 className="rounded-md bg-brass px-4 py-2 font-medium text-ink disabled:opacity-60"
                 data-testid={t('upgrade')}
               >
-                {upgrading ? 'Opening checkout…' : 'Upgrade to Pro'}
+                {upgrading ? 'Opening checkout…' : upgradeLabel(trial)}
               </button>
               {step.error && step.error !== NEEDS_PRO_IMPORT_MESSAGE && (
                 <p className="text-sm text-bad" data-testid={t('error')}>

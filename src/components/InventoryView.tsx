@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { track } from '@/lib/analytics';
 import { startCheckout } from '@/lib/checkout';
-import { PRO_PRICE_LABEL } from '@/lib/billing';
+import { billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_NOTE, upgradeLabel } from '@/lib/billing';
 import { formatMoney } from '@/lib/costing';
 import { countValue, type InventoryCount, type SaleLine } from '@/lib/inventory';
 import { deleteCount, listCounts, saveCount } from '@/lib/inventory-db';
@@ -15,7 +15,7 @@ import CountResults, { countDate } from './CountResults';
 import CountSheet, { draftLines, emptyEntry, type CountDraft } from './CountSheet';
 import SignInForm from './SignInForm';
 import { useCocktailStore } from './useCocktailStore';
-import { usePlan } from './usePlan';
+import { usePlanInfo } from './usePlan';
 import { usePriceList } from './usePriceList';
 
 const WHAT_IT_DOES = [
@@ -28,7 +28,7 @@ const WHAT_IT_DOES = [
 /** Inventory: a Pro feature. Free for every signed-in account while billing is off. */
 export default function InventoryView() {
   const { enabled, session } = useAuth();
-  const plan = usePlan();
+  const { plan, trial } = usePlanInfo();
 
   return (
     <section className="flex flex-col gap-6" data-testid="inventory-view">
@@ -51,7 +51,7 @@ export default function InventoryView() {
       ) : plan === 'loading' || plan === null ? (
         <p className="text-sm text-muted">Checking your plan…</p>
       ) : plan === 'free' ? (
-        <Locked reason="upgrade" />
+        <Locked reason="upgrade" trial={trial} />
       ) : (
         <Workspace userId={session.user.id} />
       )}
@@ -59,11 +59,15 @@ export default function InventoryView() {
   );
 }
 
+const noSubscription = () => () => {};
+
 /** Signed out, or signed in without Pro once billing is on: what inventory does, and the way in. */
-function Locked({ reason }: { reason: 'signin' | 'upgrade' }) {
+function Locked({ reason, trial = false }: { reason: 'signin' | 'upgrade'; trial?: boolean }) {
   const { session } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Known only in the browser (build setting or this browser's preview switch).
+  const billingOn = useSyncExternalStore(noSubscription, billingTurnedOn, () => false);
 
   async function upgrade() {
     if (!session) return;
@@ -88,7 +92,7 @@ function Locked({ reason }: { reason: 'signin' | 'upgrade' }) {
         <SignInForm
           from="inventory"
           testIdPrefix="inventory"
-          intro={<>Sign in to count inventory. It&apos;s part of Shakewise Pro, free during the beta.</>}
+          intro={<>Sign in to count inventory. It&apos;s part of Shakewise Pro, {proFreeText(billingOn)}.</>}
           sentNote="Your bottles are ready to count as soon as you sign in."
         />
       ) : (
@@ -100,8 +104,9 @@ function Locked({ reason }: { reason: 'signin' | 'upgrade' }) {
             className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
             data-testid="inventory-upgrade"
           >
-            {busy ? 'Opening checkout…' : `Upgrade to Pro · ${PRO_PRICE_LABEL}`}
+            {busy ? 'Opening checkout…' : `${upgradeLabel(trial)} · ${trial ? `then ${PRO_PRICE_LABEL}` : PRO_PRICE_LABEL}`}
           </button>
+          {trial && <p className="text-xs text-muted">{TRIAL_NOTE}</p>}
           {error && <p className="text-sm text-bad">{error}</p>}
         </div>
       )}

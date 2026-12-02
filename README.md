@@ -35,16 +35,16 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Branded sign-in email** | Sent from `login@shakewise.app` through Resend (SPF, DKIM, DMARC; 10/10 on mail-tester) |
 | **Inventory (Pro)** | Count the bar bottle by bottle on a phone: full bottles plus tenths of the open one (kegs too; cases as full cases plus loose cans), with deliveries received. Shows stock value by category, an order list from par levels, and variance: what was used since the last count (start + received − end) next to what the drinks sold should have used, biggest dollar gap first. A half-done count is kept on the device. Free while billing is off; the database itself refuses new counts from non-Pro accounts once `app_settings.inventory_requires_pro` is switched on |
 | **Download as PDF or Excel (Pro)** | Any inventory count (the count grouped by type, A to Z within each, then value by category, order list, usage and variance, drinks sold) and the whole Menu check-up. Excel has a Summary sheet and one sheet per section, with numbers kept as numbers in money and percent formats; the PDF is a landscape report with the same content. Made in the browser (write-excel-file, jsPDF), so it's instant. Free while billing is off; Pro-only after |
-| **Shakewise Pro (beta)** | Stripe subscription, $29/month per venue. Built and tested, but switched off: Pro is free during the beta |
+| **Shakewise Pro (beta)** | Stripe subscription, $29/month per venue, with a **30-day free trial** (card taken at the start, no charge until day 31, cancel anytime before from Manage billing). One trial per account: anyone who has had a subscription before is offered a plain Upgrade. The badge shows "Pro · free trial until …" during the trial. Built and tested in Stripe test mode, but switched off: Pro is free during the beta ([go-live checklist](docs/billing-go-live.md)) |
 
 ## Testing
 
-**806 automated tests**, run with [Playwright](https://playwright.dev):
+**825 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 233 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 184 × 3 browsers = 552 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 240 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules, the free trial (who gets one, what Checkout is asked for) and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 188 × 3 browsers = 564 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 7 × 3 browsers = 21 | The real payment, invoice, import, sales-report and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Database rules | 2 scripts | Run every migration on a local Postgres and act as two signed-in users: nobody sees another account's counts or deliveries, nobody can flip the Pro switch, once it's on only Pro can save, deliveries only go to your own bottles and disappear with them ([inventory](supabase/tests/inventory_lock.sql), [deliveries](supabase/tests/deliveries.sql)) |
@@ -145,7 +145,7 @@ Then run the `supabase/*.sql` files in order (001 to 009) in the Supabase SQL Ed
 
 ### Payments (Stripe)
 
-Pro is free during the beta. The payment code is in place and tested, and stays off until `NEXT_PUBLIC_BILLING_ENABLED=true`.
+Pro is free during the beta. The payment code is in place and tested, and stays off until `NEXT_PUBLIC_BILLING_ENABLED=true`. New accounts get a 30-day free trial (`PRO_TRIAL_DAYS` in `lib/billing.ts`); the full launch steps are in [docs/billing-go-live.md](docs/billing-go-live.md).
 
 | Variable | Where | Secret? |
 |---|---|---|
@@ -157,7 +157,7 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 | `ANTHROPIC_API_KEY` | Vercel (Sensitive) and `.env.local` | **Yes** (`sk-ant-`), for invoice scanning (about 4¢ per invoice with Claude Sonnet 5.5) and bottle-list import (a few cents per 80 rows) |
 | `RESEND_API_KEY` | Vercel (Sensitive) | **Yes** (`re_`), for emailing Menu check-up reports from `reports@shakewise.app` (5 per account per day) |
 
-- **Try it before launch:** open the site with `?billing=preview` (only your browser sees the Upgrade button; `?billing=off` hides it). Pay with Stripe's test card `4242 4242 4242 4242`.
+- **Try it before launch:** open the site with `?billing=preview` (only your browser sees the trial button; `?billing=off` hides it). Start the trial with Stripe's test card `4242 4242 4242 4242`.
 - **How it works:** Upgrade → `/api/billing/checkout` (checks the Supabase sign-in) → Stripe Checkout → Stripe calls `/api/stripe/webhook` (signature checked) → the `subscriptions` table → the app shows Pro. Signed-in users can only read their own subscription row; only the server can write it.
 - **Before real charges:** move Vercel to Pro (Hobby is non-commercial), switch to live Stripe keys, and set `NEXT_PUBLIC_BILLING_ENABLED=true`.
 - **Make inventory Pro-only** at the same time, in the Supabase SQL Editor: `update public.app_settings set inventory_requires_pro = true;` (the app locks it as soon as billing is on; this makes the database refuse it too).
@@ -169,7 +169,8 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - [x] Accounts, saved price list, linked and synced cocktails
 - [x] Custom email sending for sign-in links
 - [x] Pro plan with Stripe (built, free during the beta)
-- [ ] Turn on paid plans once testers want them
+- [x] 30-day free trial, card up front (built, in test mode)
+- [ ] Turn on paid plans once testers want them ([checklist](docs/billing-go-live.md))
 - [x] Invoice photo/PDF reading with a confirm step
 - [x] Menu check-up: grade every drink against its target, worst first, with a one-tap fix
 - [x] Inventory (Pro): counts in tenths, stock value, pars and order list, variance against drinks sold

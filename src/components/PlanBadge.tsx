@@ -4,7 +4,17 @@ import { useEffect, useState } from 'react';
 import { useAuth } from './AuthProvider';
 import { getSupabase } from '@/lib/supabase';
 import { track } from '@/lib/analytics';
-import { applyBillingPreviewParam, billingTurnedOn, planEndsAt, planFor, PRO_PRICE_LABEL } from '@/lib/billing';
+import {
+  applyBillingPreviewParam,
+  billingTurnedOn,
+  planEndsAt,
+  planFor,
+  PRO_PRICE_LABEL,
+  TRIAL_NOTE,
+  trialEligible,
+  trialEndsAt,
+  upgradeLabel,
+} from '@/lib/billing';
 
 type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null };
 type Loaded = { userId: string; sub: Sub | null; failed?: boolean };
@@ -16,8 +26,9 @@ function readCheckoutResult(): 'success' | 'cancelled' | null {
   return value === 'success' || value === 'cancelled' ? value : null;
 }
 
-const RETURN_NOTES: Record<'success' | 'cancelled', Note> = {
+const RETURN_NOTES: Record<'success' | 'cancelled' | 'trial', Note> = {
   success: { tone: 'good', text: "You're on Shakewise Pro. Thanks for backing Shakewise!" },
+  trial: { tone: 'good', text: "Your free trial has started. Everything in Pro is open. Thanks for trying Shakewise!" },
   cancelled: { tone: 'muted', text: "Checkout cancelled. You weren't charged." },
 };
 
@@ -73,6 +84,7 @@ export default function PlanBadge() {
       setLoaded({ userId: userId!, sub });
       tries -= 1;
       const isPro = planFor(true, sub?.status) === 'pro';
+      if (isPro && checkoutResult === 'success' && sub?.status === 'trialing') setNote(RETURN_NOTES.trial);
       if (!isPro && tries > 0) {
         timer = setTimeout(load, 2000);
       } else {
@@ -132,17 +144,19 @@ export default function PlanBadge() {
   }
   const plan = planFor(true, current.sub?.status);
   if (plan !== 'pro' && confirming) return noteLine;
+  // Never had a subscription: the button offers the free trial.
+  const trial = trialEligible(current.sub);
 
   if (plan === 'pro') {
     const endsAt = current.sub ? planEndsAt(current.sub) : null;
-    const ends = endsAt
-      ? new Date(endsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-      : null;
+    const trialEnd = current.sub && !endsAt ? trialEndsAt(current.sub) : null;
+    const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const label = endsAt ? `Pro · ends ${day(endsAt)}` : trialEnd ? `Pro · free trial until ${day(trialEnd)}` : current.sub?.status === 'trialing' ? 'Pro · free trial' : 'Pro';
     return (
       <div className="flex flex-col items-start gap-1 sm:items-end">
         <div className="flex items-center gap-3">
           <span className="rounded-full bg-brass px-3 py-1 text-xs font-medium text-ink" data-testid="plan-badge">
-            Pro{ends ? ` · ends ${ends}` : ''}
+            {label}
           </span>
           <button
             type="button"
@@ -168,14 +182,19 @@ export default function PlanBadge() {
         type="button"
         disabled={busy}
         onClick={() => {
-          track('upgrade_clicked', {});
+          track('upgrade_clicked', { trial });
           goTo('/api/billing/checkout');
         }}
         className="rounded-md bg-brass px-4 py-1.5 text-sm font-medium text-ink disabled:opacity-60"
         data-testid="upgrade-button"
       >
-        {busy ? 'Opening checkout…' : `Upgrade to Pro · ${PRO_PRICE_LABEL}`}
+        {busy ? 'Opening checkout…' : `${upgradeLabel(trial)} · ${trial ? `then ${PRO_PRICE_LABEL}` : PRO_PRICE_LABEL}`}
       </button>
+      {trial && (
+        <p className="max-w-xs text-xs text-muted sm:text-right" data-testid="trial-note">
+          {TRIAL_NOTE}
+        </p>
+      )}
       {noteLine}
     </div>
   );

@@ -1,7 +1,13 @@
 import { test, expect } from '@playwright/test';
 import Stripe from 'stripe';
 import {
+  checkoutParams,
   handleStripeEvent,
+  PRO_TRIAL_DAYS,
+  proFreeText,
+  trialEligible,
+  trialEndsAt,
+  upgradeLabel,
   isProStatus,
   planEndsAt,
   planFor,
@@ -170,5 +176,61 @@ test.describe('Stripe webhook', () => {
     const tampered = payload.replace('invoice.paid', 'customer.subscription.updated');
     expect(() => stripe.webhooks.constructEvent(tampered, header, secret)).toThrow();
     expect(() => stripe.webhooks.constructEvent(payload, header, 'whsec_wrong')).toThrow();
+  });
+});
+
+test.describe('Free trial', () => {
+  const base = {
+    priceId: 'price_test',
+    userId: USER,
+    email: 'owner@testbar.com',
+    existingCustomerId: null,
+    origin: 'https://www.shakewise.app',
+  };
+
+  test('is 30 days', () => {
+    expect(PRO_TRIAL_DAYS).toBe(30);
+  });
+
+  test('a first checkout gets the trial, with the card taken up front', () => {
+    const p = checkoutParams({ ...base, hadSubscription: false });
+    expect(p.subscription_data?.trial_period_days).toBe(30);
+    expect(p.payment_method_collection).toBe('always');
+    expect(p.subscription_data?.trial_settings?.end_behavior?.missing_payment_method).toBe('cancel');
+    expect(p.subscription_data?.metadata?.user_id).toBe(USER);
+    expect(p.customer_email).toBe('owner@testbar.com');
+    expect(p.line_items).toEqual([{ price: 'price_test', quantity: 1 }]);
+    expect(p.success_url).toBe('https://www.shakewise.app/?checkout=success');
+  });
+
+  test('anyone who had a subscription before pays from day one', () => {
+    const p = checkoutParams({ ...base, existingCustomerId: 'cus_1', hadSubscription: true });
+    expect(p.subscription_data).not.toHaveProperty('trial_period_days');
+    expect(p.subscription_data).not.toHaveProperty('trial_settings');
+    expect(p.customer).toBe('cus_1');
+    expect(p).not.toHaveProperty('customer_email');
+  });
+
+  test('only accounts that never had a subscription can start one', () => {
+    expect(trialEligible(null)).toBe(true);
+    expect(trialEligible(undefined)).toBe(true);
+    expect(trialEligible({ status: 'canceled' })).toBe(false);
+    expect(trialEligible({ status: 'trialing' })).toBe(false);
+    expect(trialEligible(null, false)).toBe(false); // the plan check failed: don't promise a trial
+  });
+
+  test('signed-out messages promise the trial once billing is on', () => {
+    expect(proFreeText(false)).toBe('free during the beta');
+    expect(proFreeText(true)).toBe('free for 30 days');
+  });
+
+  test('buttons say what happens', () => {
+    expect(upgradeLabel(true)).toBe('Start 30-day free trial');
+    expect(upgradeLabel(false)).toBe('Upgrade to Pro');
+  });
+
+  test('the trial end date is shown only while on the trial', () => {
+    expect(trialEndsAt({ status: 'trialing', current_period_end: '2027-01-01T12:00:00Z' })).toBe('2027-01-01T12:00:00Z');
+    expect(trialEndsAt({ status: 'active', current_period_end: '2027-01-01T12:00:00Z' })).toBeNull();
   });
 });

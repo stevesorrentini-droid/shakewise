@@ -13,7 +13,10 @@ async function turnOnBillingPreview(page: Page) {
 }
 
 /** Fakes the subscriptions table. Change `state.status` to simulate Stripe's webhook. */
-async function mockSubscription(page: Page, state: { status: string | null; cancel_at?: string | null }) {
+async function mockSubscription(
+  page: Page,
+  state: { status: string | null; cancel_at?: string | null; current_period_end?: string },
+) {
   await page.route(`https://${ref}.supabase.co/rest/v1/subscriptions**`, (route) =>
     route.fulfill({
       status: 200,
@@ -24,7 +27,7 @@ async function mockSubscription(page: Page, state: { status: string | null; canc
               {
                 status: state.status,
                 cancel_at_period_end: false,
-                current_period_end: '2027-01-01T00:00:00Z',
+                current_period_end: state.current_period_end ?? '2027-01-01T00:00:00Z',
                 cancel_at: state.cancel_at ?? null,
               },
             ]
@@ -45,25 +48,57 @@ test.describe('Shakewise Pro (signed in)', () => {
     await expect(page.getByTestId('upgrade-button')).toHaveCount(0);
   });
 
-  test('a free account can upgrade, and Pro shows after paying', async ({ page }) => {
-    const state = { status: null as string | null };
+  test('a new account starts the 30-day free trial, and Pro shows with the trial end date', async ({ page }) => {
+    const state = { status: null as string | null, current_period_end: '2027-01-01T12:00:00Z' };
     let authHeader: string | undefined;
     await signInAs(page, 'owner@testbar.com');
     await turnOnBillingPreview(page);
     await mockSubscription(page, state);
     await page.route('**/api/billing/checkout', (route) => {
       authHeader = route.request().headers()['authorization'];
-      state.status = 'active'; // Stripe's webhook would record the payment
+      state.status = 'trialing'; // Stripe's webhook records the trial once the card is in
       return route.fulfill({ json: { url: '/?checkout=success' } });
     });
     await openApp(page);
 
+    await expect(page.getByTestId('upgrade-button')).toHaveText('Start 30-day free trial · then $29/month per venue');
+    await expect(page.getByTestId('trial-note')).toContainText("won't be charged for 30 days");
     await page.getByTestId('upgrade-button').click();
+
+    await expect(page.getByTestId('billing-message')).toContainText('Your free trial has started');
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free trial until Jan 1, 2027');
+    await expect(page.getByTestId('manage-billing')).toBeVisible();
+    expect(authHeader).toBe('Bearer test-access-token');
+    await expect(page).not.toHaveURL(/checkout=/);
+  });
+
+  test('an account that had Pro before gets no second trial', async ({ page }) => {
+    await signInAs(page, 'owner@testbar.com');
+    await turnOnBillingPreview(page);
+    await mockSubscription(page, { status: 'canceled' });
+    await openApp(page);
+
+    await expect(page.getByTestId('upgrade-button')).toHaveText('Upgrade to Pro · $29/month per venue');
+    await expect(page.getByTestId('trial-note')).toHaveCount(0);
+  });
+
+  test('a trial that was cancelled shows the day it ends', async ({ page }) => {
+    await signInAs(page, 'owner@testbar.com');
+    await turnOnBillingPreview(page);
+    await mockSubscription(page, { status: 'trialing', cancel_at: '2027-01-15T12:00:00Z' });
+    await openApp(page);
+
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · ends Jan 15, 2027');
+  });
+
+  test('a paid Pro account (after the trial) shows plain Pro', async ({ page }) => {
+    await signInAs(page, 'owner@testbar.com');
+    await turnOnBillingPreview(page);
+    await mockSubscription(page, { status: 'active' });
+    await openApp(page, '/?checkout=success');
 
     await expect(page.getByTestId('billing-message')).toContainText("You're on Shakewise Pro");
     await expect(page.getByTestId('plan-badge')).toHaveText('Pro');
-    expect(authHeader).toBe('Bearer test-access-token');
-    await expect(page).not.toHaveURL(/checkout=/);
   });
 
   test('a Pro account can open billing to change card or cancel', async ({ page }) => {

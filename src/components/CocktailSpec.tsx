@@ -6,7 +6,8 @@ import { startCheckout } from '@/lib/checkout';
 import { cleanSpec, type CocktailSpec, type SavedCocktail } from '@/lib/cocktails';
 import { useAuth } from './AuthProvider';
 import SignInForm from './SignInForm';
-import { usePlan } from './usePlan';
+import { usePlanInfo } from './usePlan';
+import { billingTurnedOn, proFreeText, upgradeLabel } from '@/lib/billing';
 import { inputClass } from './ui';
 
 const SUGGESTIONS: Record<'glass' | 'ice' | 'method', string[]> = {
@@ -86,7 +87,7 @@ export function SpecEditor({ cocktail, onChange }: { cocktail: SavedCocktail; on
  */
 export function SpecSheetButtons({ selected, all }: { selected: SavedCocktail; all: SavedCocktail[] }) {
   const { enabled, session } = useAuth();
-  const plan = usePlan();
+  const { plan, trial } = usePlanInfo();
   const [busy, setBusy] = useState<'one' | 'all' | 'upgrade' | null>(null);
   const [note, setNote] = useState<{ kind: 'locked' | 'error'; text: string } | null>(null);
   if (!enabled) return null;
@@ -94,7 +95,7 @@ export function SpecSheetButtons({ selected, all }: { selected: SavedCocktail; a
   async function download(which: 'one' | 'all') {
     if (!session) {
       track('spec_sheet_locked', { reason: 'signed_out' });
-      setNote({ kind: 'locked', text: 'Sign in to download spec sheets. They are part of Shakewise Pro, free during the beta.' });
+      setNote({ kind: 'locked', text: `Sign in to download spec sheets. They are part of Shakewise Pro, ${proFreeText(billingTurnedOn())}.` });
       return;
     }
     if (plan === 'free') {
@@ -162,7 +163,7 @@ export function SpecSheetButtons({ selected, all }: { selected: SavedCocktail; a
               className="rounded-md bg-brass px-3 py-1.5 text-sm font-medium text-ink"
               data-testid="spec-sheet-upgrade"
             >
-              {busy === 'upgrade' ? 'Opening checkout…' : 'Upgrade to Pro'}
+              {busy === 'upgrade' ? 'Opening checkout…' : upgradeLabel(trial)}
             </button>
           )}
         </div>

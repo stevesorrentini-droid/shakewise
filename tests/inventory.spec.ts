@@ -147,11 +147,16 @@ test.describe('Inventory once billing is on', () => {
     await page.getByTestId('view-inventory').click();
   }
 
-  test('without Pro: a preview and Upgrade, no counting', async ({ page }) => {
+  test('without Pro: a preview and the free trial, no counting', async ({ page }) => {
     await withBilling(page, []);
     await expect(page.getByTestId('inventory-locked')).toBeVisible();
-    await expect(page.getByTestId('inventory-upgrade')).toHaveText('Upgrade to Pro · $29/month per venue');
+    await expect(page.getByTestId('inventory-upgrade')).toHaveText('Start 30-day free trial · then $29/month per venue');
     await expect(page.getByTestId('inventory-start')).toHaveCount(0);
+  });
+
+  test('Pro ended: Upgrade, with no second trial', async ({ page }) => {
+    await withBilling(page, [{ user_id: '00000000-0000-0000-0000-000000000001', status: 'canceled', cancel_at_period_end: false, current_period_end: null, cancel_at: null }]);
+    await expect(page.getByTestId('inventory-upgrade')).toHaveText('Upgrade to Pro · $29/month per venue');
   });
 
   test('with Pro: counting works', async ({ page }) => {

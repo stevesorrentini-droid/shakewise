@@ -8,7 +8,8 @@ import { getSupabase } from '@/lib/supabase';
 import { formatMoney, formatPctVsTarget, formatTarget } from '@/lib/costing';
 import type { PriceAlert, PriceAlertReport } from '@/lib/price-alerts';
 import { useAuth } from './AuthProvider';
-import { usePlan } from './usePlan';
+import { usePlanInfo } from './usePlan';
+import { upgradeLabel } from '@/lib/billing';
 import { usePriceList } from './usePriceList';
 
 /** "Buffalo Trace", "Buffalo Trace and Campari", "Buffalo Trace, Campari and 2 more". */
@@ -25,7 +26,7 @@ function listNames(names: string[]): string {
  */
 export default function PriceAlerts({ report, cocktails, testId }: { report: PriceAlertReport; cocktails: SavedCocktail[]; testId: string }) {
   const { session } = useAuth();
-  const plan = usePlan();
+  const { plan, trial } = usePlanInfo();
   const priceList = usePriceList();
   const [fixed, setFixed] = useState<Record<string, number>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -64,7 +65,7 @@ export default function PriceAlerts({ report, cocktails, testId }: { report: Pri
           className="rounded-md bg-brass px-4 py-2 font-medium text-ink disabled:opacity-60"
           data-testid={`${testId}-upgrade`}
         >
-          {upgrading ? 'Opening checkout…' : 'Upgrade to Pro'}
+          {upgrading ? 'Opening checkout…' : upgradeLabel(trial)}
         </button>
       </div>
     );

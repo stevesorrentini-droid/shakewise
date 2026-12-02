@@ -5,7 +5,8 @@ import { track } from '@/lib/analytics';
 import { startCheckout } from '@/lib/checkout';
 import type { Report } from '@/lib/export-report';
 import { useAuth } from './AuthProvider';
-import { usePlan } from './usePlan';
+import { usePlanInfo } from './usePlan';
+import { billingTurnedOn, proFreeText, upgradeLabel } from '@/lib/billing';
 
 type Format = 'pdf' | 'xlsx';
 
@@ -15,7 +16,7 @@ type Format = 'pdf' | 'xlsx';
  */
 export default function ExportButtons({ what, build }: { what: 'inventory' | 'menu'; build: () => Report }) {
   const { enabled, session, openSignIn } = useAuth();
-  const plan = usePlan();
+  const { plan, trial } = usePlanInfo();
   const [busy, setBusy] = useState<Format | 'upgrade' | null>(null);
   const [note, setNote] = useState<{ kind: 'locked' | 'error'; text: string } | null>(null);
 
@@ -25,7 +26,7 @@ export default function ExportButtons({ what, build }: { what: 'inventory' | 'me
   async function exportAs(format: Format) {
     if (!session) {
       track('export_locked', { what, reason: 'signed_out' });
-      setNote({ kind: 'locked', text: 'Sign in to download. Exports are part of Shakewise Pro, free during the beta.' });
+      setNote({ kind: 'locked', text: `Sign in to download. Exports are part of Shakewise Pro, ${proFreeText(billingTurnedOn())}.` });
       openSignIn('export');
       return;
     }
@@ -90,7 +91,7 @@ export default function ExportButtons({ what, build }: { what: 'inventory' | 'me
               className="rounded-md bg-brass px-3 py-1.5 text-sm font-medium text-ink disabled:opacity-60"
               data-testid="export-upgrade"
             >
-              {busy === 'upgrade' ? 'Opening checkout…' : 'Upgrade to Pro'}
+              {busy === 'upgrade' ? 'Opening checkout…' : upgradeLabel(trial)}
             </button>
           )}
         </div>
