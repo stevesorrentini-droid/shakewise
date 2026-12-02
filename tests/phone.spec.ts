@@ -116,6 +116,14 @@ for (const screen of SCREENS) {
       expect(await phoneProblems(page), 'signed-out import').toEqual([]);
     });
 
+    test('cocktails: the builder and its staff spec fit, with fields that don\'t zoom and buttons big enough to tap', async ({ page }) => {
+      await openApp(page);
+      await page.getByTestId('tab-cocktails').click();
+      await page.getByTestId('cocktail-spec').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('spec-steps')).toBeVisible();
+      expect(await phoneProblems(page), 'cocktails').toEqual([]);
+    });
+
     test('all six tabs show without swiping', async ({ page }) => {
       await openApp(page);
       const bar = (await page.getByRole('tablist').boundingBox())!;

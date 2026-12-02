@@ -36,6 +36,7 @@ function toCount(row: Record<string, unknown>): InventoryCount {
   return {
     id: String(row.id),
     countedAt: String(row.counted_at),
+    savedAt: row.created_at ? String(row.created_at) : undefined,
     note: String(row.note ?? ''),
     lines: lines.map(cleanLine).filter((l): l is CountLine => l !== null),
     sales: sales.map(cleanSale).filter((s): s is SaleLine => s !== null),

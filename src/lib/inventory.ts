@@ -41,6 +41,8 @@ export interface SaleLine {
 export interface InventoryCount {
   id: string;
   countedAt: string;
+  /** When it was saved: the deliveries after this fill in the next count's Received. */
+  savedAt?: string;
   note: string;
   lines: CountLine[];
   sales: SaleLine[];

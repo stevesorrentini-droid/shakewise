@@ -24,6 +24,7 @@ import {
 import { SAMPLE_BOTTLES, hasExamplePrice } from '@/lib/sample-bottles';
 import { useCocktailStore, type Change } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
+import { SpecEditor, SpecSheetButtons } from './CocktailSpec';
 import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 import { amountProblem } from '@/lib/parse';
 
@@ -434,6 +435,9 @@ export default function CocktailCalculator() {
           prefix="cocktail-"
           calculator="cocktail"
         />
+
+        <SpecEditor cocktail={selected} onChange={(spec) => update({ spec })} />
+        <SpecSheetButtons selected={selected} all={cocktails} />
       </div>
     </div>
   );

@@ -22,6 +22,7 @@ export interface InvoiceLine {
   size_ml: number | null;
   units_per_case: number | null;
   cost: number | null;
+  /** How many were delivered, in this line's buy unit: bottles, kegs or cases. */
   quantity: number | null;
   /** Anything the AI wasn't sure about, in plain words. */
   note: string;
@@ -113,6 +114,8 @@ export function cleanLine(raw: unknown): InvoiceLine | null {
   let format: PriceFormat = r.format === 'keg' || r.format === 'case' ? r.format : 'bottle';
   let cost = parseMoney(r.price);
   let units = positiveInt(r.units_per_case);
+  const rawQuantity = parseMoney(r.quantity);
+  let quantity = rawQuantity !== null && rawQuantity > 0 && rawQuantity <= 100000 ? rawQuantity : null;
   // Our own notes go after the AI's. Each one explains why a line needs a look.
   const notes = [text(r.note, 200)];
   let skip = false;
@@ -132,7 +135,10 @@ export function cleanLine(raw: unknown): InvoiceLine | null {
     if (format === 'case' && cost !== null) {
       if (units) {
         cost = Math.round((cost / units) * 10000) / 10000;
+        // 2 cases of 12 is 24 bottles received.
+        if (quantity !== null) quantity *= units;
       } else {
+        quantity = null;
         // A case price with no bottle count can't become a bottle price (it was saved 12x too high).
         notes.push(`${formatMoney(cost)} is the case price. Enter the price of one bottle.`);
         cost = null;
@@ -171,7 +177,7 @@ export function cleanLine(raw: unknown): InvoiceLine | null {
     size_ml: size,
     units_per_case: units,
     cost,
-    quantity: parseMoney(r.quantity),
+    quantity,
     note: notes.filter(Boolean).join(' '),
     include: false,
   };

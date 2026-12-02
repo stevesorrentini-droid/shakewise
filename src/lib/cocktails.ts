@@ -15,6 +15,25 @@ export interface IngredientRow {
   priceItemId?: string;
 }
 
+/** How staff build it, for the printable spec sheet. Text as typed. */
+export interface CocktailSpec {
+  glass: string;
+  ice: string;
+  method: string;
+  garnish: string;
+  /** One step per line. */
+  steps: string;
+}
+
+export const SPEC_FIELDS = ['glass', 'ice', 'method', 'garnish', 'steps'] as const;
+
+/** Never trusts what's stored: anything that isn't text becomes empty, and lengths are capped. */
+export function cleanSpec(raw: unknown): CocktailSpec {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+  return { glass: text(r.glass, 60), ice: text(r.ice, 60), method: text(r.method, 60), garnish: text(r.garnish, 120), steps: text(r.steps, 1500) };
+}
+
 /** A cocktail as the builder keeps it: text fields exactly as typed. */
 export interface SavedCocktail {
   id: string;
@@ -22,6 +41,8 @@ export interface SavedCocktail {
   rows: IngredientRow[];
   sellPrice: string;
   targetPct: string;
+  /** Missing on cocktails made before spec sheets. */
+  spec?: CocktailSpec;
 }
 
 /** A random id in UUID format (the database's id column needs one). */
@@ -59,6 +80,13 @@ export function exampleOldFashioned(): SavedCocktail {
     ],
     sellPrice: '14',
     targetPct: String(DEFAULT_TARGETS.cocktail * 100),
+    spec: {
+      glass: 'Rocks',
+      ice: 'Large cube',
+      method: 'Stirred',
+      garnish: 'Orange peel, Luxardo cherry',
+      steps: 'Add bourbon, syrup and bitters to a mixing glass with ice\nStir 30 seconds\nStrain over a large cube\nExpress the orange peel over the top; garnish',
+    },
   };
 }
 
@@ -75,6 +103,7 @@ function fingerprint(c: SavedCocktail): string {
     n(c.sellPrice),
     n(c.targetPct),
     c.rows.map((r) => [r.name.trim(), n(r.quantity), r.unit, n(r.price), n(r.size), r.buyUnit, r.priceItemId ?? null]),
+    SPEC_FIELDS.map((f) => cleanSpec(c.spec)[f].trim()),
   ]);
 }
 
@@ -100,6 +129,7 @@ export function blankCocktail(): SavedCocktail {
     rows: [ingredient('', '', 'oz', '', '750', 'ml')],
     sellPrice: '',
     targetPct: String(DEFAULT_TARGETS.cocktail * 100),
+    spec: cleanSpec({}),
   };
 }
 
@@ -134,6 +164,7 @@ export interface CocktailRow {
   ingredients: IngredientRow[];
   sell_price: number | null;
   target_pct: number | null;
+  spec?: CocktailSpec;
 }
 
 function numberOrNull(text: string, min: number, max: number): number | null {
@@ -149,6 +180,7 @@ export function toCocktailRow(c: SavedCocktail): CocktailRow {
     ingredients: c.rows.slice(0, 60),
     sell_price: numberOrNull(c.sellPrice, 0, 100000),
     target_pct: numberOrNull(c.targetPct, 0.01, 99.99),
+    spec: cleanSpec(c.spec),
   };
 }
 
@@ -160,10 +192,11 @@ export function fromCocktailRow(r: CocktailRow): SavedCocktail {
     rows: Array.isArray(r.ingredients) ? r.ingredients : [],
     sellPrice: r.sell_price === null ? '' : String(Number(r.sell_price)),
     targetPct: r.target_pct === null ? '' : String(Number(r.target_pct)),
+    spec: cleanSpec(r.spec),
   };
 }
 
-const COLUMNS = 'id, name, ingredients, sell_price, target_pct';
+const COLUMNS = 'id, name, ingredients, sell_price, target_pct, spec';
 
 export async function listAccountCocktails(db: SupabaseClient): Promise<SavedCocktail[]> {
   const { data, error } = await db.from('cocktails').select(COLUMNS).order('created_at');

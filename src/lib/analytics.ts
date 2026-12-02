@@ -6,7 +6,7 @@ import posthog from 'posthog-js';
  */
 export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu';
 
-export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import';
+export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import' | 'spec_sheet';
 
 type Events = {
   calculator_tab_changed: { tab: CalculatorName };
@@ -35,7 +35,9 @@ type Events = {
   /** Someone tried a Pro feature they don't have yet. */
   export_locked: { what: 'inventory' | 'menu'; reason: 'signed_out' | 'not_pro' };
   pro_feature_upgrade: { from: string };
-  inventory_count_started: { items: number; resumed: boolean };
+  inventory_count_started: { items: number; resumed: boolean; invoiced?: number };
+  /** A scanned invoice's quantities were logged for the next count. */
+  deliveries_logged: { items: number };
   inventory_count_saved: { items: number; edited: boolean };
   inventory_sales_saved: { drinks: number };
   menu_report_sent: { lines: number; queued: boolean };
@@ -55,6 +57,8 @@ type Events = {
   /** After an invoice or import raised bottle costs. */
   price_alerts_shown: { rises: number; over: number; locked: boolean };
   price_alert_fixed: { source: 'cocktail' | 'price_list' };
+  spec_sheet_downloaded: { cocktails: number };
+  spec_sheet_locked: { reason: 'signed_out' | 'not_pro' };
   upgrade_clicked: Record<string, never>;
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

@@ -19,6 +19,7 @@ import { startCheckout } from '@/lib/checkout';
 import { listAccountCocktails, withoutExample, type SavedCocktail } from '@/lib/cocktails';
 import { applyUpdates, priceRiseReport, type PriceAlertReport } from '@/lib/price-alerts';
 import { getSupabase } from '@/lib/supabase';
+import { recordDeliveries } from '@/lib/deliveries';
 import { formatMoney } from '@/lib/costing';
 import {
   findMatch,
@@ -48,7 +49,18 @@ type Step =
   | { kind: 'pick'; error?: string; needsPro?: boolean }
   | { kind: 'reading'; spreadsheet?: boolean }
   | { kind: 'review'; invoice: InvoiceRead; label: string; extras: ReadExtras }
-  | { kind: 'done'; summary: SaveSummary; report: PriceAlertReport | null; cocktails: SavedCocktail[] };
+  | {
+      kind: 'done';
+      summary: SaveSummary;
+      report: PriceAlertReport | null;
+      cocktails: SavedCocktail[];
+      /** Bottles whose delivered quantity was logged for the next inventory count. */
+      delivered: number;
+      deliveryError: string | null;
+    };
+
+/** The unit a line's Received is counted in, the same as inventory counts. */
+const RECEIVED_UNIT: Record<PriceFormat, string> = { bottle: 'bottles', keg: 'kegs', case: 'cases' };
 
 const COPY: Record<
   Mode,
@@ -265,6 +277,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     // The price list as it was, and each bottle as updated: for the price-rise alerts.
     const before = priceList.items;
     const updated: PriceItem[] = [];
+    // What this invoice brought in, for the next inventory count (Pro once billing is on).
+    const vendor = step.kind === 'review' ? step.invoice.vendor : '';
+    const deliveries: { priceItemId: string; units: number; vendor: string }[] = [];
     setSaving(true);
     for (const line of chosen) {
       const match = findMatch(line, priceList.items);
@@ -284,6 +299,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
       }
       try {
         const saved = await priceList.save(input);
+        if (mode === 'invoice' && line.quantity !== null && line.quantity > 0) {
+          deliveries.push({ priceItemId: saved.id, units: line.quantity, vendor });
+        }
         if (match) {
           summary.updated += 1;
           updated.push(saved);
@@ -294,6 +312,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
       }
     }
     const { report, cocktails } = await priceAlertsFor(before, updated);
+    const { delivered, deliveryError } = await logDeliveries(deliveries);
     setSaving(false);
     if (mode === 'import') track('bottle_import_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
     else track('invoice_scan_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
@@ -303,7 +322,23 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
       setLineErrors(errors);
       return;
     }
-    setStep({ kind: 'done', summary, report, cocktails });
+    setStep({ kind: 'done', summary, report, cocktails, delivered, deliveryError });
+  }
+
+  /** Logs what arrived, so Received fills in on the next count. A failure never undoes the save. */
+  async function logDeliveries(deliveries: { priceItemId: string; units: number; vendor: string }[]) {
+    const db = getSupabase();
+    if (deliveries.length === 0 || !db || plan === 'free') return { delivered: 0, deliveryError: null };
+    try {
+      await recordDeliveries(db, deliveries);
+      track('deliveries_logged', { items: deliveries.length });
+      return { delivered: deliveries.length, deliveryError: null };
+    } catch (e) {
+      return {
+        delivered: 0,
+        deliveryError: `Couldn't log these deliveries for Inventory (${e instanceof Error ? e.message : 'try again'}). Type them in when you count.`,
+      };
+    }
   }
 
   /** Which drinks the saved prices pushed over target. Never blocks saving: no alert beats a failed save. */
@@ -639,6 +674,18 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
                                 </select>
                               </label>
                             )}
+                            {mode === 'invoice' && plan !== 'free' && (
+                              <label className="flex flex-col gap-1 text-xs text-muted">
+                                Received ({RECEIVED_UNIT[line.format]})
+                                <AmountInput
+                                  className={field}
+                                  value={line.quantity}
+                                  onValue={(n) => update(line.id, { quantity: n })}
+                                  aria-label={`Line ${i + 1} received`}
+                                  data-testid={t('line-received')}
+                                />
+                              </label>
+                            )}
                             {line.format === 'case' && (
                               <label className="flex flex-col gap-1 text-xs text-muted">
                                 Cans per case
@@ -698,6 +745,17 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
               <p className="text-sm text-muted">
                 Cocktails using these bottles are repriced already. Add menu prices on the Menu check-up tab.
               </p>
+              {step.delivered > 0 && (
+                <p className="text-sm text-cream" data-testid={t('delivered')}>
+                  What arrived is logged: Received fills in for {step.delivered} item{step.delivered === 1 ? '' : 's'} on your next
+                  inventory count.
+                </p>
+              )}
+              {step.deliveryError && (
+                <p className="text-sm text-warn" data-testid={t('delivery-error')}>
+                  {step.deliveryError}
+                </p>
+              )}
               {step.report && <PriceAlerts report={step.report} cocktails={step.cocktails} testId={t('alerts')} />}
               <div className="flex gap-3">
                 <button type="button" onClick={() => setStep({ kind: 'pick' })} className="rounded-md border border-brass px-4 py-2 text-brass">

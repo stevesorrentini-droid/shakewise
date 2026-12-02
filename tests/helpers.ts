@@ -73,6 +73,9 @@ export type Row = {
 /** A tiny fake of the price_items table: GET, insert, update and delete, kept in `rows`. */
 export async function mockPriceItems(page: Page, rows: Row[]) {
   let next = 100;
+  // Saving an invoice logs deliveries: an empty fake keeps every test off the real database.
+  // A test that cares calls mockDeliveries afterwards, which takes over.
+  await mockDeliveries(page, []);
   await page.route(`https://${ref}.supabase.co/rest/v1/price_items**`, async (route: Route) => {
     const req = route.request();
     const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object');
@@ -114,8 +117,36 @@ export async function mockPriceItems(page: Page, rows: Row[]) {
   });
 }
 
+/** A delivery logged from a scanned invoice, as the database returns it. */
+export type DeliveryRow = { price_item_id: string; units: number; vendor: string; received_at: string };
+
+/**
+ * A tiny fake of the deliveries table. GET answers with the rows after ?received_at=gt.<time>;
+ * POST adds to `rows`. `refuse` fails the way the database does when Pro is required.
+ */
+export async function mockDeliveries(page: Page, rows: DeliveryRow[], opts: { refuse?: boolean } = {}) {
+  const queries: string[] = [];
+  await page.route(`https://${ref}.supabase.co/rest/v1/deliveries**`, async (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'GET') {
+      const since = new URL(req.url()).searchParams.get('received_at')?.replace('gt.', '') ?? '';
+      queries.push(since);
+      return route.fulfill({ json: rows.filter((r) => r.received_at > since) });
+    }
+    if (req.method() === 'POST') {
+      if (opts.refuse) {
+        return route.fulfill({ status: 403, json: { code: '42501', message: 'new row violates row-level security policy for table "deliveries"' } });
+      }
+      for (const r of req.postDataJSON() as Omit<DeliveryRow, 'received_at'>[]) rows.push({ ...r, received_at: new Date().toISOString() });
+      return route.fulfill({ status: 201, body: '' });
+    }
+    return route.fulfill({ status: 204 });
+  });
+  return queries;
+}
+
 /** A saved inventory count as the database returns it. */
-export type CountRow = { id: string; counted_at: string; note: string; lines: unknown[]; sales: unknown[] };
+export type CountRow = { id: string; counted_at: string; note: string; lines: unknown[]; sales: unknown[]; created_at?: string };
 
 /**
  * A tiny fake of the inventory_counts table: list, add, update and delete, kept in `rows`.

@@ -10,6 +10,7 @@ import {
   newId,
   toCocktailRow,
   withoutExample,
+  cleanSpec,
 } from '../../src/lib/cocktails';
 import { hasExamplePrice } from '../../src/lib/sample-bottles';
 
@@ -17,6 +18,31 @@ test.describe('Cocktail sync: builder <-> database', () => {
   test('a cocktail survives the round trip unchanged', () => {
     const original = exampleOldFashioned();
     expect(fromCocktailRow(toCocktailRow(original))).toEqual(original);
+  });
+
+  test('the staff spec survives the round trip; cocktails saved before specs get an empty one', () => {
+    const c = { ...blankCocktail(), spec: { glass: 'Coupe', ice: 'Up (no ice)', method: 'Shaken', garnish: 'Lime wheel', steps: 'Shake\nDouble strain' } };
+    expect(fromCocktailRow(toCocktailRow(c)).spec).toEqual(c.spec);
+    const { spec: _old, ...beforeSpecs } = toCocktailRow(c);
+    void _old;
+    expect(fromCocktailRow(beforeSpecs).spec).toEqual({ glass: '', ice: '', method: '', garnish: '', steps: '' });
+  });
+
+  test('a stored spec is never trusted: wrong types become empty, long text is cut', () => {
+    expect(cleanSpec(['not', 'an', 'object'])).toEqual(cleanSpec({}));
+    expect(cleanSpec({ glass: 42, ice: null, method: { x: 1 }, garnish: 'Mint', steps: 'x'.repeat(5000) })).toEqual({
+      glass: '',
+      ice: '',
+      method: '',
+      garnish: 'Mint',
+      steps: 'x'.repeat(1500),
+    });
+  });
+
+  test('a spec added to the example makes it yours (it stays next to your cocktails)', () => {
+    const ex = exampleOldFashioned();
+    expect(isUntouchedExample(ex)).toBe(true);
+    expect(isUntouchedExample({ ...ex, spec: { ...cleanSpec(ex.spec), garnish: 'Lemon peel' } })).toBe(false);
   });
 
   test('a blank sell price is stored as empty, not zero', () => {

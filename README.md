@@ -25,6 +25,8 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Scan an invoice** | Photo or PDF of a distributor invoice; Claude reads every line (product, size, case count, price). You review and edit each line, see which bottles are new and which prices changed ("Buffalo Trace $26.50 → $27.75"), then save. Updates keep your menu prices; linked cocktails reprice automatically. Photos are shrunk in the browser; 30 scans per account per day. Needs an account, since each read costs AI time |
 | **Import your bottle list (Pro)** | Upload the inventory sheet or bottle list a bar already keeps: Excel (every tab), CSV, PDF, a photo, or a shared Google Sheets or Docs link. Claude fills in each bottle's category, type, size and **cost** (never the menu price), and the same review screen as invoices shows what's new and what changes, with every field editable before saving. Spreadsheets become text in the browser and long lists are read in parts of 80 rows side by side (up to 1,000 rows). The server builds the Google export address from the file id itself, so it can't be pointed at other sites. 10 imports per account per day. Shown to everyone: signed out, the dialog still opens, explains importing and signs you in with the emailed code right there. Free while billing is off, Pro-only after (checked on the server) |
 | **Price-rise alerts (Pro)** | After an invoice or import raises what a bottle costs, the "Saved" screen lists every drink it pushed over target (cocktails that use the bottle, and the bottle's own pour) with the cost % before and after, and a one-tap **Charge $X** that sets the price that fixes it. Rises are compared per ml, so a bigger bottle at a higher price isn't a rise. On the free plan (billing on) it says how many drinks, and offers the upgrade |
+| **Received from invoices (Pro)** | Each scanned invoice line has a **Received** amount (bottles, kegs or cases; wine bought by the case becomes bottles). Saving logs it, and the next inventory count starts with **Received** filled in from every invoice scanned since the last count was saved, editable as before. Bottle-list imports never log deliveries |
+| **Staff spec sheets (Pro)** | Each cocktail has a spec for staff: glass, ice, method (with common choices), garnish and steps. Free to fill in, saved with the cocktail. **Spec sheet (PDF)** prints this cocktail or all of them as recipe cards with amounts ("2 oz Buffalo Trace", "2 dashes Angostura bitters") and no costs or prices; a card never splits across pages. Signed out, the email sign-in appears right under the button |
 | **Email me this report** | Menu check-up by email: every drink, its cost %, and the price that fixes it. Goes only to the signed-in person's own address. Signed out, it asks for an email, sends the sign-in link, and the report follows when the link is opened |
 | **Sign-up funnel** | The "Not saved yet" bar takes an email on the spot and warns before the tab is closed; PostHog tracks bar shown → email box opened → link requested → signed in, and which button each sign-up came from |
 | **Cocktails sync** | Specs follow your account across devices, with auto-save |
@@ -35,15 +37,15 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**703 automated tests**, run with [Playwright](https://playwright.dev):
+**763 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 202 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 161 × 3 browsers = 483 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 217 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 176 × 3 browsers = 528 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 6 × 3 browsers = 18 | The real payment, invoice, import and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
-| Database rules | 1 script | Runs every migration on a local Postgres and acts as two signed-in users: nobody sees another account's counts, nobody can flip the Pro switch, and once it's on only Pro can save ([supabase/tests](supabase/tests/inventory_lock.sql)) |
+| Database rules | 2 scripts | Run every migration on a local Postgres and act as two signed-in users: nobody sees another account's counts or deliveries, nobody can flip the Pro switch, once it's on only Pro can save, deliveries only go to your own bottles and disappear with them ([inventory](supabase/tests/inventory_lock.sql), [deliveries](supabase/tests/deliveries.sql)) |
 | Manual tests | 21 | Invoice scanning with the real AI: blurry, rotated, dim and multi-page invoices, with an answer key ([docs/manual-tests](docs/manual-tests/invoice-scanning.md)). Bottle-list import: cost vs menu price, case prices, several tabs, Google links ([checklist](docs/manual-tests/bottle-import.md)) |
 
 **How the tests are built**
@@ -104,6 +106,8 @@ src/
   lib/invoice.ts          Cleans what the AI read and matches it to saved bottles
   lib/bottle-import.ts    Bottle-list import: Google links, spreadsheets to text, parts
   lib/price-alerts.ts     Which drinks a price rise pushed over target
+  lib/deliveries.ts       What invoices brought in, for the next count's Received
+  lib/spec-sheet.ts       Recipe cards for staff, and their PDF
   lib/server/stripe.ts    Server-only Stripe and Supabase admin clients
   app/api/                Checkout, billing portal and Stripe webhook routes
   components/             Calculator screens, sign-in, sync hooks
@@ -168,7 +172,8 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - [x] Download inventory and the menu as PDF or Excel (Pro)
 - [x] Import an existing bottle list from Excel, CSV, PDF or Google (Pro)
 - [x] Price-rise alerts after an invoice, with one-tap fixes (Pro)
-- [ ] Fill "received" from scanned invoices automatically
+- [x] Printable staff spec sheets (Pro)
+- [x] Fill "received" from scanned invoices automatically (Pro)
 
 ---
 

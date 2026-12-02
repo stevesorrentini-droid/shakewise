@@ -7,6 +7,7 @@ import { PRO_PRICE_LABEL } from '@/lib/billing';
 import { formatMoney } from '@/lib/costing';
 import { countValue, type InventoryCount, type SaleLine } from '@/lib/inventory';
 import { deleteCount, listCounts, saveCount } from '@/lib/inventory-db';
+import { listDeliveriesSince, receivedByItem, unitsText } from '@/lib/deliveries';
 import type { PriceItem } from '@/lib/price-list';
 import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
@@ -180,11 +181,32 @@ function Workspace({ userId }: { userId: string }) {
   );
   const items = priceList.items;
 
-  function startCount() {
-    if (!draft) setDraft({ date: today(), note: '', entries: {} });
+  async function startCount() {
     setSaveError(null);
+    if (draft) {
+      setMode({ kind: 'counting' });
+      track('inventory_count_started', { items: items.length, resumed: true });
+      return;
+    }
+    // Received starts with what scanned invoices brought in since the last count was saved.
+    const last = byDate[byDate.length - 1];
+    const since = last ? (last.savedAt ?? last.countedAt) : null;
+    let entries: CountDraft['entries'] = {};
+    const db = getSupabase();
+    if (since && db) {
+      try {
+        const received = receivedByItem(await listDeliveriesSince(db, since));
+        entries = Object.fromEntries(
+          Object.entries(received).map(([id, units]) => [id, { ...emptyEntry(), received: unitsText(units), invoiced: units }]),
+        );
+      } catch {
+        // No deliveries is better than no count: Received can still be typed in.
+      }
+    }
+    const invoiced = Object.keys(entries).length;
+    setDraft({ date: today(), note: '', entries, ...(invoiced ? { invoicedSince: since as string } : {}) });
     setMode({ kind: 'counting' });
-    track('inventory_count_started', { items: items.length, resumed: Boolean(draft) });
+    track('inventory_count_started', { items: items.length, resumed: false, invoiced });
   }
 
   function editCount(count: InventoryCount) {
@@ -303,7 +325,7 @@ function Workspace({ userId }: { userId: string }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={startCount} className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink" data-testid="inventory-start">
+        <button type="button" onClick={() => void startCount()} className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink" data-testid="inventory-start">
           {draft ? (draft.editingId ? 'Continue editing a count' : 'Continue your count') : 'Start a count'}
         </button>
         {draft && (

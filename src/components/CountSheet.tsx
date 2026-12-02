@@ -19,6 +19,8 @@ export interface DraftEntry {
   full: string;
   partial: number;
   received: string;
+  /** What scanned invoices said arrived, when Received was filled in from them. */
+  invoiced?: number;
 }
 
 export interface CountDraft {
@@ -28,6 +30,8 @@ export interface CountDraft {
   entries: Record<string, DraftEntry>;
   /** Set when an existing count is being corrected. */
   editingId?: string;
+  /** Received was filled in from invoices scanned after this (the last count's save). */
+  invoicedSince?: string;
 }
 
 export const emptyEntry = (): DraftEntry => ({ full: '', partial: 0, received: '' });
@@ -146,6 +150,13 @@ export default function CountSheet({
         Full bottles (or kegs, or cases), then how much of the open one is left. Uncounted bottles save as zero. Your count
         is kept on this device until you save it.
       </p>
+      {draft.invoicedSince && Object.values(draft.entries).some((e) => e.invoiced) && (
+        <p className="rounded-lg border border-line px-3 py-2 text-sm text-cream" data-testid="count-invoiced-note">
+          Received is filled in from the invoices you scanned since your last count (
+          {new Date(draft.invoicedSince).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}). Change any that
+          are wrong.
+        </p>
+      )}
 
       {groups.map((g) => (
         <div key={g.category} className="flex flex-col gap-2">
@@ -234,7 +245,7 @@ export default function CountSheet({
                       inputMode="decimal"
                       placeholder="0"
                       value={e.received}
-                      onChange={(ev) => setEntry(item.id, { received: ev.target.value.replace(/[^\d.]/g, '') })}
+                      onChange={(ev) => setEntry(item.id, { received: ev.target.value.replace(/[^\d.]/g, ''), invoiced: undefined })}
                       aria-label={`${item.name} received since last count`}
                       data-testid="count-received"
                     />
