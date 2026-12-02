@@ -65,6 +65,16 @@ test.describe('Cleaning what the AI read', () => {
     expect(line.note).toContain('Enter how many cans or bottles are in the case.');
   });
 
+  test('apostrophes never make two bottles out of one (a re-import saved Maker\'s Mark twice)', () => {
+    expect(nameKey("Maker's Mark")).toBe(nameKey('Makers Mark'));
+    expect(nameKey('Tito’s Handmade')).toBe(nameKey("Tito's Handmade"));
+    expect(nameKey('Titos Handmade')).toBe(nameKey("Tito's Handmade"));
+    const list = [saved({ id: 'mm', name: 'Makers Mark', category: 'spirit', type: 'Bourbon', size_ml: 1750, cost: 52 })];
+    const line = cleanLine({ name: "Maker's Mark", category: 'spirit', type: 'Bourbon', size_ml: 1750, price: 52 })!;
+    expect(matchCandidate(line, list)).toMatchObject({ item: { id: 'mm' }, exact: true });
+    expect(findMatch(line, list)?.id).toBe('mm');
+  });
+
   test('a keg read as a case ("Pack: 1/6 bbl" on a bar\'s sheet) is saved as a keg (it was left unticked)', () => {
     const line = cleanLine({ name: 'Lagunitas IPA', category: 'beer', type: 'IPA', size_ml: 19534.43, format: 'case', units_per_case: null, price: 98 })!;
     expect(line).toMatchObject({ format: 'keg', size_ml: KEG_OPTIONS[2].ml, units_per_case: null, cost: 98, include: true, note: '' });
@@ -156,7 +166,7 @@ test.describe('Cleaning what the AI read', () => {
 
 test.describe('Matching invoice lines to your saved bottles', () => {
   test('names compare without sizes, case or punctuation', () => {
-    expect(nameKey("Tito's Handmade Vodka 1.75L")).toBe('tito s handmade vodka');
+    expect(nameKey("Tito's Handmade Vodka 1.75L")).toBe('titos handmade vodka');
   });
 
   test('"Buffalo Trace Bourbon 750ML" updates your saved Buffalo Trace', () => {

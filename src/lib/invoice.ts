@@ -203,12 +203,16 @@ export function cleanInvoice(raw: unknown): InvoiceRead {
   return { vendor: text(r.vendor, 120), invoiceDate: text(r.invoice_date, 40), lines };
 }
 
-/** "Buffalo Trace Bourbon 750ML" and "buffalo trace bourbon" compare equal. */
+/**
+ * "Buffalo Trace Bourbon 750ML" and "buffalo trace bourbon" compare equal, and so do "Maker's Mark"
+ * and "Makers Mark" (the AI adds or drops apostrophes between reads, which saved a bottle twice).
+ */
 export function nameKey(name: string): string {
   return name
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
+    .replace(/['‘’`´]/g, '')
     .replace(/\b\d+(\.\d+)?\s*(ml|l|oz|cl)\b/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
