@@ -6,8 +6,10 @@ import {
   fillFromBottle,
   fromCocktailRow,
   ingredient,
+  isUntouchedExample,
   newId,
   toCocktailRow,
+  withoutExample,
 } from '../../src/lib/cocktails';
 import { hasExamplePrice } from '../../src/lib/sample-bottles';
 
@@ -92,3 +94,31 @@ test.describe('Saving pasted numbers and padded names', () => {
   });
 });
 
+
+test.describe('The example cocktail steps aside once you have your own', () => {
+  test('the example is recognised as it came, even after a trip through the account', () => {
+    const example = exampleOldFashioned();
+    expect(isUntouchedExample(example)).toBe(true);
+    // The account stores numbers ("20" may come back as "20"); ids differ every time.
+    expect(isUntouchedExample(fromCocktailRow(toCocktailRow(example)))).toBe(true);
+    expect(isUntouchedExample({ ...exampleOldFashioned(), sellPrice: '14.00' })).toBe(true);
+  });
+
+  test('any change makes it yours: a price, the name, the menu price, a linked bottle, an extra row', () => {
+    const ex = exampleOldFashioned();
+    expect(isUntouchedExample({ ...ex, rows: ex.rows.map((r, i) => (i === 0 ? { ...r, price: '26.50' } : r)) })).toBe(false);
+    expect(isUntouchedExample({ ...ex, name: 'Old Fashioned' })).toBe(false);
+    expect(isUntouchedExample({ ...ex, sellPrice: '15' })).toBe(false);
+    expect(isUntouchedExample({ ...ex, rows: ex.rows.map((r, i) => (i === 0 ? { ...r, priceItemId: 'bt' } : r)) })).toBe(false);
+    expect(isUntouchedExample({ ...ex, rows: [...ex.rows, ingredient('Soda', '1', 'oz', '1', '1', 'L')] })).toBe(false);
+  });
+
+  test('the list drops the untouched example only when something else is left', () => {
+    const example = exampleOldFashioned();
+    const mine = { ...blankCocktail(), name: 'House Negroni' };
+    expect(withoutExample([example])).toEqual([example]);
+    expect(withoutExample([example, mine])).toEqual([mine]);
+    const edited = { ...exampleOldFashioned(), sellPrice: '15' };
+    expect(withoutExample([edited, mine])).toEqual([edited, mine]);
+  });
+});

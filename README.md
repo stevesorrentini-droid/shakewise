@@ -19,7 +19,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Sign in with an email link or code** | No passwords. The email also has a 6-digit code to type in, for when the link would open in a different browser (the Gmail app's own browser, another device) and lose the work in this tab. Templates: `supabase/email-templates/` |
 | **Price list, no login needed** | Add bottles and build your list without an account; it lasts while the tab is open. Signing in saves it: the bottles move into your account (keeping their links to cocktails) and stay private to it |
 | **Add a bottle** | Pick spirits, wine, sake or beer, then the type (or type your own), name, size and cost. Beer can be a draft keg or a case of bottles/cans |
-| **Examples step aside** | Example bottles help a first visit. Once you have a bottle of your own in a category (added, imported or scanned), that category's examples disappear from its tab and from the cocktail builder, and the tab opens on your bottle. Remove your last one and they come back |
+| **Examples step aside** | Example bottles help a first visit. Once you have a bottle of your own in a category (added, imported or scanned), that category's examples disappear from its tab and from the cocktail builder, and the tab opens on your bottle. Remove your last one and they come back. The starter "Old Fashioned (example)" cocktail works the same way: your first new cocktail replaces it, in the Cocktails tab and Menu check-up, unless you've changed it, in which case it's yours |
 | **Linked cocktail specs** | Add bottles from your price list or the examples in one tap. Your own bottles stay linked, so a distributor price change reprices every cocktail that uses them. *Built from tester feedback.* |
 | **Menu check-up** | Every cocktail and saved bottle on one screen, worst cost % first. Type what you charge; anything over target shows the price that fixes it (one tap), what repricing adds per round, and your overall cost %. Pour sizes per bottle |
 | **Scan an invoice** | Photo or PDF of a distributor invoice; Claude reads every line (product, size, case count, price). You review and edit each line, see which bottles are new and which prices changed ("Buffalo Trace $26.50 → $27.75"), then save. Updates keep your menu prices; linked cocktails reprice automatically. Photos are shrunk in the browser; 30 scans per account per day. Needs an account, since each read costs AI time |
@@ -34,12 +34,12 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**646 automated tests**, run with [Playwright](https://playwright.dev):
+**661 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 190 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules and the Stripe webhook (including forged signatures) |
-| End-to-end tests | 146 × 3 browsers = 438 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 193 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules and the Stripe webhook (including forged signatures) |
+| End-to-end tests | 150 × 3 browsers = 450 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 6 × 3 browsers = 18 | The real payment, invoice, import and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Database rules | 1 script | Runs every migration on a local Postgres and acts as two signed-in users: nobody sees another account's counts, nobody can flip the Pro switch, and once it's on only Pro can save ([supabase/tests](supabase/tests/inventory_lock.sql)) |

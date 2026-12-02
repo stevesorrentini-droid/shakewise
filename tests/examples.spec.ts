@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { exampleOldFashioned, toCocktailRow, type CocktailRow } from '../src/lib/cocktails';
 import { mockPriceItems, openApp, ref, signInAs, type Row } from './helpers';
 
 /**
@@ -99,5 +100,90 @@ test.describe('Examples step aside once you have your own bottles', () => {
     await page.getByTestId('add-save').click();
     await expect(page.getByTestId('calc-spirit-name')).toHaveText('Buffalo Trace');
     await expect(page.getByTestId('spirit-item')).toHaveCount(0);
+  });
+});
+
+const negroni: CocktailRow = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'House Negroni',
+  ingredients: [{ id: 'a', name: 'Gin', quantity: '1', unit: 'oz', price: '30', size: '1', buyUnit: 'L' }],
+  sell_price: 13,
+  target_pct: 20,
+};
+
+/** The cocktails table: saves and deletes change the rows; DELETE also records which id it removed. */
+async function mockCocktails(page: Page, rows: CocktailRow[]) {
+  const deleted: string[] = [];
+  await page.route(`https://${ref}.supabase.co/rest/v1/cocktails**`, async (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: rows });
+    if (req.method() === 'DELETE') {
+      const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '') ?? '';
+      deleted.push(id);
+      rows.splice(rows.findIndex((r) => r.id === id), 1);
+      return route.fulfill({ status: 204 });
+    }
+    for (const r of req.postDataJSON() as CocktailRow[]) {
+      const i = rows.findIndex((x) => x.id === r.id);
+      if (i >= 0) rows[i] = r;
+      else rows.push(r);
+    }
+    return route.fulfill({ status: 201, json: [] });
+  });
+  return deleted;
+}
+
+test.describe('The example cocktail steps aside once you have your own', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  test('signed out: your first new cocktail replaces the example, and it stays gone after a refresh', async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId('tab-cocktails').click();
+    await expect(page.getByTestId('cocktail-item-name')).toHaveText(['Old Fashioned (example)']);
+
+    await page.getByTestId('new-cocktail').click();
+    await expect(page.getByTestId('cocktail-item-name')).toHaveText(['New cocktail']);
+
+    await page.reload();
+    await page.getByTestId('tab-cocktails').click();
+    await expect(page.getByTestId('cocktail-item-name')).toHaveText(['New cocktail']);
+  });
+
+  test('an example you changed is yours, so it stays', async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId('tab-cocktails').click();
+    await page.getByTestId('cocktail-name').fill('House Old Fashioned');
+    await page.getByTestId('new-cocktail').click();
+    await expect(page.getByTestId('cocktail-item-name')).toHaveText(['House Old Fashioned', 'New cocktail']);
+  });
+
+  test('signed in: an example saved in the account is hidden next to your cocktails, and removed on your next edit', async ({ page }) => {
+    const example = toCocktailRow(exampleOldFashioned());
+    await signInAs(page, 'owner@testbar.com');
+    await mockPriceItems(page, []);
+    await page.route(`https://${ref}.supabase.co/rest/v1/subscriptions**`, (r) => r.fulfill({ json: [] }));
+    const deleted = await mockCocktails(page, [example, negroni]);
+    await openApp(page);
+
+    await page.getByTestId('tab-cocktails').click();
+    await expect(page.getByTestId('cocktail-item-name')).toHaveText(['House Negroni']);
+    await page.getByTestId('cocktail-name').fill('House Negroni No. 2');
+    await expect.poll(() => deleted).toEqual([example.id]);
+    await expect(page.getByTestId('cocktail-sync-status')).toHaveText('Saved to your account.');
+
+    await page.getByTestId('tab-menu').click();
+    await expect(page.getByTestId('menu-line-name').filter({ hasText: 'Old Fashioned (example)' })).toHaveCount(0);
+    await expect(page.getByTestId('menu-line-name').filter({ hasText: 'House Negroni No. 2' })).toHaveCount(1);
+  });
+
+  test('Menu check-up hides the example too', async ({ page }) => {
+    await signInAs(page, 'owner@testbar.com');
+    await mockPriceItems(page, []);
+    await page.route(`https://${ref}.supabase.co/rest/v1/subscriptions**`, (r) => r.fulfill({ json: [] }));
+    await mockCocktails(page, [toCocktailRow(exampleOldFashioned()), negroni]);
+    await openApp(page);
+    await page.getByTestId('tab-menu').click();
+    await expect(page.getByTestId('menu-line-name').filter({ hasText: 'House Negroni' })).toHaveCount(1);
+    await expect(page.getByTestId('menu-line-name').filter({ hasText: 'Old Fashioned (example)' })).toHaveCount(0);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { track } from '@/lib/analytics';
-import { exampleOldFashioned } from '@/lib/cocktails';
+import { exampleOldFashioned, withoutExample } from '@/lib/cocktails';
 import { formatMoney, formatPct, formatPctVsTarget, formatTarget } from '@/lib/costing';
 import {
   cocktailLine,
@@ -97,7 +97,7 @@ export default function MenuCheck() {
   const store = useCocktailStore();
   const [fallback] = useState(exampleOldFashioned);
   const cocktails = useMemo(
-    () => (store.cocktails.length > 0 ? store.cocktails : [fallback]),
+    () => (store.cocktails.length > 0 ? withoutExample(store.cocktails) : [fallback]),
     [store.cocktails, fallback],
   );
   const [filter, setFilter] = useState<Filter>('all');

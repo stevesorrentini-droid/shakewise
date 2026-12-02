@@ -49,7 +49,7 @@ export function ingredient(
 export function exampleOldFashioned(): SavedCocktail {
   return {
     id: newId(),
-    name: 'Old Fashioned (example)',
+    name: EXAMPLE_COCKTAIL_NAME,
     rows: [
       ingredient('Buffalo Trace', '2', 'oz', '28', '750', 'ml'),
       ingredient('Demerara syrup (house)', '0.25', 'oz', '3.84', '32', 'oz'),
@@ -60,6 +60,37 @@ export function exampleOldFashioned(): SavedCocktail {
     sellPrice: '14',
     targetPct: String(DEFAULT_TARGETS.cocktail * 100),
   };
+}
+
+export const EXAMPLE_COCKTAIL_NAME = 'Old Fashioned (example)';
+
+/** What a cocktail says, ignoring ids and how numbers are written ("22" and "22.0" match). */
+function fingerprint(c: SavedCocktail): string {
+  const n = (t: string) => {
+    const v = parseAmount(t);
+    return v === null ? t.trim() : Math.round(v * 100) / 100;
+  };
+  return JSON.stringify([
+    c.name.trim(),
+    n(c.sellPrice),
+    n(c.targetPct),
+    c.rows.map((r) => [r.name.trim(), n(r.quantity), r.unit, n(r.price), n(r.size), r.buyUnit, r.priceItemId ?? null]),
+  ]);
+}
+
+let exampleFingerprint: string | null = null;
+
+/** The starter Old Fashioned, exactly as it came. Once you've changed anything in it, it's yours. */
+export function isUntouchedExample(c: SavedCocktail): boolean {
+  if (c.name.trim() !== EXAMPLE_COCKTAIL_NAME) return false;
+  exampleFingerprint ??= fingerprint(exampleOldFashioned());
+  return fingerprint(c) === exampleFingerprint;
+}
+
+/** Your cocktails without the untouched example, once you have any of your own. */
+export function withoutExample(list: SavedCocktail[]): SavedCocktail[] {
+  const mine = list.filter((c) => !isUntouchedExample(c));
+  return mine.length > 0 ? mine : list;
 }
 
 export function blankCocktail(): SavedCocktail {

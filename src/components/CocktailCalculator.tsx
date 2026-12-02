@@ -13,6 +13,8 @@ import {
   addBottleToRows,
   blankCocktail,
   exampleOldFashioned,
+  isUntouchedExample,
+  withoutExample,
   fillFromBottle,
   ingredient,
   type BottleChoice,
@@ -100,14 +102,17 @@ function rowCost(r: IngredientRow) {
 export default function CocktailCalculator() {
   const store = useCocktailStore();
   const [fallback] = useState(exampleOldFashioned);
-  const cocktails = store.cocktails.length > 0 ? store.cocktails : [fallback];
+  // The starter example steps aside once you have a cocktail of your own.
+  const cocktails = store.cocktails.length > 0 ? withoutExample(store.cocktails) : [fallback];
   const [selectedId, setSelectedId] = useState<string>(() => cocktails[0].id);
 
   const selected = cocktails.find((c) => c.id === selectedId) ?? cocktails[0];
 
   // Every change is saved straight away (this device), or shortly after you stop typing (account).
   function commit(next: SavedCocktail[], change: Change) {
-    store.commit(next, change);
+    // A hidden untouched example still saved (this device or the account) is removed for good.
+    const hidden = store.cocktails.find((c) => isUntouchedExample(c) && !next.some((n) => n.id === c.id));
+    store.commit(next, hidden && !change.deleted ? { ...change, deleted: hidden.id } : change);
   }
 
   function update(patch: Partial<SavedCocktail>) {
@@ -123,9 +128,11 @@ export default function CocktailCalculator() {
 
   function addCocktail() {
     const fresh = blankCocktail();
-    commit([...cocktails, fresh], { saved: fresh.id });
+    // Your first cocktail replaces the untouched example.
+    const kept = cocktails.filter((c) => !isUntouchedExample(c));
+    commit([...kept, fresh], { saved: fresh.id });
     setSelectedId(fresh.id);
-    track('cocktail_created', { cocktail_count: cocktails.length + 1 });
+    track('cocktail_created', { cocktail_count: kept.length + 1 });
   }
 
   function deleteSelected() {
