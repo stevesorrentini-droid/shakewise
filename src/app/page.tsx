@@ -29,7 +29,7 @@ export default function Home() {
 
         <footer className="mt-auto border-t border-line pt-6 text-xs text-muted/70">
           Example prices are for illustration only. Enter your own invoice prices for real numbers.{' '}
-          <Link href="/privacy" className="underline" data-testid="privacy-link">
+          <Link href="/privacy" className="inline-flex min-h-6 items-center underline" data-testid="privacy-link">
             Privacy
           </Link>
         </footer>

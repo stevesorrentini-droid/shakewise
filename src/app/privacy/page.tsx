@@ -18,7 +18,7 @@ export default function PrivacyPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-5 py-10 text-cream/90 sm:px-8">
       <header className="flex flex-col gap-2">
-        <Link href="/" className="text-xs uppercase tracking-[0.3em] text-brass">
+        <Link href="/" className="inline-flex min-h-6 items-center self-start text-xs uppercase tracking-[0.3em] text-brass">
           Shakewise
         </Link>
         <h1 className="font-serif text-5xl text-cream">Privacy</h1>
@@ -110,7 +110,7 @@ export default function PrivacyPage() {
       </Section>
 
       <footer className="mt-auto border-t border-line pt-6 text-xs text-muted/70">
-        <Link href="/" className="underline">
+        <Link href="/" className="inline-flex min-h-6 items-center underline">
           Back to Shakewise
         </Link>
       </footer>
