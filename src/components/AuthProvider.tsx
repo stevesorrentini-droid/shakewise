@@ -16,6 +16,9 @@ interface AuthState {
   email: string | null;
   /** Why the email link this page was opened with didn't sign you in, if it didn't. */
   linkError: string | null;
+  /** True right after the email link signed this browser in, to say so on the page. */
+  linkSignedIn: boolean;
+  dismissLinkSignedIn: () => void;
   sendSignInLink: (email: string, from: SignInSource) => Promise<void>;
   /**
    * Signs in with the code from the email, in this tab. Works when the link would open in a
@@ -35,6 +38,8 @@ const AuthContext = createContext<AuthState>({
   session: null,
   email: null,
   linkError: null,
+  linkSignedIn: false,
+  dismissLinkSignedIn: () => {},
   sendSignInLink: async () => {},
   verifyCode: async () => {},
   signOut: async () => {},
@@ -58,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [linkSignedIn, setLinkSignedIn] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
   const tasks = useRef(new Set<BeforeSignOut>());
 
@@ -77,7 +83,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const link = takeSignInLink();
       if (link?.kind === 'session') {
         const { error } = await db.auth.setSession({ access_token: link.accessToken, refresh_token: link.refreshToken });
-        if (error && !cancelled) setLinkError(EXPIRED_LINK_MESSAGE);
+        // No `cancelled` check: in development React runs this twice, and the link is taken once.
+        if (error) setLinkError(EXPIRED_LINK_MESSAGE);
+        else setLinkSignedIn(true);
       } else if (link?.kind === 'error') {
         setLinkError(link.message);
       }
@@ -118,6 +126,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       email: session?.user.email ?? null,
       linkError,
+      linkSignedIn,
+      dismissLinkSignedIn: () => setLinkSignedIn(false),
       async sendSignInLink(email: string, from: SignInSource) {
         const db = getSupabase();
         if (!db) throw new Error('Accounts are not available right now.');
@@ -155,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       },
     }),
-    [enabled, session, linkError, beforeSignOut, signInOpen],
+    [enabled, session, linkError, linkSignedIn, beforeSignOut, signInOpen],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

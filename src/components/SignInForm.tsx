@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import type { SignInSource } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
+import { inAppBrowserName } from '@/lib/sign-in-link';
 
 /**
  * Email in, sign-in link out. Used at the top of the page, in the "Not saved yet" bar and for
@@ -74,6 +75,8 @@ export default function SignInForm({
   const shownMessage = message || (showLinkError ? linkError : '');
   const isError = status === 'error' || Boolean(showLinkError);
   const id = `${testIdPrefix}-email`;
+  // Only read once the link is sent (after a tap), so it never differs from the server's page.
+  const inApp = status === 'sent' && typeof navigator !== 'undefined' ? inAppBrowserName(navigator.userAgent) : null;
 
   return (
     <div className="flex w-full max-w-md flex-col gap-3">
@@ -114,8 +117,14 @@ export default function SignInForm({
       {status === 'sent' && (
         // The code signs in right here, whichever app or device the email was opened in.
         <form onSubmit={submitCode} noValidate className="flex flex-col gap-2" data-testid={`${testIdPrefix}-code-form`}>
+          {inApp ? (
+            <p className="rounded-md border border-brass/60 bg-brass/10 px-3 py-2 text-sm text-cream" data-testid={`${testIdPrefix}-in-app`}>
+              You&apos;re in {inApp}&apos;s browser. The link in the email opens a different browser, so type the
+              6-digit code from the email here instead.
+            </p>
+          ) : null}
           <label className="text-sm text-muted" htmlFor={`${testIdPrefix}-code`}>
-            Type the code from the email here, or tap the link in it.
+            {inApp ? 'Code from the email' : 'Type the code from the email here, or tap the link in it.'}
           </label>
           <div className="flex gap-2">
             <input
@@ -127,6 +136,7 @@ export default function SignInForm({
               placeholder="123456"
               maxLength={12}
               value={code}
+              autoFocus={Boolean(inApp)}
               onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ''))}
               data-testid={`${testIdPrefix}-code`}
             />

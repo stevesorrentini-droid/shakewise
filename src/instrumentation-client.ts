@@ -1,4 +1,8 @@
 import posthog from 'posthog-js';
+import { scrubEventProperties, stashSignInLinkFromUrl } from './lib/sign-in-link';
+
+// Before anything records the page address: take a sign-in link's tokens out of it.
+stashSignInLinkFromUrl();
 
 /**
  * PostHog analytics: see who opens Shakewise and which tools they use.
@@ -18,6 +22,15 @@ if (token && !isAutomatedTest) {
     ui_host: 'https://us.posthog.com',
     defaults: '2026-01-30',
     capture_exceptions: true,
+    // Belt and braces: never send sign-in tokens to analytics, whatever the address holds.
+    before_send: (event) => {
+      if (event) {
+        scrubEventProperties(event.properties);
+        scrubEventProperties(event.$set);
+        scrubEventProperties(event.$set_once);
+      }
+      return event;
+    },
     debug: process.env.NODE_ENV === 'development',
   });
 } else if (!token && process.env.NODE_ENV === 'development') {

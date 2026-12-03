@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { parseSignInLink, type SignInLink } from './sign-in-link';
+import { parseSignInLink, takeStashedSignInHash, type SignInLink } from './sign-in-link';
 
 /**
  * Supabase: accounts and each venue's saved price list.
@@ -33,8 +33,10 @@ export function getSupabase(): SupabaseClient | null {
   if (client) return client;
   // Take the sign-in link out of the address bar before anything else, replacing the history
   // entry so Back can't bring the tokens back (see sign-in-link.ts).
+  // (Usually it was already moved aside before analytics started: see instrumentation-client.ts.)
   signInLink = parseSignInLink(window.location.hash);
   if (signInLink) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  else signInLink = parseSignInLink(takeStashedSignInHash());
   client = createClient(url, key, {
     auth: {
       persistSession: true,

@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { BROKEN_LINK_MESSAGE, EXPIRED_LINK_MESSAGE, parseSignInLink } from '../../src/lib/sign-in-link';
+import {
+  BROKEN_LINK_MESSAGE,
+  EXPIRED_LINK_MESSAGE,
+  inAppBrowserName,
+  isSignInHash,
+  parseSignInLink,
+  scrubEventProperties,
+  scrubSignInTokens,
+} from '../../src/lib/sign-in-link';
 import { RemovedElsewhereError, savePriceItem, type PriceItemInput } from '../../src/lib/price-list';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -25,6 +33,53 @@ test.describe('Reading the email sign-in link', () => {
     expect(parseSignInLink('#')).toBeNull();
     expect(parseSignInLink('#menu')).toBeNull();
     expect(parseSignInLink('#access_token=abc')).toBeNull(); // half a link isn't a session
+  });
+});
+
+test.describe('Sign-in tokens never reach analytics', () => {
+  const link = 'https://www.shakewise.app/#access_token=eyJhbGci.abc.def&expires_at=1&refresh_token=r3fr3sh&token_type=bearer&type=magiclink';
+
+  test('a sign-in link is recognised; ordinary anchors are not', () => {
+    expect(isSignInHash('#access_token=a&refresh_token=b')).toBe(true);
+    expect(isSignInHash('#error=access_denied&error_code=otp_expired')).toBe(true);
+    expect(isSignInHash('#menu')).toBe(false);
+    expect(isSignInHash('')).toBe(false);
+  });
+
+  test('tokens are cut out of page addresses', () => {
+    expect(scrubSignInTokens(link)).toBe('https://www.shakewise.app/');
+    expect(scrubSignInTokens('https://x.app/?refresh_token=abc&utm_source=ig')).toBe('https://x.app/?refresh_token=[removed]&utm_source=ig');
+    expect(scrubSignInTokens('https://www.shakewise.app/?utm_source=ig')).toBe('https://www.shakewise.app/?utm_source=ig');
+  });
+
+  test('every address in an event is scrubbed, including person properties', () => {
+    const props = scrubEventProperties({
+      $current_url: link,
+      $referrer: link,
+      plan: 'free',
+      count: 3,
+      $set_once: { $initial_current_url: link },
+    });
+    expect(JSON.stringify(props)).not.toMatch(/eyJhbGci|r3fr3sh/);
+    expect(props.plan).toBe('free');
+    expect(props.count).toBe(3);
+  });
+});
+
+test.describe('Apps with their own browser', () => {
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+
+  test('Instagram, Facebook, TikTok and friends are spotted', () => {
+    expect(inAppBrowserName(`${iphone} Instagram 357.0.0.25.101 (iPhone15,2; iOS 18_1; en_US)`)).toBe('Instagram');
+    expect(inAppBrowserName(`${iphone} [FBAN/FBIOS;FBAV/480.0.0.40.110;FBBV/1]`)).toBe('Facebook');
+    expect(inAppBrowserName(`${iphone} [FBAN/MessengerForiOS;FBAV/480.0]`)).toBe('Messenger');
+    expect(inAppBrowserName(`${iphone} musical_ly_37.2.0 BytedanceWebview/d8a21c6`)).toBe('TikTok');
+    expect(inAppBrowserName(`${iphone} Barcelona 357.0.0.25.101`)).toBe('Threads');
+  });
+
+  test('Safari and Chrome are not', () => {
+    expect(inAppBrowserName(`${iphone} Version/18.1 Mobile/15E148 Safari/604.1`)).toBeNull();
+    expect(inAppBrowserName('Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36')).toBeNull();
   });
 });
 

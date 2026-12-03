@@ -288,3 +288,39 @@ test.describe('Report API safety', () => {
     expect((await res.json()).error).toBeTruthy();
   });
 });
+
+test.describe('Signing up from Instagram (its own browser)', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 357.0.0.25.101 (iPhone15,2; iOS 18_1; en_US)',
+  });
+
+  test('says to type the code, because the email link would open in Safari instead', async ({ page }) => {
+    const codes: string[] = [];
+    await mockAuth(page, [], codes);
+    await mockPriceItems(page, []);
+    await openApp(page);
+    await page.getByTestId('sign-in-open').click();
+    await page.getByTestId('sign-in-email').fill('guest@testbar.com');
+    await page.getByTestId('sign-in-submit').click();
+
+    await expect(page.getByTestId('sign-in-in-app')).toContainText("You're in Instagram's browser");
+    await expect(page.getByTestId('sign-in-code')).toBeFocused();
+    await page.getByTestId('sign-in-code').fill(GOOD_CODE);
+    await page.getByTestId('sign-in-code-submit').click();
+    await expect(page.getByTestId('account-signed-in')).toBeVisible();
+  });
+});
+
+test('in an ordinary browser there is no in-app note', async ({ page }) => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+  await mockAuth(page);
+  await mockPriceItems(page, []);
+  await openApp(page);
+  await page.getByTestId('sign-in-open').click();
+  await page.getByTestId('sign-in-email').fill('guest@testbar.com');
+  await page.getByTestId('sign-in-submit').click();
+  await expect(page.getByTestId('sign-in-code-form')).toBeVisible();
+  await expect(page.getByTestId('sign-in-in-app')).toHaveCount(0);
+});

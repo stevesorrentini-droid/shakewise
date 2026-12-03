@@ -84,7 +84,10 @@ test.describe('Signing in and out', () => {
     await waitForApp(page);
 
     await expect(page.getByTestId('account-signed-in')).toContainText('link@testbar.com');
+    await expect(page.getByTestId('link-signed-in')).toContainText("You're signed in");
     expect(page.url()).not.toContain('token');
+    // The link was moved aside before analytics started, and nothing of it is left behind.
+    expect(await page.evaluate(() => sessionStorage.getItem('shakewise:sign-in-link'))).toBeNull();
 
     // Someone at the same computer presses Back after you sign out.
     await page.getByTestId('sign-out').click();
