@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Cormorant_Garamond, Geist } from 'next/font/google';
 import './globals.css';
+import { ARRIVAL_SCRIPT } from '@/lib/arrival';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -25,7 +26,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${cormorant.variable} h-full antialiased`}>
+    // suppressHydrationWarning: the arrival script below may add data-arrival before the app loads.
+    <html lang="en" className={`${geistSans.variable} ${cormorant.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        {/* Before the first paint: visitors from Instagram open on the voice-count screen (lib/arrival.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: ARRIVAL_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );

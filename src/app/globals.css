@@ -46,3 +46,14 @@ select option {
   background: var(--color-raised);
   color: var(--color-cream);
 }
+
+/* Visitors from Instagram open on one line and one button (components/ArrivalHero.tsx, lib/arrival.ts). */
+.arrival-hero {
+  display: none;
+}
+html[data-arrival='instagram'] .arrival-hero {
+  display: flex;
+}
+html[data-arrival='instagram'] .arrival-replaced {
+  display: none;
+}

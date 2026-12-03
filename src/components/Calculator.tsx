@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { OPEN_VOICE_EVENT } from './ArrivalHero';
 import { track } from '@/lib/analytics';
 import { CATEGORY_LABELS } from '@/lib/bottle-types';
 import type { PriceCategory, PriceItem } from '@/lib/price-list';
@@ -45,6 +46,22 @@ export default function Calculator() {
   const [view, setView] = useState<'costing' | 'inventory'>('costing');
   // Bumped by "Upload sales report": Inventory opens the latest count at its sales card.
   const [salesRequest, setSalesRequest] = useState(0);
+
+  // "Try it →" on the Instagram first screen: open Inventory and bring the voice count into view.
+  useEffect(() => {
+    function openVoice() {
+      setView('inventory');
+      let tries = 0;
+      const find = () => {
+        const target = document.querySelector('[data-testid="voice-count"]') ?? document.querySelector('[data-testid="inventory-view"]');
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        else if (++tries < 40) window.setTimeout(find, 50);
+      };
+      window.setTimeout(find, 50);
+    }
+    window.addEventListener(OPEN_VOICE_EVENT, openVoice);
+    return () => window.removeEventListener(OPEN_VOICE_EVENT, openVoice);
+  }, []);
   // false in the server's HTML, true once the page is interactive in the browser.
   // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);

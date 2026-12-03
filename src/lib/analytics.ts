@@ -68,6 +68,9 @@ type Events = {
   voice_count_applied: { bottles: number };
   inventory_demo_save_clicked: { counted: number; seconds: number };
   sign_in_provider_clicked: { provider: 'google' | 'apple'; from: SignInSource };
+  arrival_hero_shown: { from: 'instagram' };
+  arrival_hero_try: { from: 'instagram' };
+  arrival_hero_skip: { from: 'instagram' };
   upgrade_clicked: { trial?: boolean };
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

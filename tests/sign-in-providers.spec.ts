@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mockPriceItems, openApp, ref, waitForApp } from './helpers';
+import { mockPriceItems, openApp, ref, skipArrival, waitForApp } from './helpers';
 
 /** "Continue with Google / Apple": off until turned on, gone where Google refuses, and back signed in. */
 
@@ -15,7 +15,8 @@ async function mockAuthServer(page: Page, authorize: string[]) {
       const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
       const token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: USER_ID, exp, role: 'authenticated' })}.c2lnbmF0dXJl`;
       const back = `${url.searchParams.get('redirect_to')}#access_token=${token}&expires_at=${exp}&expires_in=3600&provider_token=google-token&refresh_token=oauth-refresh&token_type=bearer`;
-      return route.fulfill({ status: 302, headers: { location: back } });
+      // A page that sends the browser back (WebKit in Playwright can't fake a 302 redirect).
+      return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(back)})</script>` });
     }
     if (url.pathname.endsWith('/user')) {
       return route.fulfill({
@@ -83,6 +84,7 @@ test.describe('Continue with Google / Apple inside Instagram', () => {
   test('Google is left out (it refuses in app browsers) and says how to get it; Apple stays', async ({ page }) => {
     await mockAuthServer(page, []);
     await openApp(page, '/?signin=google,apple');
+    await skipArrival(page);
     await page.getByTestId('sign-in-open').click();
     await expect(page.getByTestId('sign-in-apple')).toBeVisible();
     await expect(page.getByTestId('sign-in-google')).toHaveCount(0);

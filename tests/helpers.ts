@@ -7,13 +7,21 @@ import nodePath from 'path';
  * Typing before that can be lost, especially in Safari, which made tests flaky.
  */
 export async function waitForApp(page: Page): Promise<void> {
-  await page.locator('[data-hydrated="true"]').waitFor();
+  // "attached", not visible: visitors from Instagram first see the voice-count screen, with the
+  // calculator hidden behind it.
+  await page.locator('[data-hydrated="true"]').waitFor({ state: 'attached' });
 }
 
 /** Opens a page and waits until it's ready to use. */
 export async function openApp(page: Page, path = '/'): Promise<void> {
   await page.goto(path);
   await waitForApp(page);
+}
+
+/** Taps past the Instagram opening screen ("Or cost a drink"), as a visitor from Instagram would. */
+export async function skipArrival(page: Page): Promise<void> {
+  await page.getByTestId('arrival-skip').click();
+  await page.getByTestId('sign-in-open').waitFor();
 }
 
 export function supabaseRef(): string | null {

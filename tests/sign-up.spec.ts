@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockPriceItems, openApp, ref, type Row } from './helpers';
+import { mockPriceItems, openApp, ref, skipArrival, type Row } from './helpers';
 
 /**
  * Turning visitors into accounts: the email box in the "Not saved yet" bar, the warning before
@@ -301,6 +301,7 @@ test.describe('Signing up from Instagram (its own browser)', () => {
     await mockAuth(page, [], codes);
     await mockPriceItems(page, []);
     await openApp(page);
+    await skipArrival(page);
     await page.getByTestId('sign-in-open').click();
     await page.getByTestId('sign-in-email').fill('guest@testbar.com');
     await page.getByTestId('sign-in-submit').click();

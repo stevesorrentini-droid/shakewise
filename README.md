@@ -28,6 +28,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Received from invoices (Pro)** | Each scanned invoice line has a **Received** amount (bottles, kegs or cases; wine bought by the case becomes bottles). Saving logs it, and the next inventory count starts with **Received** filled in from every invoice scanned since the last count was saved, editable as before. Bottle-list imports never log deliveries |
 | **House-made ingredients and batches** | **+ New house-made** in Cocktails: a syrup, infusion, cordial or batched cocktail from your bottles and anything typed in, with a yield (ml, L, oz or quarts). It shows the batch cost and cost per oz, appears in the bottle picker as **Your house-made**, and every drink using it reprices when a bottle in it does. Menu check-up lists only the drinks; price-rise alerts follow a bottle through the batch to the drink; Inventory variance counts each bottle's share of the batch. A house-made recipe can't use another one, so costs never loop. Its spec sheet is a prep sheet ("Makes 1 L" and the steps). Free |
 | **Continue with Google / Apple** | One-tap sign-in beside the email link and code, off until set up ([setup](docs/sign-in-providers.md)). Inside Instagram, Facebook and TikTok's own browsers the Google button is left out (Google refuses there: "disallowed_useragent") with a note on opening Safari or Chrome; Apple and the email code still work. A cancelled sign-in comes back with a plain message. |
+| **Instagram opening screen** | Visitors from Instagram (the link in bio with `utm_source=ig`, a click from instagram.com, or Instagram's own browser) open on the post's line and one button: "Count your bar by voice. Try it →". The button goes straight to the voice-count demo; "Or cost a drink" is one tap to the plain calculator, and stays chosen for the rest of the visit. A tiny script runs before the first paint, so the calculator never flashes first. Everyone else, and anyone coming back from signing in, gets the calculator as before |
 | **Inventory demo (signed out)** | Signed-out visitors who open Inventory count an example bar straight away: 11 bottles, a keg and a case, by tapping or by voice (read in the browser, no AI, no account). **Save count** is where the email is asked for, showing what they just counted. |
 | **Count by voice (Pro)** | On the count sheet, tap **Start counting** and walk the bar saying each bottle and how much ("Tito's, three and a half. Campari two. Modelo keg, point six"). The phone's own speech-to-text writes it down as you talk (Safari and Chrome; elsewhere the keyboard's mic works in the same box). **Fill in my count** has the AI match each bottle to your list: tenths for the open bottle, loose cans for a case, and a bottle said twice (well + back stock) added up. You check every match before it goes onto the sheet. 40 a day |
 | **POS sales upload (Pro)** | **Upload sales report** in the main toolbar (or the POS sales card on Inventory) opens the latest count at its **Sales from your POS** card, at the top of the results. Upload the report: the product mix (item sales) from Toast, Square or any POS, as Excel, CSV, PDF or a photo. The AI reads quantities sold (never dollars), skips food, totals, comps and voids, and matches short names ("OF", "BT Neat") to your cocktails and bottles. Every match is shown for review and can be changed; a match the AI invents is never used. Then it fills in Drinks sold for variance. 10 reports a day, separate from invoices and imports |
@@ -42,12 +43,12 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**898 automated tests**, run with [Playwright](https://playwright.dev):
+**924 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 265 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules, the free trial (who gets one, what Checkout is asked for), the Stripe webhook (including forged signatures), keeping sign-in tokens out of analytics, spotting in-app browsers (Instagram, Facebook, TikTok), voice counts (tenths, loose cans, a bottle said twice) and the demo's in-browser count reader |
-| End-to-end tests | 204 × 3 browsers = 612 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 276 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules, the free trial (who gets one, what Checkout is asked for), the Stripe webhook (including forged signatures), keeping sign-in tokens out of analytics, spotting in-app browsers (Instagram, Facebook, TikTok), voice counts (tenths, loose cans, a bottle said twice) the demo's in-browser count reader, and who counts as arriving from Instagram (the before-paint script is checked against the same cases) |
+| End-to-end tests | 209 × 3 browsers = 627 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 7 × 3 browsers = 21 | The real payment, invoice, import, sales-report and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Database rules | 2 scripts | Run every migration on a local Postgres and act as two signed-in users: nobody sees another account's counts or deliveries, nobody can flip the Pro switch, once it's on only Pro can save, deliveries only go to your own bottles and disappear with them ([inventory](supabase/tests/inventory_lock.sql), [deliveries](supabase/tests/deliveries.sql)) |
@@ -84,6 +85,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 20. **"I confirmed the email but nothing happened."** Found in analytics: a visitor from Instagram asked for a sign-in link inside Instagram's own browser. Tapping the link in the Mail app opened Safari and signed *Safari* in, while the Instagram page they returned to stayed signed out. The same analytics showed a second problem: the link's sign-in tokens were being recorded with the page address. Now (1) the tokens are moved out of the address before analytics starts, and stripped from every event as a backstop; (2) in Instagram, Facebook, TikTok and similar in-app browsers, the "check your email" step says the link will open elsewhere and puts the cursor in the code box; (3) a link that works says "You're signed in" on the page it lands on.
 21. **The sign-in notes said more than happened.** The full test of the live site found two: after signing in, "Saved 2 bottles from before you signed in" counted a bottle that was already on the list (that one keeps its saved price and wasn't saved again), and "Sign in to keep them on every device" didn't say that an account that already has cocktails keeps its own. Both now say exactly what happens, and the test that had the old count written into it was corrected.
 22. **Visitors stopped at a sign-in box before seeing anything.** Analytics, Nov 30 to Dec 3: of 66 real visitors (bots and test browsers removed), 5 opened Inventory and every one stopped at "Sign in to count inventory"; one tapped Import four times and closed the sign-in each time. Inventory now opens a demo bar to count right away, and asks for the email at Save.
+23. **A test that only Safari's engine refused.** The Google / Apple test faked Google with a 302 redirect. Chrome and Firefox passed; WebKit failed with "Cannot fulfill with redirect status: 302", a Playwright WebKit limit, not an app bug. The fake now answers with a small page that sends the browser back, which works in all three. Found by running the full three-browser suite on the Mac, not just Chrome.
 
 ### Release checklist
 
@@ -121,6 +123,7 @@ src/
   lib/voice-count.ts      Count by voice: amounts heard → full + tenths, matched to the list
   lib/inventory-demo.ts   The signed-out Inventory demo: example bar + in-browser count reader
   lib/sign-in-providers.ts  Google / Apple sign-in: which buttons show where
+  lib/arrival.ts          Who arrived from Instagram (and the before-paint script)
   lib/server/stripe.ts    Server-only Stripe and Supabase admin clients
   app/api/                Checkout, billing portal and Stripe webhook routes
   components/             Calculator screens, sign-in, sync hooks
@@ -191,6 +194,7 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - [x] Upload a POS sales report for Inventory variance (Pro)
 - [x] Count inventory by voice (Pro)
 - [x] Continue with Google / Apple (built; switch on after setup)
+- [x] Instagram visitors open on "Count your bar by voice. Try it →"
 - [x] Fill "received" from scanned invoices automatically (Pro)
 
 ---
