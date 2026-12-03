@@ -66,6 +66,7 @@ type Events = {
   voice_count_listening: Record<string, never>;
   voice_count_read: { lines: number; matched: number; seconds: number };
   voice_count_applied: { bottles: number };
+  inventory_demo_save_clicked: { counted: number; seconds: number };
   upgrade_clicked: { trial?: boolean };
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

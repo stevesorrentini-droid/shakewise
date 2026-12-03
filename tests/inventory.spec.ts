@@ -27,13 +27,37 @@ async function openInventory(page: Page, rows: Row[], counts: CountRow[] = [], o
 test.describe('Inventory', () => {
   test.skip(!ref, 'Supabase is not configured in .env.local');
 
-  test('signed out: what it does, and a sign-in box', async ({ page }) => {
+  test('signed out: count a demo bar right away, and the email comes at Save', async ({ page }) => {
     await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    let aiCalls = 0;
+    await page.route('**/api/inventory/voice', (r) => {
+      aiCalls++;
+      return r.fulfill({ status: 401, json: { error: 'Sign in first' } });
+    });
     await openApp(page);
     await page.getByTestId('view-inventory').click();
+    await expect(page.getByTestId('inventory-demo')).toContainText('Try it on a demo bar');
     await expect(page.getByTestId('inventory-locked')).toContainText('Count the bar in tenths');
-    await expect(page.getByTestId('inventory-email')).toBeVisible();
+    await expect(page.getByTestId('inventory-email')).toHaveCount(0); // no sign-in box up front
     await expect(page.getByTestId('tab-spirits')).toHaveCount(0); // the calculators are hidden here
+
+    // Count by voice, read right here in the browser.
+    await page.getByTestId('voice-transcript').fill("Tito's three and a half. Campari two. Miller Lite two cases and six.");
+    await page.getByTestId('voice-read').click();
+    await expect(page.getByTestId('voice-review-summary')).toContainText('Heard 3 bottles');
+    await page.getByTestId('voice-review-apply').click();
+    const row = (name: string) => page.locator(`[data-testid="count-row"][data-item="${name}"]`);
+    await expect(row("Tito's Handmade Vodka").getByTestId('count-full')).toHaveValue('3');
+    await expect(row("Tito's Handmade Vodka").getByTestId('count-partial')).toHaveValue('0.5');
+    await expect(row('Miller Lite').getByTestId('count-partial')).toHaveValue('6');
+    // 3.5 × $24 + 2 × $31 + (2 + 6/24) × $28 = $84 + $62 + $63
+    await expect(page.getByTestId('count-total')).toHaveText('$209.00');
+    expect(aiCalls).toBe(0);
+
+    // Saving asks for the email, with what was just counted.
+    await page.getByTestId('count-save').click();
+    await expect(page.getByTestId('inventory-demo-gate')).toContainText('3 counted, $209.00 on hand');
+    await expect(page.getByTestId('inventory-email')).toBeVisible();
   });
 
   test('during the beta it is free, and says so', async ({ page }) => {
@@ -178,10 +202,11 @@ test.describe('Finding the POS sales upload', () => {
     await expect(page.getByTestId('sales-shortcut')).toBeVisible();
   });
 
-  test('signed out, the toolbar button leads to the Inventory sign-in', async ({ page }) => {
+  test('signed out, the toolbar button leads to the Inventory demo', async ({ page }) => {
     await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
     await openApp(page);
     await page.getByTestId('sales-open').click();
+    await expect(page.getByTestId('inventory-demo')).toBeVisible();
     await expect(page.getByTestId('inventory-locked')).toContainText('Variance');
   });
 });

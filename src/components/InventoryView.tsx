@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { track } from '@/lib/analytics';
 import { startCheckout } from '@/lib/checkout';
 import { billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_NOTE, upgradeLabel } from '@/lib/billing';
 import { formatMoney } from '@/lib/costing';
-import { countValue, type InventoryCount, type SaleLine } from '@/lib/inventory';
+import { countValue, onHand, type InventoryCount, type SaleLine } from '@/lib/inventory';
+import { DEMO_ITEMS, readDemoCount } from '@/lib/inventory-demo';
 import { deleteCount, listCounts, saveCount } from '@/lib/inventory-db';
 import { listDeliveriesSince, receivedByItem, unitsText } from '@/lib/deliveries';
 import type { PriceItem } from '@/lib/price-list';
@@ -48,7 +49,7 @@ export default function InventoryView({ openSales = 0 }: { openSales?: number })
       {!enabled ? (
         <p className="text-sm text-muted">Inventory needs accounts, which aren&apos;t set up on this copy of Shakewise.</p>
       ) : !session ? (
-        <Locked reason="signin" />
+        <InventoryDemo />
       ) : plan === 'loading' || plan === null ? (
         <p className="text-sm text-muted">Checking your plan…</p>
       ) : plan === 'free' ? (
@@ -429,4 +430,78 @@ function SalesShortcut({ counts, onOpen }: { counts: InventoryCount[]; onOpen: (
       </button>
     </div>
   );
+}
+
+/**
+ * Signed out: count an example bar right away (by voice too), and only asked for an email at Save.
+ * Visitors were leaving at a sign-in box before seeing anything; this shows the thing first.
+ */
+function InventoryDemo() {
+  const [items, setItems] = useState(DEMO_ITEMS);
+  const [draft, setDraft] = useState<CountDraft>(() => ({ date: today(), note: '', entries: {} }));
+  const [asking, setAsking] = useState(false);
+  const [startedAt] = useState(() => Date.now());
+  const gate = useRef<HTMLDivElement>(null);
+  const billingOn = useSyncExternalStore(noSubscription, billingTurnedOn, () => false);
+  const counted = Object.values(draft.entries).filter((e) => e.full !== '' || e.partial > 0).length;
+
+  function askToSave() {
+    setAsking(true);
+    track('inventory_demo_save_clicked', { counted, seconds: Math.round((Date.now() - startedAt) / 1000) });
+    requestAnimationFrame(() => gate.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }
+
+  return (
+    <div className="flex flex-col gap-5" data-testid="inventory-demo">
+      <div className="flex flex-col gap-2 rounded-xl border border-brass/60 bg-panel p-4">
+        <p className="text-[11px] uppercase tracking-[0.2em] text-brass">Try it on a demo bar</p>
+        <p className="text-cream">
+          Count these example bottles: tap − / +, or hit <span className="text-brass">Start counting</span> and say it out loud
+          (“Tito&apos;s, three and a half. Campari two.”).
+        </p>
+        <p className="text-sm text-muted">
+          Sign in (free, no password) to count your own bar and save it. Inventory is part of Shakewise Pro, {proFreeText(billingOn)}.
+        </p>
+      </div>
+
+      {asking && (
+        <div ref={gate} className="flex flex-col gap-3 rounded-xl border border-brass bg-panel p-4" data-testid="inventory-demo-gate">
+          <p className="font-serif text-2xl text-cream">Save your counts</p>
+          <p className="text-sm text-muted">
+            That was the demo bar{counted > 0 ? ` (${counted} counted, ${'$'}${demoTotal(items, draft).toFixed(2)} on hand)` : ''}. Sign in to count your own
+            bottles, keep every count, and get your order list and variance.
+          </p>
+          <SignInForm
+            from="inventory"
+            testIdPrefix="inventory"
+            autoFocus
+            sentNote="Your own inventory opens as soon as you sign in."
+          />
+        </div>
+      )}
+
+      <CountSheet
+        items={items}
+        draft={draft}
+        onChange={setDraft}
+        onSavePar={async (item, par) => setItems((list) => list.map((i) => (i.id === item.id ? { ...i, par } : i)))}
+        onSave={askToSave}
+        onCancel={() => setDraft({ date: today(), note: '', entries: {} })}
+        saving={false}
+        error={null}
+        voiceReader={readDemoCount}
+        saveLabel="Save count"
+      />
+
+      <ul className="flex flex-col gap-1.5 rounded-xl border border-line p-4 text-sm text-muted" data-testid="inventory-locked">
+        {WHAT_IT_DOES.map((t) => (
+          <li key={t}>· {t}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function demoTotal(items: PriceItem[], draft: CountDraft): number {
+  return draftLines(items, draft).reduce((s, l) => s + onHand(l) * l.cost, 0);
 }

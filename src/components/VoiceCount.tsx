@@ -36,7 +36,16 @@ const field = 'rounded-md border border-line bg-raised px-2 py-1.5 text-sm text-
  * in the box too. Then the AI matches each bottle to the price list, and nothing goes onto the count
  * until it's checked.
  */
-export default function VoiceCount({ items, onApply }: { items: VoiceItem[]; onApply: (totals: VoiceTotal[]) => void }) {
+export default function VoiceCount({
+  items,
+  onApply,
+  readLocally,
+}: {
+  items: VoiceItem[];
+  onApply: (totals: VoiceTotal[]) => void;
+  /** The demo reads the count right here instead of asking the server (no account, no AI). */
+  readLocally?: (transcript: string) => VoiceLine[];
+}) {
   const { session } = useAuth();
   const [transcript, setTranscript] = useState('');
   const [interim, setInterim] = useState('');
@@ -122,6 +131,16 @@ export default function VoiceCount({ items, onApply }: { items: VoiceItem[]; onA
     const text = `${transcript} ${interim}`.trim();
     if (!text) {
       setStep({ kind: 'idle', error: 'Say or type the count first.' });
+      return;
+    }
+    if (readLocally) {
+      const lines = readLocally(text);
+      if (lines.length === 0) {
+        setStep({ kind: 'idle', error: "No bottles heard. Say a bottle's name and how much, like “Tito's, three and a half”." });
+      } else {
+        setStep({ kind: 'review', lines });
+        track('voice_count_read', { lines: lines.length, matched: lines.length, seconds: 0 });
+      }
       return;
     }
     setStep({ kind: 'reading' });

@@ -14,7 +14,7 @@ import { parseAmount } from '@/lib/parse';
 import type { PriceItem } from '@/lib/price-list';
 import { inputClass } from './ui';
 import VoiceCount from './VoiceCount';
-import type { VoiceItem, VoiceTotal } from '@/lib/voice-count';
+import type { VoiceItem, VoiceLine, VoiceTotal } from '@/lib/voice-count';
 
 /** What's typed for one bottle while counting. Kept as text so half-typed numbers aren't lost. */
 export interface DraftEntry {
@@ -72,6 +72,8 @@ export default function CountSheet({
   onCancel,
   saving,
   error,
+  voiceReader,
+  saveLabel,
 }: {
   items: PriceItem[];
   draft: CountDraft;
@@ -81,6 +83,10 @@ export default function CountSheet({
   onCancel: () => void;
   saving: boolean;
   error: string | null;
+  /** The demo reads a spoken count in the browser instead of with the AI. */
+  voiceReader?: (transcript: string) => VoiceLine[];
+  /** In the demo, Save asks for an email first. */
+  saveLabel?: string;
 }) {
   const [search, setSearch] = useState('');
   const [parErrors, setParErrors] = useState<Record<string, string>>({});
@@ -168,7 +174,7 @@ export default function CountSheet({
         </label>
       </div>
 
-      <VoiceCount items={voiceItems} onApply={applyVoice} />
+      <VoiceCount items={voiceItems} onApply={applyVoice} readLocally={voiceReader} />
 
       <p className="text-sm text-muted">
         Full bottles (or kegs, or cases), then how much of the open one is left. Uncounted bottles save as zero. Your count
@@ -325,7 +331,7 @@ export default function CountSheet({
             className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
             data-testid="count-save"
           >
-            {saving ? 'Saving…' : draft.editingId ? 'Save changes' : 'Save count'}
+            {saving ? 'Saving…' : draft.editingId ? 'Save changes' : (saveLabel ?? 'Save count')}
           </button>
         </div>
         {error && (
