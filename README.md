@@ -27,6 +27,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 | **Price-rise alerts (Pro)** | After an invoice or import raises what a bottle costs, the "Saved" screen lists every drink it pushed over target (cocktails that use the bottle, and the bottle's own pour) with the cost % before and after, and a one-tap **Charge $X** that sets the price that fixes it. Rises are compared per ml, so a bigger bottle at a higher price isn't a rise. On the free plan (billing on) it says how many drinks, and offers the upgrade |
 | **Received from invoices (Pro)** | Each scanned invoice line has a **Received** amount (bottles, kegs or cases; wine bought by the case becomes bottles). Saving logs it, and the next inventory count starts with **Received** filled in from every invoice scanned since the last count was saved, editable as before. Bottle-list imports never log deliveries |
 | **House-made ingredients and batches** | **+ New house-made** in Cocktails: a syrup, infusion, cordial or batched cocktail from your bottles and anything typed in, with a yield (ml, L, oz or quarts). It shows the batch cost and cost per oz, appears in the bottle picker as **Your house-made**, and every drink using it reprices when a bottle in it does. Menu check-up lists only the drinks; price-rise alerts follow a bottle through the batch to the drink; Inventory variance counts each bottle's share of the batch. A house-made recipe can't use another one, so costs never loop. Its spec sheet is a prep sheet ("Makes 1 L" and the steps). Free |
+| **Count by voice (Pro)** | On the count sheet, tap **Start counting** and walk the bar saying each bottle and how much ("Tito's, three and a half. Campari two. Modelo keg, point six"). The phone's own speech-to-text writes it down as you talk (Safari and Chrome; elsewhere the keyboard's mic works in the same box). **Fill in my count** has the AI match each bottle to your list: tenths for the open bottle, loose cans for a case, and a bottle said twice (well + back stock) added up. You check every match before it goes onto the sheet. 40 a day |
 | **POS sales upload (Pro)** | **Upload sales report** in the main toolbar (or the POS sales card on Inventory) opens the latest count at its **Sales from your POS** card, at the top of the results. Upload the report: the product mix (item sales) from Toast, Square or any POS, as Excel, CSV, PDF or a photo. The AI reads quantities sold (never dollars), skips food, totals, comps and voids, and matches short names ("OF", "BT Neat") to your cocktails and bottles. Every match is shown for review and can be changed; a match the AI invents is never used. Then it fills in Drinks sold for variance. 10 reports a day, separate from invoices and imports |
 | **Staff spec sheets (Pro)** | Each cocktail has a spec for staff: glass, ice, method (with common choices), garnish and steps. Free to fill in, saved with the cocktail. **Spec sheet (PDF)** prints this cocktail or all of them as recipe cards with amounts ("2 oz Buffalo Trace", "2 dashes Angostura bitters") and no costs or prices; a card never splits across pages. Signed out, the email sign-in appears right under the button |
 | **Email me this report** | Menu check-up by email: every drink, its cost %, and the price that fixes it. Goes only to the signed-in person's own address. Signed out, it asks for an email, sends the sign-in link, and the report follows when the link is opened |
@@ -39,16 +40,16 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**850 automated tests**, run with [Playwright](https://playwright.dev):
+**873 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 247 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules, the free trial (who gets one, what Checkout is asked for), the Stripe webhook (including forged signatures), keeping sign-in tokens out of analytics, and spotting in-app browsers (Instagram, Facebook, TikTok) |
-| End-to-end tests | 194 × 3 browsers = 582 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 255 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules, the free trial (who gets one, what Checkout is asked for), the Stripe webhook (including forged signatures), keeping sign-in tokens out of analytics, spotting in-app browsers (Instagram, Facebook, TikTok), and voice counts (tenths, loose cans, a bottle said twice) |
+| End-to-end tests | 199 × 3 browsers = 597 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 7 × 3 browsers = 21 | The real payment, invoice, import, sales-report and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Database rules | 2 scripts | Run every migration on a local Postgres and act as two signed-in users: nobody sees another account's counts or deliveries, nobody can flip the Pro switch, once it's on only Pro can save, deliveries only go to your own bottles and disappear with them ([inventory](supabase/tests/inventory_lock.sql), [deliveries](supabase/tests/deliveries.sql)) |
-| Manual tests | 21 | Invoice scanning with the real AI: blurry, rotated, dim and multi-page invoices, with an answer key ([docs/manual-tests](docs/manual-tests/invoice-scanning.md)). Bottle-list import: cost vs menu price, case prices, several tabs, Google links ([checklist](docs/manual-tests/bottle-import.md)). POS sales report: items not dollars, totals and food skipped, short names matched ([checklist](docs/manual-tests/sales-report.md)) |
+| Manual tests | 21 | Invoice scanning with the real AI: blurry, rotated, dim and multi-page invoices, with an answer key ([docs/manual-tests](docs/manual-tests/invoice-scanning.md)). Bottle-list import: cost vs menu price, case prices, several tabs, Google links ([checklist](docs/manual-tests/bottle-import.md)). POS sales report: items not dollars, totals and food skipped, short names matched ([checklist](docs/manual-tests/sales-report.md)). Count by voice on real phones ([checklist](docs/manual-tests/voice-count.md)) |
 
 **How the tests are built**
 - **Acceptance tests came first.** The original 7 tests (e.g. *"Buffalo Trace at $28/750 ml costs $1.10/oz and $1.66 per 1.5 oz pour"*) were written before the app existed. The app was built until they passed.
@@ -114,6 +115,7 @@ src/
   lib/spec-sheet.ts       Recipe cards for staff, and their PDF
   lib/batches.ts          House-made recipes: batch cost, yield, cost per oz
   lib/sales-report.ts     POS sales reports: matching items to your drinks
+  lib/voice-count.ts      Count by voice: amounts heard → full + tenths, matched to the list
   lib/server/stripe.ts    Server-only Stripe and Supabase admin clients
   app/api/                Checkout, billing portal and Stripe webhook routes
   components/             Calculator screens, sign-in, sync hooks
@@ -182,6 +184,7 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - [x] Printable staff spec sheets (Pro)
 - [x] House-made syrups, infusions and batches as ingredients
 - [x] Upload a POS sales report for Inventory variance (Pro)
+- [x] Count inventory by voice (Pro)
 - [x] Fill "received" from scanned invoices automatically (Pro)
 
 ---

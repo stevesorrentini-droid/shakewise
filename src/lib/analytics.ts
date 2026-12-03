@@ -63,6 +63,9 @@ type Events = {
   sales_report_read: { lines: number; matched: number; seconds: number };
   sales_report_applied: { drinks: number };
   sales_shortcut_clicked: { from: 'toolbar'; signed_in: boolean };
+  voice_count_listening: Record<string, never>;
+  voice_count_read: { lines: number; matched: number; seconds: number };
+  voice_count_applied: { bottles: number };
   upgrade_clicked: { trial?: boolean };
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

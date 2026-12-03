@@ -13,6 +13,8 @@ import {
 import { parseAmount } from '@/lib/parse';
 import type { PriceItem } from '@/lib/price-list';
 import { inputClass } from './ui';
+import VoiceCount from './VoiceCount';
+import type { VoiceItem, VoiceTotal } from '@/lib/voice-count';
 
 /** What's typed for one bottle while counting. Kept as text so half-typed numbers aren't lost. */
 export interface DraftEntry {
@@ -95,6 +97,26 @@ export default function CountSheet({
     onChange({ ...draft, entries: { ...draft.entries, [id]: { ...(draft.entries[id] ?? emptyEntry()), ...patch } } });
   }
 
+  const voiceItems: VoiceItem[] = useMemo(
+    () =>
+      items.map((i) => ({
+        id: i.id,
+        name: i.name,
+        type: i.type,
+        format: (i.format ?? 'bottle') as VoiceItem['format'],
+        sizeMl: i.size_ml,
+        unitsPerCase: i.units_per_case ?? null,
+      })),
+    [items],
+  );
+
+  /** A voice count replaces the full and open amounts of the bottles it heard; Received and par stay. */
+  function applyVoice(totals: VoiceTotal[]) {
+    const entries = { ...draft.entries };
+    for (const t of totals) entries[t.itemId] = { ...(entries[t.itemId] ?? emptyEntry()), full: String(t.full), partial: t.partial };
+    onChange({ ...draft, entries });
+  }
+
   function step(id: string, by: number) {
     const now = Math.max(0, Math.floor(parseAmount(draft.entries[id]?.full ?? '') ?? 0));
     setEntry(id, { full: String(Math.max(0, now + by)) });
@@ -145,6 +167,8 @@ export default function CountSheet({
           />
         </label>
       </div>
+
+      <VoiceCount items={voiceItems} onApply={applyVoice} />
 
       <p className="text-sm text-muted">
         Full bottles (or kegs, or cases), then how much of the open one is left. Uncounted bottles save as zero. Your count

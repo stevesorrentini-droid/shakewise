@@ -179,6 +179,62 @@ export async function readSalesWithAI(ai: Anthropic, input: BottleListInput, dri
   return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);
 }
 
+const VOICE_SYSTEM = `You turn a bartender's spoken inventory count into numbers. The text came from speech-to-text on a phone, so expect misheard words, missing punctuation and run-on sentences ("titos three and a half campari two"). Match each bottle to the bar's price list below.
+
+Rules:
+- One entry each time a bottle is counted. If the same bottle is counted twice (say, in the well and in back stock), give two entries; they are added up later.
+- heard: the words for that bottle and its amount, as spoken (fix nothing).
+- match: the id of the price-list bottle it clearly is, from the list. Brand nicknames and partial names count ("Tito's" or "titos" is Tito's Handmade Vodka, "BT" is Buffalo Trace, "Jameson" matches Jameson Irish Whiskey). Speech-to-text mistakes count when the bottle is obvious ("camp ari", "here's mark" for Maker's Mark). Use an empty string when it isn't on the list or two bottles could match; never invent an id.
+- full: the number of full, unopened bottles, kegs or cases.
+- open: for bottles and kegs, how full the open one is, as a decimal from 0 to 0.9 ("half" or "point five" = 0.5, "a quarter" = 0.25, "three quarters" = 0.75, "seven tenths" or "point seven" = 0.7, "nearly empty" = 0.1, "about a third" = 0.3). For a case counted as cases + loose units, open is the number of loose cans or bottles. 0 when there is no open one.
+- "Three and a half" means full 3, open 0.5. "Two, and one at half" means full 2, open 0.5. "Empty", "none", "out" or "zero" means full 0, open 0.
+- note: a few plain words when something is unclear (e.g. "two bottles could match", "amount unclear"). Empty otherwise.`;
+
+const VOICE_SCHEMA = {
+  type: 'object',
+  properties: {
+    lines: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          heard: { type: 'string' },
+          match: { type: 'string' },
+          full: { type: 'number' },
+          open: { type: 'number' },
+          note: { type: 'string' },
+        },
+        required: ['heard', 'match', 'full', 'open', 'note'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['lines'],
+  additionalProperties: false,
+} as const;
+
+/** Reads a spoken count (already turned into text) and matches each bottle to the price list. */
+export async function readVoiceCountWithAI(ai: Anthropic, transcript: string, itemList: string): Promise<unknown> {
+  const message = await ai.messages.create({
+    model: process.env.INVOICE_AI_MODEL || DEFAULT_INVOICE_MODEL,
+    max_tokens: 12000,
+    system: VOICE_SYSTEM,
+    output_config: { format: { type: 'json_schema', schema: VOICE_SCHEMA } },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: `The bar's price list (id | name | type | size | how it's counted):\n${itemList || '(none yet)'}\n\nThe spoken count:\n\n${transcript}`,
+          },
+        ],
+      },
+    ],
+  });
+  return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);
+}
+
 export async function readInvoiceWithAI(
   ai: Anthropic,
   file: { base64: string; mediaType: InvoiceMediaType },
