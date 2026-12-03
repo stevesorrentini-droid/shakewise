@@ -29,6 +29,17 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Short links for social bios: Instagram shows the address itself on the profile, so the link in
+  // bio is shakewise.app/ig rather than a long tracking address. Temporary (307), so it can change.
+  async redirects() {
+    return [
+      {
+        source: "/ig",
+        destination: "/?utm_source=ig&utm_medium=social&utm_content=link_in_bio",
+        permanent: false,
+      },
+    ];
+  },
   // Required to support PostHog trailing slash API requests
   skipTrailingSlashRedirect: true,
 };

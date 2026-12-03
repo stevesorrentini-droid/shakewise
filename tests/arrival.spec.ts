@@ -59,3 +59,9 @@ test.describe("The first screen in Instagram's own browser", () => {
     await expect(page.getByTestId('arrival-hero')).toBeVisible();
   });
 });
+
+test('the short link in bio, /ig, opens the Instagram screen with the tracking tags', async ({ page }) => {
+  await page.goto('/ig');
+  await expect(page).toHaveURL(/\/\?utm_source=ig&utm_medium=social&utm_content=link_in_bio$/);
+  await expect(page.getByTestId('arrival-try')).toBeVisible();
+});
