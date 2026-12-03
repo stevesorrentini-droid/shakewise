@@ -5,6 +5,7 @@ import { useAuth } from './AuthProvider';
 import PlanBadge from './PlanBadge';
 import SignInForm from './SignInForm';
 import { applyBillingPreviewParam } from '@/lib/billing';
+import { applySignInPreviewParam } from '@/lib/sign-in-providers';
 
 /** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
 export default function AccountBar() {
@@ -12,7 +13,10 @@ export default function AccountBar() {
 
   // Remember ?billing=preview / ?billing=off from any visit, even before signing in
   // (the sign-in email link brings you back without it).
-  useEffect(() => applyBillingPreviewParam(window.location.search), []);
+  useEffect(() => {
+    applyBillingPreviewParam(window.location.search);
+    applySignInPreviewParam(window.location.search);
+  }, []);
 
   if (!enabled) return null;
 

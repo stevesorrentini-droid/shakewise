@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@supabase/supabase-js';
 import { getSupabase, takeSignInLink } from '@/lib/supabase';
 import { EXPIRED_LINK_MESSAGE } from '@/lib/sign-in-link';
+import type { SignInProvider } from '@/lib/sign-in-providers';
 import { isNewSignIn, track, type SignInSource } from '@/lib/analytics';
 
 /** Work to finish before signing out (e.g. a cocktail edit still waiting to save). */
@@ -25,6 +26,8 @@ interface AuthState {
    * different browser (the Gmail app's own browser, another device), where this tab's work can't follow.
    */
   verifyCode: (email: string, code: string, from: SignInSource) => Promise<void>;
+  /** Off to Google or Apple, and back here signed in. */
+  signInWithProvider: (provider: SignInProvider, from: SignInSource) => Promise<void>;
   signOut: () => Promise<void>;
   /** Run `task` before signing out. Returns a function that removes it. */
   beforeSignOut: (task: BeforeSignOut) => () => void;
@@ -42,6 +45,7 @@ const AuthContext = createContext<AuthState>({
   dismissLinkSignedIn: () => {},
   sendSignInLink: async () => {},
   verifyCode: async () => {},
+  signInWithProvider: async () => {},
   signOut: async () => {},
   beforeSignOut: () => () => {},
   signInOpen: false,
@@ -149,6 +153,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLinkError(null);
         setSignInOpen(false);
         track('sign_in_code_used', { from });
+      },
+      async signInWithProvider(provider: SignInProvider, from: SignInSource) {
+        const db = getSupabase();
+        if (!db) throw new Error('Accounts are not available right now.');
+        track('sign_in_provider_clicked', { provider, from });
+        // Comes back to this page with the session in the address (read like the email link).
+        const { error } = await db.auth.signInWithOAuth({
+          provider,
+          options: { redirectTo: window.location.origin + window.location.pathname },
+        });
+        if (error) throw new Error(`${provider === 'google' ? 'Google' : 'Apple'} sign-in isn't available right now. Use your email instead.`);
       },
       async signOut() {
         // Save anything still waiting first, while we're still allowed to.

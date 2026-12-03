@@ -11,7 +11,7 @@ export type SignInLink =
   | { kind: 'error'; message: string };
 
 export const EXPIRED_LINK_MESSAGE = 'That sign-in link has expired or was already used. Enter your email for a new one.';
-export const BROKEN_LINK_MESSAGE = "That sign-in link didn't work. Enter your email for a new one.";
+export const BROKEN_LINK_MESSAGE = "That sign-in didn't work. Try again, or enter your email for a link.";
 
 export function parseSignInLink(hash: string): SignInLink | null {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
@@ -40,13 +40,31 @@ export function isSignInHash(hash: string): boolean {
  * The Supabase client picks it up from there (takeStashedSignInHash).
  */
 export function stashSignInLinkFromUrl(): void {
-  if (typeof window === 'undefined' || !isSignInHash(window.location.hash)) return;
+  if (typeof window === 'undefined') return;
+  // Google or Apple can come back with the error in the query (?error=access_denied&error_description=…).
+  const queryError = signInErrorFromQuery(window.location.search);
+  if (!isSignInHash(window.location.hash) && !queryError) return;
   try {
-    window.sessionStorage.setItem(STASH_KEY, window.location.hash);
+    window.sessionStorage.setItem(STASH_KEY, isSignInHash(window.location.hash) ? window.location.hash : `#${queryError?.hash}`);
   } catch {
     return; // no storage (private mode quirks): leave the link where it is for Supabase to read
   }
-  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  const search = queryError ? queryError.rest : window.location.search;
+  window.history.replaceState(window.history.state, '', window.location.pathname + search);
+}
+
+/** A sign-in error in the query string: the error part as a #fragment, and the rest of the query. */
+export function signInErrorFromQuery(search: string): { hash: string; rest: string } | null {
+  const params = new URLSearchParams(search);
+  if (!params.get('error') || !(params.get('error_code') || params.get('error_description'))) return null;
+  const errorParams = new URLSearchParams();
+  for (const k of ['error', 'error_code', 'error_description']) {
+    const v = params.get(k);
+    if (v) errorParams.set(k, v);
+    params.delete(k);
+  }
+  const rest = params.toString();
+  return { hash: errorParams.toString(), rest: rest ? `?${rest}` : '' };
 }
 
 /** The sign-in link moved aside by stashSignInLinkFromUrl, once. */
