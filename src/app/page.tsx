@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import AccountBar from '@/components/AccountBar';
 import ArrivalHero from '@/components/ArrivalHero';
 import { AuthProvider } from '@/components/AuthProvider';
@@ -27,7 +28,10 @@ export default function Home() {
         </div>
 
         <footer className="mt-auto border-t border-line pt-6 text-xs text-muted/70">
-          Example prices are for illustration only. Enter your own invoice prices for real numbers.
+          Example prices are for illustration only. Enter your own invoice prices for real numbers.{' '}
+          <Link href="/privacy" className="underline" data-testid="privacy-link">
+            Privacy
+          </Link>
         </footer>
       </main>
     </AuthProvider>
