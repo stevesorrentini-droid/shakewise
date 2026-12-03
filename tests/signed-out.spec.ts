@@ -121,7 +121,9 @@ test.describe('Signing in saves the list', () => {
     await page.reload();
     await page.locator('[data-hydrated="true"]').waitFor();
 
-    await expect(page.getByTestId('price-list-notice')).toHaveText('Saved 2 bottles from before you signed in to your account.');
+    await expect(page.getByTestId('price-list-notice')).toHaveText(
+      'Saved 1 bottle from before you signed in to your account. 1 bottle was already on your list, so its saved price stayed.',
+    );
     await expect(page.getByTestId('unsaved-banner')).toHaveCount(0);
     expect(rows.map((r) => r.name).sort()).toEqual(['Buffalo Trace', 'Campari']);
     expect(rows.find((r) => r.name === 'Buffalo Trace')?.id).toBe(localIds[0]);

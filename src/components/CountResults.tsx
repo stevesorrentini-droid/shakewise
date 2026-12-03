@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SavedCocktail } from '@/lib/cocktails';
 import SalesUpload from './SalesUpload';
 import { formatMoney, formatPct } from '@/lib/costing';
@@ -65,6 +65,7 @@ export default function CountResults({
   onSaveSales,
   onEdit,
   onDelete,
+  focusSales = false,
 }: {
   count: InventoryCount;
   previous: InventoryCount | null;
@@ -73,6 +74,8 @@ export default function CountResults({
   onSaveSales: (sales: SaleLine[]) => Promise<void>;
   onEdit: () => void;
   onDelete: () => Promise<void>;
+  /** Opened from an "Upload sales report" button: bring the sales card into view. */
+  focusSales?: boolean;
 }) {
   const value = countValue(count.lines);
   const parById = useMemo(() => new Map(items.map((i) => [i.id, i.par ?? null])), [items]);
@@ -85,6 +88,12 @@ export default function CountResults({
   );
   const [salesState, setSalesState] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string }>({ kind: 'idle' });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const typedAny = Object.values(sold).some((v) => v && v !== '0');
+  const [showManual, setShowManual] = useState(typedAny);
+  const salesCard = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusSales) salesCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [focusSales]);
 
   const usage = previous ? usageBetween(previous, count) : [];
   const expected = expectedUsage(count.sales, cocktails, items);
@@ -137,10 +146,87 @@ export default function CountResults({
         </div>
       </div>
 
+      {previous ? (
+        <div
+          ref={salesCard}
+          className="flex scroll-mt-4 flex-col gap-3 rounded-xl border border-brass/60 bg-panel p-4"
+          data-testid="sales-card"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h4 className="font-serif text-2xl text-cream">Sales from your POS</h4>
+            <span className={'text-sm ' + (count.sales.length > 0 ? 'text-good' : 'text-muted')} data-testid="sales-card-status">
+              {count.sales.length > 0 ? `${count.sales.length} ${count.sales.length === 1 ? 'drink' : 'drinks'} entered` : 'Not added yet'}
+            </span>
+          </div>
+          <p className="text-sm text-muted">
+            Upload the product mix or item sales report for {countDate(previous.countedAt)} to {countDate(count.countedAt)}.
+            Shakewise matches each line to your drinks, and the variance below shows what your sales don&apos;t explain.
+          </p>
+          <SalesUpload
+            drinks={drinks}
+            onApply={(fromReport) => {
+              setSold(Object.fromEntries(Object.entries(fromReport).map(([key, n]) => [key, String(n)])));
+              setSalesState({ kind: 'idle', text: undefined });
+              setShowManual(true);
+            }}
+          />
+          <details
+            className="rounded-lg border border-line p-3"
+            open={showManual}
+            onToggle={(e) => setShowManual((e.currentTarget as HTMLDetailsElement).open)}
+          >
+            <summary className="cursor-pointer text-sm text-cream" data-testid="sales-manual-toggle">
+              {typedAny ? 'Drinks sold (check them, then save)' : 'Or type drinks sold by hand'}
+            </summary>
+            <p className="mt-2 text-xs text-muted">Cocktails count the bottles linked in their spec.</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {drinks.map((d) => (
+                <label key={d.key} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 text-cream">
+                    {d.name} <span className="text-xs text-muted">{d.detail}</span>
+                  </span>
+                  <input
+                    className="w-20 shrink-0 rounded-md border border-line bg-raised px-2 py-1 text-right tabular-nums text-cream focus:border-brass focus:outline-none"
+                    inputMode="numeric"
+                    placeholder="0"
+                    value={sold[d.key] ?? ''}
+                    onChange={(e) => setSold((s) => ({ ...s, [d.key]: e.target.value.replace(/[^\d]/g, '') }))}
+                    aria-label={`${d.name} sold`}
+                    data-testid="sales-input"
+                  />
+                </label>
+              ))}
+            </div>
+          </details>
+          {(typedAny || count.sales.length > 0) && (
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void saveSales()}
+                disabled={salesState.kind === 'saving'}
+                className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
+                data-testid="sales-save"
+              >
+                {salesState.kind === 'saving' ? 'Saving…' : 'Save drinks sold'}
+              </button>
+              {salesState.text && (
+                <p className={'text-sm ' + (salesState.kind === 'error' ? 'text-bad' : 'text-good')} data-testid="sales-status">
+                  {salesState.text}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted" data-testid="sales-card-first-count">
+          After your next count, upload your POS sales report here to see what your sales explain and what went missing.
+        </p>
+      )}
+
       <ExportButtons what="inventory" build={() => inventoryReport(count, previous, items, cocktails)} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="On hand" value={formatMoney(value.total)} hint={`${count.lines.length} items counted`} testId="count-value-total" />
+        <Stat label="On hand" value={formatMoney(value.total)} hint={`${count.lines.length} ${count.lines.length === 1 ? 'item' : 'items'} counted`} testId="count-value-total" />
         {value.byCategory.map((c) => (
           <Stat
             key={c.category}
@@ -192,54 +278,12 @@ export default function CountResults({
               Since {countDate(previous.countedAt)}: what went out (last count + received − this count), next to what the
               drinks you sold should have used. A gap is pour heavy, comps, spills, breakage or theft.
             </p>
+            {count.sales.length === 0 && (
+              <p className="text-sm text-brass" data-testid="variance-needs-sales">
+                Upload your POS sales report above to see how much of this your sales explain.
+              </p>
+            )}
 
-            <details className="rounded-xl border border-line bg-panel p-4" open={count.sales.length === 0}>
-              <summary className="cursor-pointer text-sm text-cream">
-                Drinks sold since {countDate(previous.countedAt)} {count.sales.length > 0 ? `(${count.sales.length} entered)` : ''}
-              </summary>
-              <p className="mt-2 text-xs text-muted">From your POS sales report. Cocktails count the bottles linked in their spec.</p>
-              <SalesUpload
-                drinks={drinks}
-                onApply={(fromReport) => {
-                  setSold(Object.fromEntries(Object.entries(fromReport).map(([key, n]) => [key, String(n)])));
-                  setSalesState({ kind: 'idle', text: undefined });
-                }}
-              />
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                {drinks.map((d) => (
-                  <label key={d.key} className="flex items-center justify-between gap-3 text-sm">
-                    <span className="min-w-0 text-cream">
-                      {d.name} <span className="text-xs text-muted">{d.detail}</span>
-                    </span>
-                    <input
-                      className="w-20 shrink-0 rounded-md border border-line bg-raised px-2 py-1 text-right tabular-nums text-cream focus:border-brass focus:outline-none"
-                      inputMode="numeric"
-                      placeholder="0"
-                      value={sold[d.key] ?? ''}
-                      onChange={(e) => setSold((s) => ({ ...s, [d.key]: e.target.value.replace(/[^\d]/g, '') }))}
-                      aria-label={`${d.name} sold`}
-                      data-testid="sales-input"
-                    />
-                  </label>
-                ))}
-              </div>
-              <div className="mt-3 flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void saveSales()}
-                  disabled={salesState.kind === 'saving'}
-                  className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
-                  data-testid="sales-save"
-                >
-                  {salesState.kind === 'saving' ? 'Saving…' : 'Save drinks sold'}
-                </button>
-                {salesState.text && (
-                  <p className={'text-sm ' + (salesState.kind === 'error' ? 'text-bad' : 'text-good')} data-testid="sales-status">
-                    {salesState.text}
-                  </p>
-                )}
-              </div>
-            </details>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Stat label="Used" value={formatMoney(totals.usedValue)} hint="at cost" testId="variance-used" />

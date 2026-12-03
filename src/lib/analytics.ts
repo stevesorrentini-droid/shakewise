@@ -62,6 +62,7 @@ type Events = {
   spec_sheet_locked: { reason: 'signed_out' | 'not_pro' };
   sales_report_read: { lines: number; matched: number; seconds: number };
   sales_report_applied: { drinks: number };
+  sales_shortcut_clicked: { from: 'toolbar'; signed_in: boolean };
   upgrade_clicked: { trial?: boolean };
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

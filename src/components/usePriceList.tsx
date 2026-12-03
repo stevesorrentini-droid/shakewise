@@ -16,7 +16,7 @@ import {
 } from '@/lib/price-list';
 import { track } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
-import { loadUnsavedBottles, storeUnsavedBottles, toUnsavedBottle } from '@/lib/unsaved-bottles';
+import { loadUnsavedBottles, movedNotice, storeUnsavedBottles, toUnsavedBottle } from '@/lib/unsaved-bottles';
 
 interface PriceListState {
   signedIn: boolean;
@@ -125,7 +125,7 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
           rows = [...rows, ...moved];
           tellOtherTabs();
           if (!cancelled) {
-            setNotice(`Saved ${waiting.length} bottle${waiting.length === 1 ? '' : 's'} from before you signed in to your account.`);
+            setNotice(movedNotice(moved.length, waiting.length - fresh.length));
           }
           track('unsaved_bottles_moved', { count: moved.length, skipped: waiting.length - fresh.length });
         }
@@ -210,3 +210,4 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
 
   return <PriceListContext.Provider value={value}>{children}</PriceListContext.Provider>;
 }
+

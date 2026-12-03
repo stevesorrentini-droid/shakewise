@@ -26,7 +26,8 @@ const WHAT_IT_DOES = [
 ];
 
 /** Inventory: a Pro feature. Free for every signed-in account while billing is off. */
-export default function InventoryView() {
+/** `openSales` goes up by one each time an "Upload sales report" button elsewhere is pressed. */
+export default function InventoryView({ openSales = 0 }: { openSales?: number }) {
   const { enabled, session } = useAuth();
   const { plan, trial } = usePlanInfo();
 
@@ -53,7 +54,7 @@ export default function InventoryView() {
       ) : plan === 'free' ? (
         <Locked reason="upgrade" trial={trial} />
       ) : (
-        <Workspace userId={session.user.id} />
+        <Workspace userId={session.user.id} openSales={openSales} />
       )}
     </section>
   );
@@ -147,9 +148,9 @@ function storeDraft(userId: string, draft: CountDraft | null) {
   }
 }
 
-type Mode = { kind: 'home' } | { kind: 'counting' } | { kind: 'view'; id: string };
+type Mode = { kind: 'home' } | { kind: 'counting' } | { kind: 'view'; id: string; focusSales?: boolean };
 
-function Workspace({ userId }: { userId: string }) {
+function Workspace({ userId, openSales }: { userId: string; openSales: number }) {
   const priceList = usePriceList();
   const store = useCocktailStore();
   const [counts, setCounts] = useState<InventoryCount[] | null>(null);
@@ -185,6 +186,14 @@ function Workspace({ userId }: { userId: string }) {
     [counts],
   );
   const items = priceList.items;
+
+  // "Upload sales report" from the toolbar: open the latest count at its sales card, once the counts are in.
+  const [handledSales, setHandledSales] = useState(0);
+  if (openSales > handledSales && counts !== null && mode.kind !== 'counting') {
+    setHandledSales(openSales);
+    const latestCount = byDate[byDate.length - 1];
+    setMode(byDate.length >= 2 && latestCount ? { kind: 'view', id: latestCount.id, focusSales: true } : { kind: 'home' });
+  }
 
   async function startCount() {
     setSaveError(null);
@@ -320,6 +329,7 @@ function Workspace({ userId }: { userId: string }) {
             onSaveSales={(sales) => saveSales(count, sales)}
             onEdit={() => editCount(count)}
             onDelete={() => remove(count)}
+            focusSales={mode.focusSales}
           />
         </div>
       );
@@ -339,6 +349,11 @@ function Workspace({ userId }: { userId: string }) {
           </span>
         )}
       </div>
+
+      <SalesShortcut
+        counts={byDate}
+        onOpen={(id) => setMode({ kind: 'view', id, focusSales: true })}
+      />
 
       {counts.length === 0 ? (
         <p className="text-sm text-muted" data-testid="inventory-no-counts">
@@ -368,6 +383,50 @@ function Workspace({ userId }: { userId: string }) {
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Front and centre on the Inventory page: the way to bring in POS sales for the latest count. */
+function SalesShortcut({ counts, onOpen }: { counts: InventoryCount[]; onOpen: (id: string) => void }) {
+  const latest = counts[counts.length - 1];
+  const previous = counts[counts.length - 2];
+  if (!latest) {
+    return (
+      <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted" data-testid="sales-shortcut">
+        Count twice (say, a week apart), then upload your POS sales report to see where pours go missing.
+      </p>
+    );
+  }
+  if (!previous) {
+    return (
+      <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted" data-testid="sales-shortcut">
+        One count saved. After your next count, upload your POS sales report to see what your sales explain.
+      </p>
+    );
+  }
+  const entered = latest.sales.length;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brass/60 bg-panel p-4" data-testid="sales-shortcut">
+      <div>
+        <p className="text-cream">POS sales report</p>
+        <p className="text-sm text-muted">
+          {countDate(previous.countedAt)} to {countDate(latest.countedAt)}
+          {entered > 0 ? ` · ${entered} ${entered === 1 ? 'drink' : 'drinks'} entered` : ' · not added yet'}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => onOpen(latest.id)}
+        className={
+          entered > 0
+            ? 'rounded-md border border-brass px-4 py-2 text-sm font-medium text-brass hover:bg-brass/10'
+            : 'rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink'
+        }
+        data-testid="sales-shortcut-open"
+      >
+        {entered > 0 ? 'See or replace sales' : 'Upload sales report'}
+      </button>
     </div>
   );
 }

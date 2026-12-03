@@ -43,3 +43,16 @@ export function storeUnsavedBottles(items: PriceItem[]): void {
 export function toUnsavedBottle(input: PriceItemInput): PriceItem {
   return { ...normalizePriceItem(input), id: input.id ?? crypto.randomUUID() };
 }
+
+/** What happened to the bottles added before signing in. One already on the list keeps its saved price. */
+export function movedNotice(moved: number, alreadyThere: number): string {
+  const n = (k: number) => `${k} bottle${k === 1 ? '' : 's'}`;
+  const parts: string[] = [];
+  if (moved > 0) parts.push(`Saved ${n(moved)} from before you signed in to your account.`);
+  if (alreadyThere > 0) {
+    parts.push(
+      `${n(alreadyThere)} ${alreadyThere === 1 ? 'was' : 'were'} already on your list, so ${alreadyThere === 1 ? 'its' : 'their'} saved price stayed.`,
+    );
+  }
+  return parts.join(' ');
+}

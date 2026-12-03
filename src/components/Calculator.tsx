@@ -43,6 +43,8 @@ export default function Calculator() {
   const [tab, setTab] = useState<TabKey>('spirits');
   // Costing (the calculators) or Inventory (a Pro feature).
   const [view, setView] = useState<'costing' | 'inventory'>('costing');
+  // Bumped by "Upload sales report": Inventory opens the latest count at its sales card.
+  const [salesRequest, setSalesRequest] = useState(0);
   // false in the server's HTML, true once the page is interactive in the browser.
   // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
@@ -134,6 +136,20 @@ export default function Calculator() {
         </button>
         <button
           type="button"
+          onClick={() => {
+            // POS sales go with an inventory count (they explain what was used between two counts).
+            track('sales_shortcut_clicked', { from: 'toolbar', signed_in: priceList.signedIn });
+            setView('inventory');
+            setSalesRequest((n) => n + 1);
+          }}
+          className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
+          data-testid="sales-open"
+        >
+          Upload sales report
+          <span className="ml-1.5 text-[10px] uppercase tracking-wider">Pro</span>
+        </button>
+        <button
+          type="button"
           onClick={openAdd}
           className="rounded-full border border-brass px-3 py-1 text-sm text-brass hover:bg-brass/10"
           data-testid="add-bottle-open"
@@ -186,7 +202,7 @@ export default function Calculator() {
         </div>
       )}
 
-      {view === 'inventory' && <InventoryView />}
+      {view === 'inventory' && <InventoryView openSales={salesRequest} />}
 
       {/* key= gives each category its own fresh calculator */}
       {view === 'costing' && justAdded && (

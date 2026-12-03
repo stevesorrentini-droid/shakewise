@@ -113,8 +113,13 @@ test.describe('Inventory', () => {
     await row(page, 'Buffalo Trace').getByTestId('count-received').fill('1');
     await page.getByTestId('count-save').click();
 
+    // The sales card is at the top of the new count, before the money and the order list.
+    await expect(page.getByTestId('sales-card')).toBeVisible();
+    await expect(page.getByTestId('sales-card-status')).toHaveText('Not added yet');
+    await expect(page.getByTestId('variance-needs-sales')).toBeVisible();
+
     // 3 + 1 received − 1 = 3 bottles used. 25 pours of 1.5 oz explain 1.48 of them.
-    await page.getByTestId('sales-input').first().waitFor();
+    await page.getByTestId('sales-manual-toggle').click();
     await page.getByLabel('Buffalo Trace sold').fill('25');
     await page.getByTestId('sales-save').click();
     await expect(page.getByTestId('sales-status')).toHaveText('Saved. Variance below is updated.');
@@ -131,6 +136,53 @@ test.describe('Inventory', () => {
     await page.getByTestId('inventory-start').click();
     await page.getByTestId('count-save').click();
     await expect(page.getByTestId('count-error')).toHaveText('Inventory is part of Shakewise Pro. Upgrade to save counts.');
+  });
+});
+
+test.describe('Finding the POS sales upload', () => {
+  test.skip(!ref, 'Supabase is not configured in .env.local');
+
+  const count = (id: string, day: string, sales: CountRow['sales'] = []): CountRow => ({
+    id,
+    counted_at: `2026-11-${day}T17:00:00.000Z`,
+    note: '',
+    lines: [{ itemId: 'bt', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', format: 'bottle', sizeMl: 750, unitsPerCase: null, cost: 27, full: 3, partial: 0, received: 0 }],
+    sales,
+  });
+
+  test('the toolbar button opens the latest count at its sales card', async ({ page }) => {
+    await openInventory(page, bar(), [count('a', '17'), count('b', '24')]);
+    await page.getByTestId('view-costing').click();
+    await page.getByTestId('sales-open').click();
+
+    await expect(page.getByTestId('inventory-view')).toBeVisible();
+    await expect(page.getByTestId('count-results-date')).toContainText('Nov 24');
+    await expect(page.getByTestId('sales-card')).toBeInViewport();
+    await expect(page.getByTestId('sales-upload')).toBeVisible();
+  });
+
+  test('Inventory shows the sales report up top, with what is entered so far', async ({ page }) => {
+    await openInventory(page, bar(), [count('a', '17'), count('b', '24', [{ key: 'item:bt', name: 'Buffalo Trace', sold: 25 }])]);
+    await expect(page.getByTestId('sales-shortcut')).toContainText('1 drink entered');
+    await expect(page.getByTestId('sales-shortcut-open')).toHaveText('See or replace sales');
+    await page.getByTestId('sales-shortcut-open').click();
+    await expect(page.getByTestId('sales-card-status')).toHaveText('1 drink entered');
+    await expect(page.getByLabel('Buffalo Trace sold')).toHaveValue('25');
+  });
+
+  test('with one count, it says a sales report comes after the next count', async ({ page }) => {
+    await openInventory(page, bar(), [count('a', '24')]);
+    await expect(page.getByTestId('sales-shortcut')).toContainText('After your next count, upload your POS sales report');
+    await page.getByTestId('view-costing').click();
+    await page.getByTestId('sales-open').click();
+    await expect(page.getByTestId('sales-shortcut')).toBeVisible();
+  });
+
+  test('signed out, the toolbar button leads to the Inventory sign-in', async ({ page }) => {
+    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await openApp(page);
+    await page.getByTestId('sales-open').click();
+    await expect(page.getByTestId('inventory-locked')).toContainText('Variance');
   });
 });
 

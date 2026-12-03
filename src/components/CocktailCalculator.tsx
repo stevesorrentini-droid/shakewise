@@ -513,9 +513,16 @@ export default function CocktailCalculator() {
   );
 }
 
+/**
+ * Signed out, cocktails live in this browser. Signing up takes them into the new account; signing in to
+ * an account that already has cocktails shows that account's, and these stay here (the lists never mix).
+ */
+export const DEVICE_NOTE =
+  "Saved on this device only. Sign up to keep them on every device. If you sign in to an account that already has cocktails, you'll see that account's instead.";
+
 function SyncNote({ status, error }: { status: ReturnType<typeof useCocktailStore>['status']; error: string | null }) {
   const text: Record<typeof status, string> = {
-    device: 'Saved on this device only. Sign in to keep them on every device.',
+    device: DEVICE_NOTE,
     loading: 'Loading your cocktails…',
     saving: 'Saving to your account…',
     saved: 'Saved to your account.',
