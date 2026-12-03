@@ -6,7 +6,8 @@ import { startCheckout } from '@/lib/checkout';
 import { billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_NOTE, upgradeLabel } from '@/lib/billing';
 import { formatMoney } from '@/lib/costing';
 import { countValue, onHand, type InventoryCount, type SaleLine } from '@/lib/inventory';
-import { DEMO_ITEMS, readDemoCount } from '@/lib/inventory-demo';
+import { DEMO_ITEMS, demoCounted, forgetDemoCount, moveDemoEntries, readDemoCount, recallDemoCount, rememberDemoCount, type DemoCount } from '@/lib/inventory-demo';
+import { openTool, type Tool } from '@/lib/tool-events';
 import { deleteCount, listCounts, saveCount } from '@/lib/inventory-db';
 import { listDeliveriesSince, receivedByItem, unitsText } from '@/lib/deliveries';
 import type { PriceItem } from '@/lib/price-list';
@@ -160,6 +161,10 @@ function Workspace({ userId, openSales }: { userId: string; openSales: number })
   const [mode, setMode] = useState<Mode>({ kind: 'home' });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // A count from the signed-out demo, if this browser just did one (offered while the bar is empty).
+  const [demoCount] = useState<DemoCount | null>(() => recallDemoCount());
+  const [seeding, setSeeding] = useState(false);
+  const [seedError, setSeedError] = useState<string | null>(null);
 
   const setDraft = useCallback(
     (next: CountDraft | null) => {
@@ -278,6 +283,26 @@ function Workspace({ userId, openSales }: { userId: string; openSales: number })
     setMode({ kind: 'home' });
   }
 
+  /** "Keep the demo bar": the example bottles go on the list, and the demo count (if any) carries on. */
+  async function keepDemo() {
+    setSeeding(true);
+    setSeedError(null);
+    track('inventory_empty_action', { action: 'keep_demo', demo_counted: demoCounted(demoCount) });
+    try {
+      const newIds: Record<string, string> = {};
+      for (const { id, ...bottle } of DEMO_ITEMS) newIds[id] = (await priceList.save(bottle)).id;
+      if (demoCount && demoCounted(demoCount) > 0) {
+        setDraft({ date: today(), note: demoCount.note, entries: moveDemoEntries(demoCount, newIds) });
+        setMode({ kind: 'counting' });
+      }
+      forgetDemoCount();
+    } catch (e) {
+      setSeedError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   async function savePar(item: PriceItem, par: number | null) {
     await priceList.save({ ...item, par });
   }
@@ -285,13 +310,8 @@ function Workspace({ userId, openSales }: { userId: string; openSales: number })
   if (loadError) return <p className="text-sm text-bad">{loadError}</p>;
   if (counts === null || priceList.loading) return <p className="text-sm text-muted">Loading your counts…</p>;
 
-  if (items.length === 0) {
-    return (
-      <p className="rounded-xl border border-line bg-panel p-5 text-sm text-muted" data-testid="inventory-empty">
-        Inventory counts the bottles on your price list. Add them with <span className="text-cream">+ Add a bottle</span> or{' '}
-        <span className="text-cream">Scan an invoice</span>, then come back here.
-      </p>
-    );
+  if (items.length === 0 || seeding) {
+    return <EmptyBar demoCounted={demoCounted(demoCount)} seeding={seeding} error={seedError} onKeepDemo={() => void keepDemo()} />;
   }
 
   if (mode.kind === 'counting' && draft) {
@@ -445,6 +465,12 @@ function InventoryDemo() {
   const billingOn = useSyncExternalStore(noSubscription, billingTurnedOn, () => false);
   const counted = Object.values(draft.entries).filter((e) => e.full !== '' || e.partial > 0).length;
 
+  // Kept in this browser, so after signing in an empty account can carry on with it.
+  function change(next: CountDraft) {
+    setDraft(next);
+    rememberDemoCount(next);
+  }
+
   function askToSave() {
     setAsking(true);
     track('inventory_demo_save_clicked', { counted, seconds: Math.round((Date.now() - startedAt) / 1000) });
@@ -466,10 +492,10 @@ function InventoryDemo() {
 
       {asking && (
         <div ref={gate} className="flex flex-col gap-3 rounded-xl border border-brass bg-panel p-4" data-testid="inventory-demo-gate">
-          <p className="font-serif text-2xl text-cream">Save your counts</p>
+          <p className="font-serif text-2xl text-cream">Count your own bar</p>
           <p className="text-sm text-muted">
             That was the demo bar{counted > 0 ? ` (${counted} counted, ${'$'}${demoTotal(items, draft).toFixed(2)} on hand)` : ''}. Sign in to count your own
-            bottles, keep every count, and get your order list and variance.
+            bottles, keep every count, and get your order list and variance. You can bring this demo count with you to keep practising.
           </p>
           <SignInForm
             from="inventory"
@@ -483,10 +509,10 @@ function InventoryDemo() {
       <CountSheet
         items={items}
         draft={draft}
-        onChange={setDraft}
+        onChange={change}
         onSavePar={async (item, par) => setItems((list) => list.map((i) => (i.id === item.id ? { ...i, par } : i)))}
         onSave={askToSave}
-        onCancel={() => setDraft({ date: today(), note: '', entries: {} })}
+        onCancel={() => change({ date: today(), note: '', entries: {} })}
         saving={false}
         error={null}
         voiceReader={readDemoCount}
@@ -504,4 +530,81 @@ function InventoryDemo() {
 
 function demoTotal(items: PriceItem[], draft: CountDraft): number {
   return draftLines(items, draft).reduce((s, l) => s + onHand(l) * l.cost, 0);
+}
+
+/**
+ * Signed in with nothing on the price list (often straight after the demo): the ways to get bottles
+ * on the list, and the option to keep practising on the demo bar, with its count if one was made.
+ */
+function EmptyBar({
+  demoCounted: counted,
+  seeding,
+  error,
+  onKeepDemo,
+}: {
+  demoCounted: number;
+  seeding: boolean;
+  error: string | null;
+  onKeepDemo: () => void;
+}) {
+  function open(tool: Tool) {
+    track('inventory_empty_action', { action: tool, demo_counted: counted });
+    openTool(tool);
+  }
+
+  return (
+    <div className="flex flex-col gap-4 rounded-xl border border-line bg-panel p-5" data-testid="inventory-empty">
+      <div className="flex flex-col gap-1">
+        <p className="font-serif text-2xl text-cream">Add your bottles to start counting</p>
+        <p className="text-sm text-muted">
+          Inventory counts the bottles on your price list. Add them with + Add a bottle, bring in the list you already have,
+          or scan a distributor invoice.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => open('import')}
+          className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink"
+          data-testid="inventory-empty-import"
+        >
+          Import your bottle list
+        </button>
+        <button
+          type="button"
+          onClick={() => open('scan')}
+          className="rounded-md border border-brass px-4 py-2 text-sm text-brass hover:bg-brass/10"
+          data-testid="inventory-empty-scan"
+        >
+          Scan an invoice
+        </button>
+        <button
+          type="button"
+          onClick={() => open('add')}
+          className="rounded-md border border-brass px-4 py-2 text-sm text-brass hover:bg-brass/10"
+          data-testid="inventory-empty-add"
+        >
+          + Add a bottle
+        </button>
+      </div>
+      <div className="flex flex-col items-start gap-2 border-t border-line pt-4">
+        <p className="text-sm text-muted" data-testid="inventory-empty-demo-note">
+          {counted > 0
+            ? `Or keep practising: put the demo bar on your list and carry on with the ${counted} ${counted === 1 ? 'bottle' : 'bottles'} you counted.`
+            : 'Or keep practising: put the demo bar on your list.'}{' '}
+          Its {DEMO_ITEMS.length} bottles have example prices; change or delete them any time.
+        </p>
+        <button
+          type="button"
+          onClick={onKeepDemo}
+          disabled={seeding}
+          className="rounded-md border border-line px-4 py-2 text-sm text-cream hover:border-brass disabled:opacity-60"
+          data-testid="inventory-empty-demo"
+        >
+          {seeding ? 'Adding the demo bar…' : counted > 0 ? 'Keep the demo bar and my count' : 'Keep the demo bar'}
+        </button>
+        {error && <p className="text-sm text-bad">{error}</p>}
+      </div>
+    </div>
+  );
 }

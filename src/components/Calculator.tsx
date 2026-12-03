@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { OPEN_VOICE_EVENT } from './ArrivalHero';
+import { OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
 import { track } from '@/lib/analytics';
 import { CATEGORY_LABELS } from '@/lib/bottle-types';
 import type { PriceCategory, PriceItem } from '@/lib/price-list';
@@ -71,6 +72,18 @@ export default function Calculator() {
   const [importing, setImporting] = useState(false);
   const plan = usePlan();
   const [justAdded, setJustAdded] = useState<PriceItem | null>(null);
+
+  // The tools can also be opened from elsewhere (an empty Inventory offers them).
+  useEffect(() => {
+    function open(e: Event) {
+      const tool = (e as CustomEvent<Tool>).detail;
+      if (tool === 'import') setImporting(true);
+      else if (tool === 'scan') setScanning(true);
+      else if (tool === 'add') setAdding(true);
+    }
+    window.addEventListener(OPEN_TOOL_EVENT, open);
+    return () => window.removeEventListener(OPEN_TOOL_EVENT, open);
+  }, []);
 
   function openAdd() {
     setAdding(true);

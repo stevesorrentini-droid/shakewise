@@ -4,6 +4,7 @@
  * it costs nothing. Signed in, the AI reads the count against the bar's own list instead.
  */
 
+import type { DraftEntry } from '@/components/CountSheet';
 import type { PriceItem } from './price-list';
 import type { VoiceItem, VoiceLine } from './voice-count';
 import { normalize } from './voice-count';
@@ -142,4 +143,61 @@ export function readDemoCount(transcript: string): VoiceLine[] {
       note: '',
     };
   });
+}
+
+/**
+ * The demo count, kept in this browser while the visitor signs in, so an empty new account can offer
+ * "Keep the demo bar" with what they counted. Old ones (2 days) are ignored.
+ */
+const DEMO_COUNT_KEY = 'shakewise:demo-count';
+const DEMO_COUNT_DAYS = 2;
+
+export interface DemoCount {
+  entries: Record<string, DraftEntry>;
+  note: string;
+  savedAt: number;
+}
+
+export function rememberDemoCount(draft: { entries: DemoCount['entries']; note: string }, now = Date.now()): void {
+  try {
+    const counted = Object.values(draft.entries).some((e) => e.full !== '' || e.partial > 0);
+    if (!counted) window.localStorage.removeItem(DEMO_COUNT_KEY);
+    else window.localStorage.setItem(DEMO_COUNT_KEY, JSON.stringify({ entries: draft.entries, note: draft.note, savedAt: now }));
+  } catch {
+    // Storage blocked: nothing to carry over, which is fine.
+  }
+}
+
+export function recallDemoCount(now = Date.now()): DemoCount | null {
+  try {
+    const raw = window.localStorage.getItem(DEMO_COUNT_KEY);
+    const parsed = raw ? (JSON.parse(raw) as DemoCount) : null;
+    if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.entries) return null;
+    if (now - parsed.savedAt > DEMO_COUNT_DAYS * 24 * 60 * 60 * 1000) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetDemoCount(): void {
+  try {
+    window.localStorage.removeItem(DEMO_COUNT_KEY);
+  } catch {
+    // Nothing to do.
+  }
+}
+
+/** How many demo bottles a remembered count has numbers for. */
+export function demoCounted(count: DemoCount | null): number {
+  return count ? Object.values(count.entries).filter((e) => e.full !== '' || e.partial > 0).length : 0;
+}
+
+/** The remembered count, moved onto the account's copies of the demo bottles (demo id → new id). */
+export function moveDemoEntries(count: DemoCount, newIds: Record<string, string>): DemoCount['entries'] {
+  return Object.fromEntries(
+    Object.entries(count.entries)
+      .filter(([id]) => newIds[id])
+      .map(([id, entry]) => [newIds[id], entry]),
+  );
 }

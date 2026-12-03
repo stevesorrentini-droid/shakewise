@@ -44,12 +44,12 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**933 automated tests**, run with [Playwright](https://playwright.dev):
+**941 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
-| Unit tests | 276 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules, the free trial (who gets one, what Checkout is asked for), the Stripe webhook (including forged signatures), keeping sign-in tokens out of analytics, spotting in-app browsers (Instagram, Facebook, TikTok), voice counts (tenths, loose cans, a bottle said twice) the demo's in-browser count reader, and who counts as arriving from Instagram (the before-paint script is checked against the same cases) |
-| End-to-end tests | 212 × 3 browsers = 636 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| Unit tests | 278 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules, the free trial (who gets one, what Checkout is asked for), the Stripe webhook (including forged signatures), keeping sign-in tokens out of analytics, spotting in-app browsers (Instagram, Facebook, TikTok), voice counts (tenths, loose cans, a bottle said twice) the demo's in-browser count reader, and who counts as arriving from Instagram (the before-paint script is checked against the same cases) |
+| End-to-end tests | 214 × 3 browsers = 642 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 7 × 3 browsers = 21 | The real payment, invoice, import, sales-report and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Database rules | 2 scripts | Run every migration on a local Postgres and act as two signed-in users: nobody sees another account's counts or deliveries, nobody can flip the Pro switch, once it's on only Pro can save, deliveries only go to your own bottles and disappear with them ([inventory](supabase/tests/inventory_lock.sql), [deliveries](supabase/tests/deliveries.sql)) |
@@ -87,6 +87,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 21. **The sign-in notes said more than happened.** The full test of the live site found two: after signing in, "Saved 2 bottles from before you signed in" counted a bottle that was already on the list (that one keeps its saved price and wasn't saved again), and "Sign in to keep them on every device" didn't say that an account that already has cocktails keeps its own. Both now say exactly what happens, and the test that had the old count written into it was corrected.
 22. **Visitors stopped at a sign-in box before seeing anything.** Analytics, Nov 30 to Dec 3: of 66 real visitors (bots and test browsers removed), 5 opened Inventory and every one stopped at "Sign in to count inventory"; one tapped Import four times and closed the sign-in each time. Inventory now opens a demo bar to count right away, and asks for the email at Save.
 23. **A test that only Safari's engine refused.** The Google / Apple test faked Google with a 302 redirect. Chrome and Firefox passed; WebKit failed with "Cannot fulfill with redirect status: 302", a Playwright WebKit limit, not an app bug. The fake now answers with a small page that sends the browser back, which works in all three. Found by running the full three-browser suite on the Mac, not just Chrome.
+24. **The demo count vanished at sign-in.** A guest counted the Inventory demo, tapped Save, signed in, and landed on an empty account that only said to add bottles first: the counting they'd just done was gone, and the gate had promised "Save your counts". Now an empty account shows the ways in as buttons (Import your bottle list, Scan an invoice, + Add a bottle) and offers "Keep the demo bar and my count": the 11 example bottles go on the list and the count picks up where it was. The gate's wording says what really happens.
 
 ### Release checklist
 
@@ -125,6 +126,7 @@ src/
   lib/inventory-demo.ts   The signed-out Inventory demo: example bar + in-browser count reader
   lib/sign-in-providers.ts  Google / Apple sign-in: which buttons show where
   lib/arrival.ts          Who arrived from Instagram (and the before-paint script)
+  lib/tool-events.ts      Opening Import / Scan / Add a bottle from other screens
   lib/server/stripe.ts    Server-only Stripe and Supabase admin clients
   app/api/                Checkout, billing portal and Stripe webhook routes
   components/             Calculator screens, sign-in, sync hooks

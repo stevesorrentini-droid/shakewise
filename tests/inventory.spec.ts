@@ -66,9 +66,59 @@ test.describe('Inventory', () => {
     await expect(page.getByTestId('inventory-no-counts')).toHaveText('No counts yet. 4 bottles are on your list, ready to count.');
   });
 
-  test('with nothing on the price list, it says how to add bottles first', async ({ page }) => {
+  test('with nothing on the price list, it offers the ways to add bottles, each one a tap away', async ({ page }) => {
     await openInventory(page, []);
     await expect(page.getByTestId('inventory-empty')).toContainText('Add them with + Add a bottle');
+    await expect(page.getByTestId('inventory-empty-demo-note')).toContainText('Or keep practising: put the demo bar on your list.');
+
+    await page.getByTestId('inventory-empty-import').click();
+    await expect(page.getByTestId('import-link')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.goto('about:blank');
+    await openApp(page);
+    await page.getByTestId('view-inventory').click();
+    await page.getByTestId('inventory-empty-scan').click();
+    await expect(page.getByTestId('invoice-file')).toBeAttached();
+    await page.goto('about:blank');
+    await openApp(page);
+    await page.getByTestId('view-inventory').click();
+    await page.getByTestId('inventory-empty-add').click();
+    await expect(page.getByTestId('add-bottle-dialog')).toBeVisible();
+  });
+
+  test('count the demo signed out, sign in to an empty account, and keep the demo bar with that count', async ({ page }) => {
+    // Signed out: the demo, counted by voice.
+    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await openApp(page);
+    await page.getByTestId('view-inventory').click();
+    await page.getByTestId('voice-transcript').fill("Tito's three and a half. Campari two. Miller Lite two cases and six.");
+    await page.getByTestId('voice-read').click();
+    await page.getByTestId('voice-review-apply').click();
+    await page.getByTestId('count-save').click();
+    await expect(page.getByTestId('inventory-demo-gate')).toContainText('You can bring this demo count with you');
+
+    // Signed in (a new, empty account): the demo isn't lost.
+    const rows: Row[] = [];
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await openInventory(page, rows);
+    await expect(page.getByTestId('inventory-empty-demo-note')).toContainText('carry on with the 3 bottles you counted');
+    await page.getByTestId('inventory-empty-demo').click();
+
+    // The 11 demo bottles are on the list, and the count picks up where it was.
+    await expect(row(page, "Tito's Handmade Vodka").getByTestId('count-full')).toHaveValue('3');
+    await expect(row(page, "Tito's Handmade Vodka").getByTestId('count-partial')).toHaveValue('0.5');
+    await expect(row(page, 'Miller Lite').getByTestId('count-partial')).toHaveValue('6');
+    await expect(page.getByTestId('count-total')).toHaveText('$209.00');
+    expect(rows).toHaveLength(11);
+    expect(rows.every((r) => !String(r.id).startsWith('demo-'))).toBe(true);
+  });
+
+  test('keeping the demo bar with no demo count just puts the bottles on the list', async ({ page }) => {
+    const rows: Row[] = [];
+    await openInventory(page, rows);
+    await expect(page.getByTestId('inventory-empty-demo')).toHaveText('Keep the demo bar');
+    await page.getByTestId('inventory-empty-demo').click();
+    await expect(page.getByTestId('inventory-no-counts')).toHaveText('No counts yet. 11 bottles are on your list, ready to count.');
   });
 
   test('count the bar: tenths, kegs, cases with loose cans, a par; then value and the order list', async ({ page }) => {
