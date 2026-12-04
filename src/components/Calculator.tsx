@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { OPEN_VOICE_EVENT } from './ArrivalHero';
-import { OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
+import { OPEN_BATCH_EVENT, OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
 import { takeReturnTo } from '@/lib/return-to';
 import { track } from '@/lib/analytics';
 import { CATEGORY_LABELS } from '@/lib/bottle-types';
@@ -15,6 +15,7 @@ import InventoryView from './InventoryView';
 import PendingReportSender from './PendingReportSender';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
+import BatchesView from './BatchesView';
 import MenuCheck from './MenuCheck';
 import PourCalculator from './PourCalculator';
 import { usePlan } from './usePlan';
@@ -25,6 +26,7 @@ const TABS = [
   { key: 'sake', label: 'Sake', testId: 'tab-sake' },
   { key: 'beer', label: 'Beer', testId: 'tab-beer' },
   { key: 'cocktails', label: 'Cocktails', testId: 'tab-cocktails' },
+  { key: 'batches', label: 'Batches', testId: 'tab-batches' },
   { key: 'menu', label: 'Menu check-up', short: 'Menu', testId: 'tab-menu' },
 ] as const;
 
@@ -37,6 +39,7 @@ const CATEGORY_FOR: Record<TabKey, PriceCategory> = {
   sake: 'sake',
   beer: 'beer',
   cocktails: 'spirit',
+  batches: 'spirit',
   menu: 'spirit',
 };
 
@@ -48,6 +51,17 @@ export default function Calculator() {
   const [view, setView] = useState<'costing' | 'inventory'>('costing');
   // Bumped by "Upload sales report": Inventory opens the latest count at its sales card.
   const [salesRequest, setSalesRequest] = useState(0);
+  // "Batch" on a cocktail: the Batches tab opens at that plan (key= starts it there).
+  const [batchPlan, setBatchPlan] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    function open(e: Event) {
+      setBatchPlan((e as CustomEvent<string>).detail);
+      setView('costing');
+      setTab('batches');
+    }
+    window.addEventListener(OPEN_BATCH_EVENT, open);
+    return () => window.removeEventListener(OPEN_BATCH_EVENT, open);
+  }, []);
 
   // "Try it →" on the Instagram first screen: open Inventory and bring the voice count into view.
   useEffect(() => {
@@ -202,7 +216,9 @@ export default function Calculator() {
       <PendingReportSender />
       {priceList.unsaved && priceList.items.length > 0 && <UnsavedBanner count={priceList.items.length} />}
       {view === 'costing' && (
-        <nav className="flex gap-2 overflow-x-auto border-b border-line min-[360px]:gap-4 sm:gap-6" role="tablist">
+        // Seven tabs don't fit across a phone: there they sit in two rows (the four pours, then cocktails,
+        // batches and Menu check-up), so none hides off screen. Wider screens keep one row.
+        <nav className="grid grid-cols-4 gap-x-2 gap-y-1 border-b border-line sm:flex sm:gap-6 sm:overflow-x-auto" role="tablist">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -258,6 +274,7 @@ export default function Calculator() {
       {view === 'costing' && tab === 'sake' && <PourCalculator key={tabKey('sake')} category="sake" initialSaved={addedHere('sake')} />}
       {view === 'costing' && tab === 'beer' && <BeerCalculator key={tabKey('beer')} initialSaved={addedHere('beer')} />}
       {view === 'costing' && tab === 'cocktails' && <CocktailCalculator />}
+      {view === 'costing' && tab === 'batches' && <BatchesView key={batchPlan ?? 'start'} openPlan={batchPlan} />}
       {view === 'costing' && tab === 'menu' && <MenuCheck />}
 
       {scanning && <InvoiceScanner onClose={() => setScanning(false)} />}

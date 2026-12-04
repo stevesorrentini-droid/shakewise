@@ -1,0 +1,461 @@
+'use client';
+
+import { useState } from 'react';
+import { track } from '@/lib/analytics';
+import { batchCosts, isBatch, linkedRow } from '@/lib/batches';
+import {
+  CONTAINERS,
+  DILUTIONS,
+  bottlesText,
+  formatMl,
+  formatOz,
+  leaveOutReason,
+  MAX_DILUTION_PCT,
+  MAX_PLANS,
+  ML_PER_GALLON,
+  ML_PER_QUART,
+  newPlan,
+  planBatch,
+  planSummary,
+  defaultLeaveOut,
+  type BatchPlan,
+  type BatchResult,
+} from '@/lib/batch-plan';
+import { newId, type SavedCocktail } from '@/lib/cocktails';
+import { formatMoney, ozToMl } from '@/lib/costing';
+import { parseAmount } from '@/lib/parse';
+import { inputClass } from './ui';
+import { useAuth } from './AuthProvider';
+import { useCocktailStore } from './useCocktailStore';
+import { usePriceList } from './usePriceList';
+
+const field = inputClass.replace('w-full ', '');
+
+const chip = (on: boolean) =>
+  'rounded-full border px-3 py-1.5 text-sm ' + (on ? 'border-brass bg-brass text-ink' : 'border-line text-cream hover:border-brass');
+
+const OTHER_UNITS = { ml: 1, L: 1000, oz: ozToMl(1), qt: ML_PER_QUART, gal: ML_PER_GALLON } as const;
+type OtherUnit = keyof typeof OTHER_UNITS;
+
+/**
+ * Batches: a cocktail scaled up for service. Pick a container (or a number of drinks) and how much
+ * water to add, and every amount is worked out: what goes in, how many bottles that is, what it
+ * costs, and what to pour per drink. Saved with the cocktail, so it follows the price list.
+ */
+export default function BatchesView({ openPlan }: { openPlan?: string }) {
+  const store = useCocktailStore();
+  const { session } = useAuth();
+  const priceList = usePriceList();
+  const cocktails = store.cocktails.filter((c) => !isBatch(c));
+  const plans = cocktails.flatMap((c) => (c.batchPlans ?? []).map((plan) => ({ cocktail: c, plan })));
+  const [selectedId, setSelectedId] = useState<string | undefined>(openPlan);
+  const current = plans.find((p) => p.plan.id === selectedId) ?? plans[0];
+
+  function saveCocktail(next: SavedCocktail) {
+    store.commit(
+      store.cocktails.map((c) => (c.id === next.id ? next : c)),
+      { saved: next.id },
+    );
+  }
+
+  function updatePlan(cocktail: SavedCocktail, plan: BatchPlan) {
+    saveCocktail({ ...cocktail, batchPlans: (cocktail.batchPlans ?? []).map((p) => (p.id === plan.id ? plan : p)) });
+  }
+
+  function addPlan(cocktailId: string) {
+    const cocktail = cocktails.find((c) => c.id === cocktailId);
+    if (!cocktail || (cocktail.batchPlans?.length ?? 0) >= MAX_PLANS) return;
+    const plan = newPlan(newId(), defaultLeaveOut(cocktail.rows));
+    saveCocktail({ ...cocktail, batchPlans: [...(cocktail.batchPlans ?? []), plan] });
+    setSelectedId(plan.id);
+    track('batch_created', { from: 'batches_tab', signed_in: Boolean(session) });
+  }
+
+  function deletePlan(cocktail: SavedCocktail, planId: string) {
+    saveCocktail({ ...cocktail, batchPlans: (cocktail.batchPlans ?? []).filter((p) => p.id !== planId) });
+    setSelectedId(undefined);
+    track('batch_deleted', {});
+  }
+
+  const picker = (
+    <select
+      className="w-full min-w-0 rounded-md border border-brass/60 bg-panel px-3 py-2.5 text-sm font-medium text-brass focus:border-brass focus:outline-none"
+      value=""
+      onChange={(e) => e.target.value && addPlan(e.target.value)}
+      aria-label="Batch a cocktail"
+      data-testid="batch-new"
+    >
+      <option value="">+ Batch a cocktail</option>
+      {cocktails.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name.trim() || 'Untitled'}
+        </option>
+      ))}
+    </select>
+  );
+
+  if (store.status === 'loading') return <p className="text-sm text-muted">Loading your cocktails…</p>;
+
+  if (!current) {
+    return (
+      <div className="flex max-w-2xl flex-col gap-4 rounded-xl border border-line bg-panel p-5" data-testid="batches-empty">
+        <p className="font-serif text-2xl text-cream">Batch a cocktail</p>
+        <p className="text-sm text-muted">
+          Pick one of your cocktails and the bottle or container you&apos;re filling. Shakewise scales every ingredient, adds water
+          for dilution if you want it, and tells you how many drinks it makes, what it costs, and what to pour per drink.
+        </p>
+        {picker}
+        <p className="text-xs text-muted">Or open a cocktail on the Cocktails tab and press Batch.</p>
+      </div>
+    );
+  }
+
+  const byId = new Map(priceList.items.map((i) => [i.id, i]));
+  const houseMade = batchCosts(store.cocktails, byId);
+  const rows = current.cocktail.rows.map((r) => linkedRow(r, byId, houseMade));
+
+  return (
+    <div className="grid gap-6 md:grid-cols-[240px_1fr]" data-testid="batches-view">
+      <aside className="flex flex-col gap-2">
+        {picker}
+        <ul className="flex flex-col gap-1">
+          {plans.map(({ cocktail, plan }) => (
+            <li key={plan.id}>
+              <button
+                type="button"
+                onClick={() => setSelectedId(plan.id)}
+                data-testid="batch-item"
+                className={
+                  'w-full rounded-md border px-3 py-2 text-left text-sm transition-colors ' +
+                  (plan.id === current.plan.id ? 'border-brass bg-brass/10' : 'border-transparent hover:border-line hover:bg-panel')
+                }
+              >
+                <span className="block text-cream">{cocktail.name.trim() || 'Untitled'}</span>
+                <span className="block text-xs text-muted">{planSummary(plan)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      <PlanEditor
+        key={current.plan.id}
+        cocktail={current.cocktail}
+        rows={rows}
+        plan={current.plan}
+        onChange={(p) => updatePlan(current.cocktail, p)}
+        onDelete={() => deletePlan(current.cocktail, current.plan.id)}
+      />
+    </div>
+  );
+}
+
+function PlanEditor({
+  cocktail,
+  rows,
+  plan,
+  onChange,
+  onDelete,
+}: {
+  cocktail: SavedCocktail;
+  rows: SavedCocktail['rows'];
+  plan: BatchPlan;
+  onChange: (p: BatchPlan) => void;
+  onDelete: () => void;
+}) {
+  const known = CONTAINERS.some((c) => Math.abs(c.ml - plan.containerMl) < 0.5);
+  const [otherOpen, setOtherOpen] = useState(!known);
+  const [otherText, setOtherText] = useState(known ? '' : String(Math.round(plan.containerMl)));
+  const [otherUnit, setOtherUnit] = useState<OtherUnit>('ml');
+  const [drinksText, setDrinksText] = useState(String(plan.drinks));
+  const presetDilution = DILUTIONS.some((d) => d.pct === plan.dilutionPct);
+  const [dilutionText, setDilutionText] = useState(presetDilution ? '' : String(plan.dilutionPct));
+  const result = planBatch(rows, plan);
+  const leftOut = new Set(plan.leaveOut);
+
+  function setOther(text: string, unit: OtherUnit) {
+    setOtherText(text);
+    setOtherUnit(unit);
+    const n = parseAmount(text);
+    if (n !== null && n > 0) onChange({ ...plan, target: 'container', containerMl: n * OTHER_UNITS[unit] });
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6" data-testid="batch-editor">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[11px] uppercase tracking-[0.2em] text-brass">Batch</p>
+          <h3 className="font-serif text-3xl text-cream" data-testid="batch-name">
+            {cocktail.name.trim() || 'Untitled'}
+          </h3>
+        </div>
+        <button type="button" onClick={onDelete} className="rounded-md border border-line px-3 py-2 text-sm text-muted hover:text-bad" data-testid="batch-delete">
+          Delete batch
+        </button>
+      </div>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Batch for">
+          <span className="mr-1 text-sm text-muted">Batch for</span>
+          <button type="button" aria-pressed={plan.target === 'container'} className={chip(plan.target === 'container')} onClick={() => onChange({ ...plan, target: 'container' })} data-testid="batch-target-container">
+            A bottle or container
+          </button>
+          <button type="button" aria-pressed={plan.target === 'drinks'} className={chip(plan.target === 'drinks')} onClick={() => onChange({ ...plan, target: 'drinks' })} data-testid="batch-target-drinks">
+            A number of drinks
+          </button>
+        </div>
+        {plan.target === 'container' ? (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Container size">
+            {CONTAINERS.map((c) => {
+              const on = !otherOpen && Math.abs(c.ml - plan.containerMl) < 0.5;
+              return (
+                <button
+                  key={c.label}
+                  type="button"
+                  aria-pressed={on}
+                  className={chip(on)}
+                  onClick={() => {
+                    setOtherOpen(false);
+                    onChange({ ...plan, containerMl: c.ml });
+                  }}
+                  data-testid="batch-container"
+                >
+                  {c.label}
+                </button>
+              );
+            })}
+            <button type="button" aria-pressed={otherOpen} className={chip(otherOpen)} onClick={() => setOtherOpen(true)} data-testid="batch-container-other">
+              Other size
+            </button>
+            {otherOpen && (
+              <span className="flex items-center gap-1.5">
+                <input
+                  className={field + ' w-24'}
+                  inputMode="decimal"
+                  placeholder="2"
+                  value={otherText}
+                  onChange={(e) => setOther(e.target.value, otherUnit)}
+                  aria-label="Container size"
+                  data-testid="batch-other-amount"
+                />
+                <select className={field + ' w-20'} value={otherUnit} onChange={(e) => setOther(otherText, e.target.value as OtherUnit)} aria-label="Container size unit" data-testid="batch-other-unit">
+                  {(Object.keys(OTHER_UNITS) as OtherUnit[]).map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            )}
+          </div>
+        ) : (
+          <label className="flex items-center gap-2 text-sm text-muted">
+            <input
+              className={field + ' w-24'}
+              inputMode="numeric"
+              value={drinksText}
+              onChange={(e) => {
+                setDrinksText(e.target.value);
+                const n = parseAmount(e.target.value);
+                if (n !== null && n >= 1 && n <= 5000) onChange({ ...plan, drinks: Math.round(n) });
+              }}
+              aria-label="Number of drinks"
+              data-testid="batch-drinks"
+            />
+            drinks
+          </label>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Dilution">
+          <span className="mr-1 text-sm text-muted">Water for dilution</span>
+          {DILUTIONS.map((d) => {
+            const on = dilutionText === '' && plan.dilutionPct === d.pct;
+            return (
+              <button
+                key={d.label}
+                type="button"
+                aria-pressed={on}
+                className={chip(on)}
+                onClick={() => {
+                  setDilutionText('');
+                  onChange({ ...plan, dilutionPct: d.pct });
+                }}
+                data-testid="batch-dilution"
+              >
+                {d.label}
+              </button>
+            );
+          })}
+          <span className="flex items-center gap-1 text-sm text-muted">
+            <input
+              className={field + ' w-16'}
+              inputMode="decimal"
+              placeholder="Other"
+              value={dilutionText}
+              onChange={(e) => {
+                setDilutionText(e.target.value);
+                const n = parseAmount(e.target.value.replace('%', ''));
+                if (n !== null && n >= 0 && n <= MAX_DILUTION_PCT) onChange({ ...plan, dilutionPct: n });
+              }}
+              aria-label="Dilution percent"
+              data-testid="batch-dilution-other"
+            />
+            %
+          </span>
+        </div>
+        <p className="text-xs text-muted" data-testid="batch-dilution-hint">
+          {DILUTIONS.find((d) => d.pct === plan.dilutionPct && dilutionText === '')?.hint ??
+            `Water is ${plan.dilutionPct}% of the drink. Most bars use about 18–20% for stirred drinks and up to 25% for shaken ones.`}
+        </p>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <p className="text-sm text-muted">In the batch</p>
+        <ul className="flex flex-col gap-1.5">
+          {rows
+            .filter((r) => r.name.trim())
+            .map((r) => {
+              const reason = leaveOutReason(r);
+              const inBatch = !leftOut.has(r.id) && r.unit !== 'each';
+              return (
+                <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
+                  <label className="flex min-h-6 items-center gap-2 text-cream">
+                    <input
+                      type="checkbox"
+                      checked={inBatch}
+                      disabled={r.unit === 'each'}
+                      onChange={(e) =>
+                        onChange({ ...plan, leaveOut: e.target.checked ? plan.leaveOut.filter((x) => x !== r.id) : [...plan.leaveOut, r.id] })
+                      }
+                      className="h-4 w-4 accent-[#c2a061]"
+                      data-testid="batch-include"
+                    />
+                    {r.name.trim()}
+                    <span className="text-muted">
+                      {r.quantity} {r.unit}
+                    </span>
+                  </label>
+                  {!inBatch && <span className="text-xs text-muted">{reason ?? 'Added at service'}</span>}
+                </li>
+              );
+            })}
+        </ul>
+      </section>
+
+      <BatchSheet result={result} plan={plan} />
+    </div>
+  );
+}
+
+/** Whole drinks, with the exact figure when it's not close to a whole one. 10.97 is 11: the last pour is only a splash short. */
+function drinksText(n: number): string {
+  const whole = Math.floor(n + 0.05);
+  const word = `${whole} drink${whole === 1 ? '' : 's'}`;
+  return Math.abs(n - whole) >= 0.1 ? `${word} (${n.toFixed(1)})` : word;
+}
+
+function BatchSheet({ result, plan }: { result: BatchResult; plan: BatchPlan }) {
+  if (result.empty) {
+    return (
+      <p className="rounded-xl border border-line p-4 text-sm text-muted" data-testid="batch-empty">
+        Nothing to batch yet: tick at least one ingredient with an amount.
+      </p>
+    );
+  }
+  if (result.drinks < 1) {
+    return (
+      <p className="rounded-xl border border-warn/40 p-4 text-sm text-warn" data-testid="batch-too-small">
+        That container holds less than one drink ({formatOz(result.pourMl)} per pour). Pick a bigger one.
+      </p>
+    );
+  }
+  const perDrink = result.batchCost !== null ? result.batchCost / result.drinks : null;
+  return (
+    <section className="flex flex-col gap-4 rounded-xl border border-brass/60 bg-panel p-4" data-testid="batch-sheet">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-serif text-2xl text-cream" data-testid="batch-makes">
+          Makes {drinksText(result.drinks)}
+        </p>
+        <p className="text-sm text-muted" data-testid="batch-total">
+          {formatMl(result.totalMl)} · {formatOz(result.totalMl)} in all
+        </p>
+      </div>
+
+      {/* One line per ingredient, the batch amount on the right: fits a phone without scrolling sideways. */}
+      <ul className="flex flex-col">
+        {result.lines.map((l) => (
+          <li key={l.rowId} className="flex items-start justify-between gap-3 border-t border-line py-2.5 text-sm" data-testid="batch-line">
+            <div className="min-w-0">
+              <p className="text-cream">{l.name}</p>
+              <p className="text-xs text-muted">
+                {l.perDrink} per drink
+                {l.bottles !== null && l.bottleLabel !== null && (
+                  <span data-testid="batch-line-bottles"> · {bottlesText(l.bottles, l.bottleLabel)}</span>
+                )}
+              </p>
+            </div>
+            <div className="shrink-0 text-right tabular-nums">
+              <p className="text-base text-cream" data-testid="batch-line-amount">
+                {formatMl(l.batchMl)}
+              </p>
+              <p className="text-xs text-muted">
+                {formatOz(l.batchMl)}
+                {l.cost !== null && <> · {formatMoney(l.cost)}</>}
+              </p>
+            </div>
+          </li>
+        ))}
+        {result.waterMl > 0 && (
+          <li className="flex items-start justify-between gap-3 border-t border-line py-2.5 text-sm" data-testid="batch-water">
+            <div className="min-w-0">
+              <p className="text-cream">Water (filtered)</p>
+              <p className="text-xs text-muted">
+                {plan.dilutionPct}% dilution · {Math.round(result.waterMl / result.drinks)} ml per drink
+              </p>
+            </div>
+            <div className="shrink-0 text-right tabular-nums">
+              <p className="text-base text-cream" data-testid="batch-water-amount">
+                {formatMl(result.waterMl)}
+              </p>
+              <p className="text-xs text-muted">{formatOz(result.waterMl)}</p>
+            </div>
+          </li>
+        )}
+      </ul>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <p className="text-xs text-muted">Pour per drink</p>
+          <p className="text-lg text-cream" data-testid="batch-pour">
+            {formatOz(result.pourMl)} <span className="text-sm text-muted">({Math.round(result.pourMl)} ml)</span>
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-muted">Batch cost</p>
+          <p className="text-lg text-cream" data-testid="batch-cost">
+            {result.batchCost !== null ? formatMoney(result.batchCost) : '—'}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-muted">Batch cost per drink</p>
+          <p className="text-lg text-cream" data-testid="batch-cost-per-drink">
+            {perDrink !== null ? formatMoney(perDrink) : '—'}
+          </p>
+        </div>
+      </div>
+      {result.batchCost === null && <p className="text-xs text-warn">Add a price to every ingredient on the Cocktails tab to see the cost.</p>}
+
+      {result.atService.length > 0 && (
+        <div className="text-sm" data-testid="batch-at-service">
+          <p className="text-muted">Add per drink when you serve it:</p>
+          <p className="text-cream">{result.atService.map((a) => `${a.quantity} ${a.unit === 'each' ? '' : `${a.unit} `}${a.name}`.replace(/\s+/g, ' ').trim()).join(' · ')}</p>
+        </div>
+      )}
+      {plan.dilutionPct === 0 && (
+        <p className="text-xs text-muted">No water added: stir or shake each pour over ice as usual.</p>
+      )}
+    </section>
+  );
+}

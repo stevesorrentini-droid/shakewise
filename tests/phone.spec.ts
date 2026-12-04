@@ -12,7 +12,7 @@ const SCREENS = [
   { name: 'iPhone sideways', width: 844, height: 390 },
   { name: 'small iPhone sideways', width: 568, height: 320 },
 ];
-const TABS = ['spirits', 'wine', 'sake', 'beer', 'cocktails', 'menu'];
+const TABS = ['spirits', 'wine', 'sake', 'beer', 'cocktails', 'batches', 'menu'];
 
 const rows = (): Row[] => [
   { id: 'bt', name: 'Buffalo Trace Kentucky Straight Bourbon Whiskey Single Barrel Select', category: 'spirit', type: 'Bourbon', format: 'bottle', size_ml: 750, cost: 26.5, menu_price: 12 },
@@ -116,6 +116,17 @@ for (const screen of SCREENS) {
       expect(await phoneProblems(page), 'signed-out import').toEqual([]);
     });
 
+    test('a batch fits: every amount on screen without scrolling sideways, buttons big enough to tap', async ({ page }) => {
+      await openApp(page);
+      await page.getByTestId('tab-cocktails').click();
+      await page.getByTestId('batch-cocktail').click();
+      await page.getByTestId('batch-dilution').filter({ hasText: 'Stirred 20%' }).click();
+      await expect(page.getByTestId('batch-sheet')).toBeVisible();
+      await page.getByTestId('batch-line-amount').first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await expect(page.getByTestId('batch-line-amount').first()).toBeInViewport({ ratio: 1 });
+      expect(await phoneProblems(page), 'batch').toEqual([]);
+    });
+
     test('signed out, the sample invoice and its result fit, with buttons big enough to tap', async ({ page }) => {
       await openApp(page);
       await page.getByTestId('invoice-open').click();
@@ -139,7 +150,7 @@ for (const screen of SCREENS) {
       expect(await phoneProblems(page), 'house-made').toEqual([]);
     });
 
-    test('all six tabs show without swiping', async ({ page }) => {
+    test('all seven tabs show without swiping (they wrap to a second row)', async ({ page }) => {
       await openApp(page);
       const bar = (await page.getByRole('tablist').boundingBox())!;
       for (const tab of TABS) {

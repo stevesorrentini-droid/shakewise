@@ -3,6 +3,7 @@ import { parseAmount } from './parse';
 import { DEFAULT_TARGETS, type IngredientUnit, type PurchaseUnit } from './costing';
 import { friendlyDbError } from './price-list';
 import { cleanBatch, type BatchInfo } from './batches';
+import { cleanPlans, type BatchPlan } from './batch-plan';
 
 export interface IngredientRow {
   id: string;
@@ -48,6 +49,8 @@ export interface SavedCocktail {
   spec?: CocktailSpec;
   /** Set on a house-made recipe (syrup, infusion, batch): how much one batch makes. */
   batch?: BatchInfo;
+  /** Batches of this cocktail for service (Batches tab): container, dilution, what's added at service. */
+  batchPlans?: BatchPlan[];
 }
 
 /** A random id in UUID format (the database's id column needs one). */
@@ -109,6 +112,8 @@ function fingerprint(c: SavedCocktail): string {
     n(c.targetPct),
     c.rows.map((r) => [r.name.trim(), n(r.quantity), r.unit, n(r.price), n(r.size), r.buyUnit, r.priceItemId ?? null]),
     SPEC_FIELDS.map((f) => cleanSpec(c.spec)[f].trim()),
+    // A batch planned for it makes it yours, so it's never tidied away with its batch.
+    c.batchPlans?.length ?? 0,
   ]);
 }
 
@@ -176,6 +181,7 @@ export interface CocktailRow {
   target_pct: number | null;
   spec?: CocktailSpec;
   batch?: BatchInfo | null;
+  batch_plans?: BatchPlan[] | null;
 }
 
 function numberOrNull(text: string, min: number, max: number): number | null {
@@ -193,6 +199,7 @@ export function toCocktailRow(c: SavedCocktail): CocktailRow {
     target_pct: numberOrNull(c.targetPct, 0.01, 99.99),
     spec: cleanSpec(c.spec),
     batch: c.batch ? (cleanBatch(c.batch) ?? null) : null,
+    batch_plans: c.batchPlans?.length ? cleanPlans(c.batchPlans) : null,
   };
 }
 
@@ -206,10 +213,11 @@ export function fromCocktailRow(r: CocktailRow): SavedCocktail {
     targetPct: r.target_pct === null ? '' : String(Number(r.target_pct)),
     spec: cleanSpec(r.spec),
     ...(r.batch ? { batch: cleanBatch(r.batch) } : {}),
+    ...(r.batch_plans ? { batchPlans: cleanPlans(r.batch_plans) } : {}),
   };
 }
 
-const COLUMNS = 'id, name, ingredients, sell_price, target_pct, spec, batch';
+const COLUMNS = 'id, name, ingredients, sell_price, target_pct, spec, batch, batch_plans';
 
 export async function listAccountCocktails(db: SupabaseClient): Promise<SavedCocktail[]> {
   const { data, error } = await db.from('cocktails').select(COLUMNS).order('created_at');

@@ -30,6 +30,9 @@ import { usePriceList } from './usePriceList';
 import { SpecEditor, SpecSheetButtons } from './CocktailSpec';
 import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 import { amountProblem } from '@/lib/parse';
+import { defaultLeaveOut, newPlan } from '@/lib/batch-plan';
+import { openBatch } from '@/lib/tool-events';
+import { newId } from '@/lib/cocktails';
 
 const USE_UNITS: IngredientUnit[] = ['oz', 'ml', 'dash', 'each'];
 const BUY_UNITS: PurchaseUnit[] = ['ml', 'L', 'oz', 'dash', 'each'];
@@ -145,6 +148,20 @@ export default function CocktailCalculator() {
     commit([...cocktails, fresh], { saved: fresh.id });
     setSelectedId(fresh.id);
     track('house_made_created', { count: cocktails.filter(isBatch).length + 1 });
+  }
+
+  /** Batch: open the Batches tab at this cocktail's batch (a new one, the first time). */
+  async function batchSelected() {
+    let planId = selected.batchPlans?.[0]?.id;
+    if (!planId) {
+      const plan = newPlan(newId(), defaultLeaveOut(selected.rows));
+      planId = plan.id;
+      update({ batchPlans: [plan] });
+      track('batch_created', { from: 'cocktail', signed_in: store.syncedToAccount });
+    }
+    // The Batches tab loads the list again: send this edit (and any still typing) first.
+    await store.flush();
+    openBatch(planId);
   }
 
   function deleteSelected() {
@@ -282,6 +299,16 @@ export default function CocktailCalculator() {
               data-testid="cocktail-name"
             />
           </label>
+          {!selectedIsBatch && (
+            <button
+              type="button"
+              onClick={() => void batchSelected()}
+              className="rounded-md border border-brass px-3 py-2 text-sm font-medium text-brass hover:bg-brass/10"
+              data-testid="batch-cocktail"
+            >
+              Batch
+            </button>
+          )}
           <button
             type="button"
             onClick={deleteSelected}

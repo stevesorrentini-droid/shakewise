@@ -115,7 +115,7 @@ test.describe('Phones', () => {
     }
   });
 
-  test('all six tabs fit across an iPhone screen', async ({ page }) => {
+  test('all seven tabs fit on an iPhone screen without swiping', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openApp(page);
     const [scroll, visible] = await page.getByRole('tablist').evaluate((e) => [e.scrollWidth, e.clientWidth]);

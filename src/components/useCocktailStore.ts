@@ -183,6 +183,8 @@ export function useCocktailStore() {
   return {
     cocktails: usingAccount ? account : local,
     commit,
+    /** Send edits still waiting for the save delay now (before another screen loads the list). */
+    flush,
     syncedToAccount: usingAccount,
     status: !userId ? ('device' as const) : loading ? ('loading' as const) : status,
     error,

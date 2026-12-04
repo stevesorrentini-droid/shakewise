@@ -4,7 +4,7 @@ import posthog from 'posthog-js';
  * Shakewise analytics events. Names and properties are a contract:
  * PostHog charts depend on them, so add new ones rather than renaming.
  */
-export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu';
+export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu' | 'batches';
 
 export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import' | 'spec_sheet' | 'sales_report';
 
@@ -72,6 +72,9 @@ type Events = {
   sample_opened: { mode: 'invoice' | 'import'; signed_in: boolean };
   sample_finished: { mode: 'invoice' | 'import'; added: number; updated: number; over_target: number };
   sample_own_tapped: { mode: 'invoice' | 'import'; signed_in: boolean };
+  /** Batching a cocktail for service (the Batches tab). */
+  batch_created: { from: 'cocktail' | 'batches_tab'; signed_in: boolean };
+  batch_deleted: Record<string, never>;
   sign_in_provider_clicked: { provider: 'google' | 'apple'; from: SignInSource };
   arrival_hero_shown: { from: 'instagram' };
   arrival_hero_try: { from: 'instagram' };
