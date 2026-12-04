@@ -68,6 +68,10 @@ type Events = {
   voice_count_applied: { bottles: number };
   inventory_demo_save_clicked: { counted: number; seconds: number };
   inventory_empty_action: { action: 'import' | 'scan' | 'add' | 'keep_demo'; demo_counted: number };
+  /** Scan an invoice / Import bottle list tried with the built-in sample (no AI call, nothing saved). */
+  sample_opened: { mode: 'invoice' | 'import'; signed_in: boolean };
+  sample_finished: { mode: 'invoice' | 'import'; added: number; updated: number; over_target: number };
+  sample_own_tapped: { mode: 'invoice' | 'import'; signed_in: boolean };
   sign_in_provider_clicked: { provider: 'google' | 'apple'; from: SignInSource };
   arrival_hero_shown: { from: 'instagram' };
   arrival_hero_try: { from: 'instagram' };

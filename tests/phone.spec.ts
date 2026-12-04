@@ -116,6 +116,18 @@ for (const screen of SCREENS) {
       expect(await phoneProblems(page), 'signed-out import').toEqual([]);
     });
 
+    test('signed out, the sample invoice and its result fit, with buttons big enough to tap', async ({ page }) => {
+      await openApp(page);
+      await page.getByTestId('invoice-open').click();
+      await expect(page.getByTestId('invoice-sample')).toBeInViewport({ ratio: 1 });
+      await page.getByTestId('invoice-sample').click();
+      await expect(page.getByTestId('invoice-save')).toBeInViewport({ ratio: 1 });
+      expect(await phoneProblems(page), 'sample review').toEqual([]);
+      await page.getByTestId('invoice-save').click();
+      await expect(page.getByTestId('invoice-summary')).toBeVisible();
+      expect(await phoneProblems(page), 'sample result').toEqual([]);
+    });
+
     test('cocktails: the builder and its staff spec fit, with fields that don\'t zoom and buttons big enough to tap', async ({ page }) => {
       await openApp(page);
       await page.getByTestId('tab-cocktails').click();

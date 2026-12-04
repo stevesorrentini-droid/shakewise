@@ -23,8 +23,19 @@ function listNames(names: string[]): string {
 /**
  * After an invoice or import: which drinks the new costs pushed over target, and a one-tap
  * price that fixes each. Pro: on the free plan (billing on) it says how many, and offers the upgrade.
+ * With `sample`, it shows the sample bar's drinks to anyone, and a fix is shown but never saved.
  */
-export default function PriceAlerts({ report, cocktails, testId }: { report: PriceAlertReport; cocktails: SavedCocktail[]; testId: string }) {
+export default function PriceAlerts({
+  report,
+  cocktails,
+  testId,
+  sample = false,
+}: {
+  report: PriceAlertReport;
+  cocktails: SavedCocktail[];
+  testId: string;
+  sample?: boolean;
+}) {
   const { session } = useAuth();
   const { plan, trial } = usePlanInfo();
   const priceList = usePriceList();
@@ -33,16 +44,16 @@ export default function PriceAlerts({ report, cocktails, testId }: { report: Pri
   const [upgrading, setUpgrading] = useState(false);
   const tracked = useRef(false);
   useEffect(() => {
-    if (tracked.current || report.rises.length === 0 || plan === 'loading') return;
+    if (sample || tracked.current || report.rises.length === 0 || plan === 'loading') return;
     tracked.current = true;
     track('price_alerts_shown', { rises: report.rises.length, over: report.overTarget.length, locked: plan === 'free' });
-  }, [report, plan]);
+  }, [report, plan, sample]);
 
   if (report.rises.length === 0) return null;
   const over = report.overTarget.length;
   const drinks = (n: number) => `${n} drink${n === 1 ? '' : 's'}`;
 
-  if (plan === 'free') {
+  if (plan === 'free' && !sample) {
     if (over === 0) return null;
     return (
       <div className="flex w-full flex-col items-start gap-2 rounded-xl border border-brass/40 p-4" data-testid={`${testId}-locked`}>
@@ -76,6 +87,10 @@ export default function PriceAlerts({ report, cocktails, testId }: { report: Pri
     const price = line.suggested;
     if (price === null) return;
     setErrors((e) => ({ ...e, [line.key]: '' }));
+    if (sample) {
+      setFixed((f) => ({ ...f, [line.key]: price }));
+      return;
+    }
     try {
       if (line.source === 'cocktail') {
         const cocktail = cocktails.find((c) => c.id === line.id);

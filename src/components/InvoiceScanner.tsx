@@ -37,6 +37,7 @@ import SignInForm from './SignInForm';
 import { usePlanInfo } from './usePlan';
 import { upgradeLabel } from '@/lib/billing';
 import { usePriceList } from './usePriceList';
+import { sampleFor, sampleSummaryText, type Sample, type SampleLine } from '@/lib/sample-invoice';
 
 type Mode = 'invoice' | 'import';
 
@@ -55,6 +56,8 @@ type Step =
       /** Bottles whose delivered quantity was logged for the next inventory count. */
       delivered: number;
       deliveryError: string | null;
+      /** The built-in sample: nothing was saved. */
+      sample: boolean;
     };
 
 /** The unit a line's Received is counted in, the same as inventory counts. */
@@ -88,6 +91,35 @@ const COPY: Record<
     endpoint: '/api/bottles/import',
   },
 };
+
+/** Words for trying the built-in sample, before signing in or upgrading. */
+const SAMPLE_COPY: Record<Mode, { offer: string; detail: string; button: string; banner: string; own: string }> = {
+  invoice: {
+    offer: 'See it work on a sample invoice first.',
+    detail: 'A distributor invoice for a demo bar: new prices, a price rise or two, and the drinks they push over target. No account needed.',
+    button: 'Try a sample invoice',
+    banner: 'This is what a scan gives you, from a sample invoice. Change anything you like: nothing is saved.',
+    own: 'Scan your own invoice',
+  },
+  import: {
+    offer: 'See it work on a sample bottle list first.',
+    detail: 'A messy bar sheet, turned into bottles with category, type, size and cost. No account needed.',
+    button: 'Try a sample list',
+    banner: 'This is what an import gives you, from a messy sample sheet. Change anything you like: nothing is saved.',
+    own: 'Import your own list',
+  },
+};
+
+/** Why a line can't be saved, or null when it can. */
+function lineProblem(line: InvoiceLine, input: ReturnType<typeof toPriceItemInput>): string | null {
+  return line.category === 'other'
+    ? 'Pick spirit, wine, sake or beer.'
+    : line.cost === null
+      ? 'Enter the price.'
+      : line.size_ml === null
+        ? 'Enter the size.'
+        : validatePriceItem(input);
+}
 
 const CATEGORY_OPTIONS: { value: InvoiceLine['category']; label: string }[] = [
   { value: 'spirit', label: 'Spirit' },
@@ -147,6 +179,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Trying the built-in sample: lines match against the sample bar, and nothing is saved.
+  const [sample, setSample] = useState<Sample | null>(null);
+  const matchList = sample ? sample.before : priceList.items;
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -233,6 +268,48 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     }
   }
 
+  /** Opens the built-in sample in the same review screen. No AI call, no account, nothing saved. */
+  function trySample() {
+    const s = sampleFor(mode);
+    setSample(s);
+    setLines(s.read.lines);
+    setLineErrors({});
+    setStep({ kind: 'review', invoice: s.read, label: s.label, extras: {} });
+    track('sample_opened', { mode, signed_in: !signedOut });
+  }
+
+  function backToPick() {
+    setSample(null);
+    setStep({ kind: 'pick' });
+  }
+
+  /** The sample's result: what saving would have done, and the drinks the rises push over target. */
+  function finishSample(s: Sample) {
+    const errors: Record<string, string> = {};
+    const summary: SaveSummary = { added: 0, updated: 0, failed: 0 };
+    const updated: PriceItem[] = [];
+    for (const line of lines.filter((l) => l.include)) {
+      const match = findMatch(line, s.before);
+      const input = toPriceItemInput(line, match);
+      const problem = lineProblem(line, input);
+      if (problem) {
+        errors[line.id] = problem;
+        summary.failed += 1;
+      } else if (match) {
+        summary.updated += 1;
+        updated.push({ ...input, id: match.id });
+      } else summary.added += 1;
+    }
+    if (summary.failed > 0) {
+      setLines((prev) => prev.filter((l) => errors[l.id]));
+      setLineErrors(errors);
+      return;
+    }
+    const report = updated.length > 0 ? priceRiseReport(s.before, applyUpdates(s.before, updated), s.cocktails) : null;
+    track('sample_finished', { mode, added: summary.added, updated: summary.updated, over_target: report?.overTarget.length ?? 0 });
+    setStep({ kind: 'done', summary, report, cocktails: s.cocktails, delivered: 0, deliveryError: null, sample: true });
+  }
+
   async function upgrade() {
     if (!session) return;
     setUpgrading(true);
@@ -249,6 +326,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   }
 
   async function save() {
+    if (sample) return finishSample(sample);
     const chosen = lines.filter((l) => l.include);
     const errors: Record<string, string> = {};
     const summary: SaveSummary = { added: 0, updated: 0, failed: 0 };
@@ -262,14 +340,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     for (const line of chosen) {
       const match = findMatch(line, priceList.items);
       const input = toPriceItemInput(line, match);
-      const problem =
-        line.category === 'other'
-          ? 'Pick spirit, wine, sake or beer.'
-          : line.cost === null
-            ? 'Enter the price.'
-            : line.size_ml === null
-              ? 'Enter the size.'
-              : validatePriceItem(input);
+      const problem = lineProblem(line, input);
       if (problem) {
         errors[line.id] = problem;
         summary.failed += 1;
@@ -300,7 +371,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
       setLineErrors(errors);
       return;
     }
-    setStep({ kind: 'done', summary, report, cocktails, delivered, deliveryError });
+    setStep({ kind: 'done', summary, report, cocktails, delivered, deliveryError, sample: false });
   }
 
   /** Logs what arrived, so Received fills in on the next count. A failure never undoes the save. */
@@ -364,7 +435,8 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5 sm:px-6">
           {step.kind === 'pick' && signedOut && (
             <div className="flex flex-col gap-3" data-testid={t('signed-out')}>
-              <p className="text-cream">
+              <SampleOffer mode={mode} onTry={trySample} testId={t('sample-offer')} buttonTestId={t('sample')} />
+              <p className="mt-2 text-cream [@media(max-height:500px)]:mt-0">
                 {mode === 'import' ? 'Sign in to import your bottle list.' : 'Sign in to scan invoices.'}
               </p>
               {enabled ? (
@@ -397,6 +469,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
                 data-testid={t('upgrade')}
               >
                 {upgrading ? 'Opening checkout…' : upgradeLabel(trial)}
+              </button>
+              <button type="button" onClick={trySample} className="py-1 text-sm text-brass underline-offset-2 hover:underline" data-testid={t('sample')}>
+                {SAMPLE_COPY[mode].button} first
               </button>
               {step.error && step.error !== NEEDS_PRO_IMPORT_MESSAGE && (
                 <p className="text-sm text-bad" data-testid={t('error')}>
@@ -494,6 +569,12 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
 
           {step.kind === 'review' && (
             <div className="flex flex-col gap-4" data-testid={t('review')}>
+              {sample && (
+                <p className="rounded-lg border border-brass/40 bg-brass/5 px-3 py-2 text-sm text-cream" data-testid={t('sample-banner')}>
+                  <span className="mr-2 text-[10px] uppercase tracking-wider text-brass">Sample</span>
+                  {SAMPLE_COPY[mode].banner}
+                </p>
+              )}
               <p className="text-sm text-muted" data-testid={t('review-summary')}>
                 {mode === 'import'
                   ? `${step.label} · ${lines.length} bottle${lines.length === 1 ? '' : 's'}. Check each one and fix anything that's wrong. Untick anything you don't want saved.`
@@ -511,8 +592,8 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
               )}
               <ul className="flex flex-col gap-3">
                 {lines.map((line, i) => {
-                  const match = findMatch(line, priceList.items);
-                  const candidate = matchCandidate(line, priceList.items);
+                  const match = findMatch(line, matchList);
+                  const candidate = matchCandidate(line, matchList);
                   const priceChanged = match && line.cost !== null && Math.abs(match.cost - line.cost) >= 0.005;
                   return (
                     <li
@@ -537,6 +618,11 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
                             onChange={(e) => update(line.id, { name: e.target.value })}
                             aria-label={`Line ${i + 1} name`}
                           />
+                          {(line as SampleLine).source && (
+                            <p className="-mt-1 text-xs text-muted" data-testid={t('line-source')}>
+                              The sheet said: <span className="font-mono">{(line as SampleLine).source}</span>
+                            </p>
+                          )}
                           <div className="flex flex-wrap items-center gap-x-2 text-xs">
                             <p data-testid={t('line-match')}>
                               {line.category === 'other' ? (
@@ -718,10 +804,12 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
           {step.kind === 'done' && (
             <div className="flex flex-col items-start gap-4 py-4" data-testid={t('done')}>
               <p className="text-lg text-good" data-testid={t('summary')}>
-                {summaryText(step.summary)}
+                {step.sample ? sampleSummaryText(step.summary) : summaryText(step.summary)}
               </p>
               <p className="text-sm text-muted">
-                Cocktails using these bottles are repriced already. Add menu prices on the Menu check-up tab.
+                {step.sample
+                  ? `With your own ${mode === 'import' ? 'list' : 'invoice'}, these save to your price list and every cocktail using them is repriced.`
+                  : 'Cocktails using these bottles are repriced already. Add menu prices on the Menu check-up tab.'}
               </p>
               {step.delivered > 0 && (
                 <p className="text-sm text-cream" data-testid={t('delivered')}>
@@ -734,23 +822,42 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
                   {step.deliveryError}
                 </p>
               )}
-              {step.report && <PriceAlerts report={step.report} cocktails={step.cocktails} testId={t('alerts')} />}
-              <div className="flex gap-3">
-                <button type="button" onClick={() => setStep({ kind: 'pick' })} className="rounded-md border border-brass px-4 py-2 text-brass">
-                  {copy.again}
-                </button>
-                <button type="button" onClick={onClose} className="rounded-md bg-brass px-4 py-2 font-medium text-ink" data-testid={t('close')}>
-                  Done
-                </button>
-              </div>
+              {step.report && <PriceAlerts report={step.report} cocktails={step.cocktails} testId={t('alerts')} sample={step.sample} />}
+              {step.sample ? (
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      track('sample_own_tapped', { mode, signed_in: !signedOut });
+                      backToPick();
+                    }}
+                    className="rounded-md bg-brass px-4 py-2 font-medium text-ink"
+                    data-testid={t('sample-own')}
+                  >
+                    {SAMPLE_COPY[mode].own}
+                  </button>
+                  <button type="button" onClick={onClose} className="rounded-md border border-brass px-4 py-2 text-brass" data-testid={t('close')}>
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-3">
+                  <button type="button" onClick={backToPick} className="rounded-md border border-brass px-4 py-2 text-brass">
+                    {copy.again}
+                  </button>
+                  <button type="button" onClick={onClose} className="rounded-md bg-brass px-4 py-2 font-medium text-ink" data-testid={t('close')}>
+                    Done
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
 
         {step.kind === 'review' && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 sm:px-6 [@media(max-height:500px)]:py-2">
-            <button type="button" onClick={() => setStep({ kind: 'pick' })} disabled={saving} className="-my-1 py-1 text-sm text-muted hover:text-cream">
-              {copy.different}
+            <button type="button" onClick={backToPick} disabled={saving} className="-my-1 py-1 text-sm text-muted hover:text-cream" data-testid={t('back')}>
+              {sample ? 'Back' : copy.different}
             </button>
             <button
               type="button"
@@ -759,11 +866,34 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
               className="rounded-md bg-brass px-4 py-2 font-medium text-ink disabled:opacity-50"
               data-testid={t('save')}
             >
-              {saving ? 'Saving…' : `Save ${chosenCount} to my price list`}
+              {saving ? 'Saving…' : sample ? `Save ${chosenCount} (sample)` : `Save ${chosenCount} to my price list`}
             </button>
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The offer shown before signing in: see the result on a built-in sample first. */
+function SampleOffer({ mode, onTry, testId, buttonTestId }: { mode: Mode; onTry: () => void; testId: string; buttonTestId: string }) {
+  const c = SAMPLE_COPY[mode];
+  return (
+    // On a phone held sideways it's one short row, so the sign-in below still fits on screen.
+    <div
+      className="flex flex-col items-start gap-2 rounded-xl border border-brass/40 p-4 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center [@media(max-height:500px)]:justify-between [@media(max-height:500px)]:py-2"
+      data-testid={testId}
+    >
+      <p className="text-cream">{c.offer}</p>
+      <p className="text-sm text-muted [@media(max-height:500px)]:hidden">{c.detail}</p>
+      <button
+        type="button"
+        onClick={onTry}
+        className="mt-1 shrink-0 rounded-md bg-brass px-4 py-2 font-medium text-ink [@media(max-height:500px)]:mt-0"
+        data-testid={buttonTestId}
+      >
+        {c.button}
+      </button>
     </div>
   );
 }
