@@ -100,6 +100,14 @@ test.describe('Batches', () => {
     await expect(page.getByTestId('batches-empty')).toBeVisible();
   });
 
+  test('signed out, the batch sheet asks to sign in first (it is part of Pro)', async ({ page }) => {
+    test.skip(!ref, 'Supabase is not configured in .env.local');
+    await batchTheExample(page);
+    await page.getByTestId('batch-sheet-one').click();
+    await expect(page.getByTestId('batch-sheet-sign-in-form')).toContainText('Sign in to download batch sheets.');
+    await expect(page.getByTestId('batch-sheet-sign-in-email')).toBeFocused();
+  });
+
   test.describe('signed in', () => {
     test.skip(!ref, 'Supabase is not configured in .env.local');
 
@@ -145,6 +153,38 @@ test.describe('Batches', () => {
       // 3 oz a drink: 1750 / 88.72 = 19.7 drinks; 1,167 ml of bourbon at $30 / 750 ml = $46.67.
       await expect(page.getByTestId('batch-makes')).toHaveText('Makes 19 drinks (19.7)');
       await expect(line(page, 'Buffalo Trace')).toContainText('$46.67');
+    });
+
+    test('signed in, the batch sheet downloads as a PDF named after the cocktail', async ({ page }) => {
+      await signInAs(page, 'owner@testbar.com');
+      await mockPriceItems(page, []);
+      const rows: CocktailRow[] = [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'House Negroni',
+          ingredients: [
+            { id: 'g', name: 'Gin', quantity: '1', unit: 'oz', price: '30', size: '750', buyUnit: 'ml' },
+            { id: 'c', name: 'Campari', quantity: '1', unit: 'oz', price: '36', size: '1000', buyUnit: 'ml' },
+            { id: 'v', name: 'Sweet vermouth', quantity: '1', unit: 'oz', price: '34', size: '1000', buyUnit: 'ml' },
+          ],
+          sell_price: 14,
+          target_pct: 22,
+          batch_plans: [
+            { id: 'p1', target: 'container', containerMl: 750, drinks: 20, dilutionPct: 0, leaveOut: [] },
+            { id: 'p2', target: 'drinks', containerMl: 1000, drinks: 40, dilutionPct: 20, leaveOut: [] },
+          ],
+        },
+      ];
+      await page.route(`https://${ref}.supabase.co/rest/v1/cocktails**`, (route: Route) =>
+        route.request().method() === 'GET' ? route.fulfill({ json: rows }) : route.fulfill({ status: 201, json: [] }),
+      );
+      await openApp(page);
+      await page.getByTestId('tab-batches').click();
+      await expect(page.getByTestId('batch-item')).toHaveCount(2);
+      const [one] = await Promise.all([page.waitForEvent('download'), page.getByTestId('batch-sheet-one').click()]);
+      expect(one.suggestedFilename()).toBe('house-negroni-batch.pdf');
+      const [all] = await Promise.all([page.waitForEvent('download'), page.getByTestId('batch-sheet-all').click()]);
+      expect(all.suggestedFilename()).toBe('shakewise-batch-sheets.pdf');
     });
   });
 });

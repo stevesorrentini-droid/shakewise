@@ -6,7 +6,7 @@ import posthog from 'posthog-js';
  */
 export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu' | 'batches';
 
-export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import' | 'spec_sheet' | 'sales_report';
+export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import' | 'spec_sheet' | 'sales_report' | 'batch_sheet';
 
 type Events = {
   calculator_tab_changed: { tab: CalculatorName };
@@ -75,6 +75,8 @@ type Events = {
   /** Batching a cocktail for service (the Batches tab). */
   batch_created: { from: 'cocktail' | 'batches_tab'; signed_in: boolean };
   batch_deleted: Record<string, never>;
+  batch_sheet_downloaded: { batches: number };
+  batch_sheet_locked: { reason: 'signed_out' | 'not_pro' };
   sign_in_provider_clicked: { provider: 'google' | 'apple'; from: SignInSource };
   arrival_hero_shown: { from: 'instagram' };
   arrival_hero_try: { from: 'instagram' };

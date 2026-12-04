@@ -1,6 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import type { BatchCard } from '@/lib/batch-sheet';
+import { startCheckout } from '@/lib/checkout';
+import { billingTurnedOn, proFreeText, upgradeLabel } from '@/lib/billing';
+import SignInForm from './SignInForm';
+import { usePlanInfo } from './usePlan';
 import { track } from '@/lib/analytics';
 import { batchCosts, isBatch, linkedRow } from '@/lib/batches';
 import {
@@ -112,7 +117,18 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
 
   const byId = new Map(priceList.items.map((i) => [i.id, i]));
   const houseMade = batchCosts(store.cocktails, byId);
-  const rows = current.cocktail.rows.map((r) => linkedRow(r, byId, houseMade));
+  const priced = (c: SavedCocktail) => c.rows.map((r) => linkedRow(r, byId, houseMade));
+  const rows = priced(current.cocktail);
+
+  /** The team's batch sheets: this one, or every batch that makes at least a drink. */
+  async function cards(which: 'one' | 'all'): Promise<BatchCard[]> {
+    const { batchCard } = await import('@/lib/batch-sheet');
+    const chosen = which === 'one' ? [current] : plans;
+    return chosen
+      .map(({ cocktail, plan }) => ({ cocktail, plan, result: planBatch(priced(cocktail), plan) }))
+      .filter(({ result }) => !result.empty && result.drinks >= 1)
+      .map(({ cocktail, plan, result }) => batchCard(cocktail, plan, result));
+  }
 
   return (
     <div className="grid gap-6 md:grid-cols-[240px_1fr]" data-testid="batches-view">
@@ -145,6 +161,7 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
         plan={current.plan}
         onChange={(p) => updatePlan(current.cocktail, p)}
         onDelete={() => deletePlan(current.cocktail, current.plan.id)}
+        sheet={<BatchSheetButtons count={plans.length} cards={cards} />}
       />
     </div>
   );
@@ -156,12 +173,14 @@ function PlanEditor({
   plan,
   onChange,
   onDelete,
+  sheet,
 }: {
   cocktail: SavedCocktail;
   rows: SavedCocktail['rows'];
   plan: BatchPlan;
   onChange: (p: BatchPlan) => void;
   onDelete: () => void;
+  sheet: React.ReactNode;
 }) {
   const known = CONTAINERS.some((c) => Math.abs(c.ml - plan.containerMl) < 0.5);
   const [otherOpen, setOtherOpen] = useState(!known);
@@ -345,6 +364,90 @@ function PlanEditor({
       </section>
 
       <BatchSheet result={result} plan={plan} />
+      {!result.empty && result.drinks >= 1 && sheet}
+    </div>
+  );
+}
+
+/** Batch sheet (PDF) for the team: amounts and steps, no costs. Pro, like spec sheets. */
+function BatchSheetButtons({ count, cards }: { count: number; cards: (which: 'one' | 'all') => Promise<BatchCard[]> }) {
+  const { enabled, session } = useAuth();
+  const { plan, trial } = usePlanInfo();
+  const [busy, setBusy] = useState<'one' | 'all' | 'upgrade' | null>(null);
+  const [note, setNote] = useState<{ kind: 'locked' | 'error'; text: string } | null>(null);
+  if (!enabled) return null;
+
+  async function download(which: 'one' | 'all') {
+    if (!session) {
+      track('batch_sheet_locked', { reason: 'signed_out' });
+      setNote({ kind: 'locked', text: `Sign in to download batch sheets. They are part of Shakewise Pro, ${proFreeText(billingTurnedOn())}.` });
+      return;
+    }
+    if (plan === 'free') {
+      track('batch_sheet_locked', { reason: 'not_pro' });
+      setNote({ kind: 'locked', text: 'Printable batch sheets are part of Shakewise Pro.' });
+      return;
+    }
+    if (plan === 'loading') return;
+    setBusy(which);
+    setNote(null);
+    try {
+      const list = await cards(which);
+      const sheet = await import('@/lib/batch-sheet');
+      const { download: save } = await import('@/lib/export-files');
+      save(new Blob([sheet.batchSheetPdfBytes(list)], { type: 'application/pdf' }), `${sheet.batchFileName(list)}.pdf`);
+      track('batch_sheet_downloaded', { batches: list.length });
+    } catch (e) {
+      console.error('Batch sheet failed', e);
+      setNote({ kind: 'error', text: "The batch sheet couldn't be made. Try again." });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function upgrade() {
+    if (!session) return;
+    setBusy('upgrade');
+    try {
+      await startCheckout(session.access_token, 'batch_sheets');
+    } catch (e) {
+      setNote({ kind: 'error', text: e instanceof Error ? e.message : 'Something went wrong. Try again.' });
+      setBusy(null);
+    }
+  }
+
+  const button = 'rounded-md border border-brass px-3 py-2 text-sm text-brass hover:bg-brass/10 disabled:opacity-50';
+  return (
+    <div className="flex flex-col gap-2" data-testid="batch-sheet-buttons">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-muted">
+          Batch sheet for your team (PDF)<span className="ml-1.5 text-[10px] uppercase tracking-wider text-brass">Pro</span>
+        </span>
+        <button type="button" className={button} disabled={busy !== null} onClick={() => void download('one')} data-testid="batch-sheet-one">
+          {busy === 'one' ? 'Making…' : 'This batch'}
+        </button>
+        {count > 1 && (
+          <button type="button" className={button} disabled={busy !== null} onClick={() => void download('all')} data-testid="batch-sheet-all">
+            {busy === 'all' ? 'Making…' : `All ${count} batches`}
+          </button>
+        )}
+      </div>
+      <p className="text-xs text-muted">Every amount in ml and oz, the steps to make it and how to pour it. No costs on it.</p>
+      {note?.kind === 'locked' && !session && (
+        <SignInForm from="batch_sheet" testIdPrefix="batch-sheet-sign-in" autoFocus intro={<>{note.text} No password: we email you a link and a code.</>} />
+      )}
+      {note && !(note.kind === 'locked' && !session) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className={'text-sm ' + (note.kind === 'error' ? 'text-bad' : 'text-muted')} data-testid="batch-sheet-note">
+            {note.text}
+          </p>
+          {note.kind === 'locked' && session && (
+            <button type="button" onClick={() => void upgrade()} disabled={busy !== null} className="rounded-md bg-brass px-3 py-1.5 text-sm font-medium text-ink" data-testid="batch-sheet-upgrade">
+              {busy === 'upgrade' ? 'Opening checkout…' : upgradeLabel(trial)}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
