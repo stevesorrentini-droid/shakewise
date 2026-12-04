@@ -10,10 +10,10 @@ const MAX_AGE_MS = 60 * 60 * 1000;
 
 export type ReturnView = 'inventory';
 
-/** Called as a sign-in starts. Only Inventory is remembered; any other start clears an old one. */
+/** Called as a sign-in starts. Only Inventory (and its sales report) is remembered; any other start clears an old one. */
 export function rememberReturnTo(from: SignInSource, now = Date.now()): void {
   try {
-    if (from === 'inventory') window.localStorage.setItem(KEY, JSON.stringify({ view: 'inventory', at: now }));
+    if (from === 'inventory' || from === 'sales_report') window.localStorage.setItem(KEY, JSON.stringify({ view: 'inventory', at: now }));
     else window.localStorage.removeItem(KEY);
   } catch {
     // Storage blocked: they land on Costing, as before.

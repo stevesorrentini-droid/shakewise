@@ -27,3 +27,8 @@ test('an hour later it no longer applies', () => {
   rememberReturnTo('inventory', 0);
   expect(takeReturnTo(61 * 60 * 1000)).toBeNull();
 });
+
+test("a sign-in started from Inventory's sales card returns to Inventory too", () => {
+  rememberReturnTo('sales_report', 1000);
+  expect(takeReturnTo(2000)).toBe('inventory');
+});

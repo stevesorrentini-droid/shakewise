@@ -50,7 +50,7 @@ export default function InventoryView({ openSales = 0 }: { openSales?: number })
       {!enabled ? (
         <p className="text-sm text-muted">Inventory needs accounts, which aren&apos;t set up on this copy of Shakewise.</p>
       ) : !session ? (
-        <InventoryDemo />
+        <InventoryDemo openSales={openSales} />
       ) : plan === 'loading' || plan === null ? (
         <p className="text-sm text-muted">Checking your plan…</p>
       ) : plan === 'free' ? (
@@ -456,8 +456,22 @@ function SalesShortcut({ counts, onOpen }: { counts: InventoryCount[]; onOpen: (
  * Signed out: count an example bar right away (by voice too), and only asked for an email at Save.
  * Visitors were leaving at a sign-in box before seeing anything; this shows the thing first.
  */
-function InventoryDemo() {
+function InventoryDemo({ openSales }: { openSales: number }) {
   const [items, setItems] = useState(DEMO_ITEMS);
+  // "Upload sales report" from the toolbar: a tap that only switched screens looked like it did nothing.
+  // Show what sales do, with the sign-in, and bring it into view each time the button is pressed.
+  const [handledSales, setHandledSales] = useState(0);
+  const [showSales, setShowSales] = useState(false);
+  if (openSales > handledSales) {
+    setHandledSales(openSales);
+    setShowSales(true);
+  }
+  const salesCard = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showSales) return;
+    const frame = requestAnimationFrame(() => salesCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    return () => cancelAnimationFrame(frame);
+  }, [showSales, handledSales]);
   const [draft, setDraft] = useState<CountDraft>(() => ({ date: today(), note: '', entries: {} }));
   const [asking, setAsking] = useState(false);
   const [startedAt] = useState(() => Date.now());
@@ -489,6 +503,21 @@ function InventoryDemo() {
           Sign in (free, no password) to count your own bar and save it. Inventory is part of Shakewise Pro, {proFreeText(billingOn)}.
         </p>
       </div>
+
+      {showSales && (
+        <div ref={salesCard} className="flex scroll-mt-4 flex-col gap-3 rounded-xl border border-brass bg-panel p-4" data-testid="inventory-demo-sales">
+          <p className="font-serif text-2xl text-cream">Sales from your POS</p>
+          <p className="text-sm text-muted">
+            Upload the item sales (product mix) report your POS exports: Excel, CSV, PDF or a photo. Shakewise matches each item
+            to your drinks and shows the variance: what went out of the bottles against what your sales explain.
+          </p>
+          <p className="text-sm text-muted">
+            It works on your own counts, so it needs an account: count your bar, count it again, then upload the sales from in
+            between. Inventory is part of Shakewise Pro, {proFreeText(billingOn)}.
+          </p>
+          <SignInForm from="sales_report" testIdPrefix="inventory-sales-sign-in" sentNote="Your own inventory opens as soon as you sign in." />
+        </div>
+      )}
 
       {asking && (
         <div ref={gate} className="flex flex-col gap-3 rounded-xl border border-brass bg-panel p-4" data-testid="inventory-demo-gate">

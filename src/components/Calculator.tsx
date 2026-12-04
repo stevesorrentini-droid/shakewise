@@ -179,6 +179,8 @@ export default function Calculator() {
           onClick={() => {
             // POS sales go with an inventory count (they explain what was used between two counts).
             track('sales_shortcut_clicked', { from: 'toolbar', signed_in: priceList.signedIn });
+            // Signed out, Inventory's demo opens a sales card with the sign-in, scrolled into view.
+            if (!priceList.signedIn) track('sign_in_opened', { from: 'sales_report' });
             setView('inventory');
             setSalesRequest((n) => n + 1);
           }}

@@ -252,12 +252,29 @@ test.describe('Finding the POS sales upload', () => {
     await expect(page.getByTestId('sales-shortcut')).toBeVisible();
   });
 
-  test('signed out, the toolbar button leads to the Inventory demo', async ({ page }) => {
+  test('signed out, the toolbar button opens a sales card with the sign-in, in view (it used to only switch screens, which looked like nothing happened)', async ({ page }) => {
     await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
     await openApp(page);
     await page.getByTestId('sales-open').click();
     await expect(page.getByTestId('inventory-demo')).toBeVisible();
+    await expect(page.getByTestId('inventory-demo-sales')).toContainText('Sales from your POS');
+    await expect(page.getByTestId('inventory-demo-sales')).toBeInViewport();
+    await expect(page.getByTestId('inventory-sales-sign-in-email')).toBeVisible();
     await expect(page.getByTestId('inventory-locked')).toContainText('Variance');
+
+    // Pressed again from further down Inventory: the card comes back into view.
+    await page.getByTestId('inventory-locked').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('inventory-demo-sales')).not.toBeInViewport();
+    await page.getByTestId('sales-open').click();
+    await expect(page.getByTestId('inventory-demo-sales')).toBeInViewport();
+  });
+
+  test('signed out, opening Inventory itself shows the demo without the sales card', async ({ page }) => {
+    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await openApp(page);
+    await page.getByTestId('view-inventory').click();
+    await expect(page.getByTestId('inventory-demo')).toBeVisible();
+    await expect(page.getByTestId('inventory-demo-sales')).toHaveCount(0);
   });
 });
 
