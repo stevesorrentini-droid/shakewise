@@ -5,6 +5,7 @@ import type { SignInSource } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
 import { inAppBrowserName } from '@/lib/sign-in-link';
+import { rememberReturnTo } from '@/lib/return-to';
 import { enabledProviders, PROVIDER_LABEL, providersKey, type SignInProvider } from '@/lib/sign-in-providers';
 
 const noSubscription = () => () => {};
@@ -48,6 +49,7 @@ export default function SignInForm({
     setGoing(provider);
     setProviderError('');
     try {
+      rememberReturnTo(from);
       await signInWithProvider(provider, from);
       // The page now goes to Google or Apple; the button stays busy until it does.
     } catch (err) {
@@ -73,6 +75,7 @@ export default function SignInForm({
     }
     setStatus('sending');
     try {
+      rememberReturnTo(from);
       await sendSignInLink(email, from);
       setStatus('sent');
       setSentTo(email);

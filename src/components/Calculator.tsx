@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { OPEN_VOICE_EVENT } from './ArrivalHero';
 import { OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
+import { takeReturnTo } from '@/lib/return-to';
 import { track } from '@/lib/analytics';
 import { CATEGORY_LABELS } from '@/lib/bottle-types';
 import type { PriceCategory, PriceItem } from '@/lib/price-list';
@@ -67,6 +68,15 @@ export default function Calculator() {
   // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   const priceList = usePriceList();
+  // Back from signing in that started in Inventory (Google, Apple or the email link open a fresh
+  // page, which starts on Costing): open Inventory again, where they were about to count.
+  useEffect(() => {
+    if (!priceList.signedIn) return;
+    const t = window.setTimeout(() => {
+      if (takeReturnTo() === 'inventory') setView('inventory');
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [priceList.signedIn]);
   const [adding, setAdding] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [importing, setImporting] = useState(false);

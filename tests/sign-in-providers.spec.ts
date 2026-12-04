@@ -56,6 +56,31 @@ test.describe('Continue with Google / Apple', () => {
     expect(page.url()).not.toContain('token');
   });
 
+  test('started from the Inventory demo, Google brings you back to Inventory, not Costing', async ({ page }) => {
+    await mockAuthServer(page, []);
+    await mockPriceItems(page, []);
+    await openApp(page, '/?signin=google');
+    await page.getByTestId('view-inventory').click();
+    await page.getByTestId('count-save').click(); // the demo asks to sign in at Save
+    await page.getByTestId('inventory-google').click();
+    await waitForApp(page);
+    await expect(page.getByTestId('account-signed-in')).toContainText('owner@gmail.com');
+    await expect(page.getByTestId('inventory-empty')).toBeVisible(); // a new account: the ways to add bottles
+    await expect(page.getByTestId('tab-spirits')).toHaveCount(0);
+  });
+
+  test('started from the header, Google brings you back to Costing as before', async ({ page }) => {
+    await mockAuthServer(page, []);
+    await mockPriceItems(page, []);
+    await openApp(page, '/?signin=google');
+    await page.getByTestId('sign-in-open').click();
+    await page.getByTestId('sign-in-google').click();
+    await waitForApp(page);
+    await expect(page.getByTestId('account-signed-in')).toContainText('owner@gmail.com');
+    await expect(page.getByTestId('tab-spirits')).toBeVisible();
+    await expect(page.getByTestId('inventory-view')).toHaveCount(0);
+  });
+
   test('turned off again with ?signin=off', async ({ page }) => {
     await mockAuthServer(page, []);
     await openApp(page, '/?signin=apple');
