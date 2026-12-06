@@ -13,6 +13,7 @@ import {
 } from '@/lib/cocktails';
 import { track } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
+import { useVenue } from './VenueProvider';
 
 export type SyncStatus = 'device' | 'loading' | 'saving' | 'saved' | 'error';
 
@@ -25,11 +26,22 @@ export type Change = { saved?: string; deleted?: string };
  * Where cocktails live:
  *  - signed out: this device only (as before);
  *  - signed in: the account, so they follow you to any device.
- * The first time an account has no cocktails, this device's cocktails are moved into it.
+ * Signed in, the list is the open venue's. The first time the account's first venue has no
+ * cocktails, this device's cocktails are moved into it (a new venue starts empty).
  */
 export function useCocktailStore() {
   const { session, beforeSignOut } = useAuth();
-  const userId = session?.user.id ?? null;
+  const { venue, venues } = useVenue();
+  const venueId = venue?.id ?? null;
+  // Signed in with no venue yet (still loading): nothing to load or save.
+  const userId = session && venueId ? session.user.id : null;
+  const key = userId ? `${userId}:${venueId}` : null;
+  const firstVenue = venues[0]?.id === venueId;
+  // Saves go to the venue they were made in, even if they land after a switch.
+  const venueRef = useRef(venueId);
+  useEffect(() => {
+    venueRef.current = venueId;
+  }, [venueId]);
 
   const [local, setLocal] = useState<SavedCocktail[]>(loadLocalCocktails);
   const [account, setAccount] = useState<SavedCocktail[]>([]);
@@ -70,25 +82,25 @@ export function useCocktailStore() {
   // Load (and, the first time, move this device's cocktails into) the account.
   useEffect(() => {
     const db = getSupabase();
-    if (!db || !userId) return;
+    if (!db || !key || !venueId) return;
     let cancelled = false;
-    const refreshing = loadedUser.current === userId;
+    const refreshing = loadedUser.current === key;
     (async () => {
       try {
-        let list = await listAccountCocktails(db);
+        let list = await listAccountCocktails(db, venueId);
         // An edit started while this was loading is newer than what came back: keep it.
         if (refreshing && (pending.current.size > 0 || inFlight.current > 0)) return;
-        if (list.length === 0 && !refreshing) {
+        if (list.length === 0 && !refreshing && firstVenue) {
           const fromDevice = deviceList.current;
-          await saveAccountCocktails(db, fromDevice);
+          await saveAccountCocktails(db, fromDevice, venueId);
           list = fromDevice;
           track('cocktails_moved_to_account', { cocktail_count: fromDevice.length });
         }
         if (cancelled) return;
-        loadedUser.current = userId;
+        loadedUser.current = key;
         latest.current = list;
         setAccount(list);
-        setAccountFor(userId);
+        setAccountFor(key);
         setStatus('saved');
         setError(null);
       } catch (e) {
@@ -100,18 +112,21 @@ export function useCocktailStore() {
     return () => {
       cancelled = true;
     };
-  }, [userId, reload]);
+    // firstVenue is read once per venue: the list of venues loading later doesn't reload this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, venueId, reload]);
 
-  const usingAccount = Boolean(userId) && accountFor === userId;
+  const usingAccount = Boolean(key) && accountFor === key;
 
   const saveNow = useCallback(async (id: string) => {
     const db = getSupabase();
     const cocktail = latest.current.find((c) => c.id === id);
+    const venueAtSave = venueRef.current;
     pending.current.delete(id);
-    if (!db || !cocktail) return;
+    if (!db || !cocktail || !venueAtSave) return;
     inFlight.current++;
     try {
-      await saveAccountCocktails(db, [cocktail]);
+      await saveAccountCocktails(db, [cocktail], venueAtSave);
       if (pending.current.size === 0) setStatus('saved');
     } catch (e) {
       setStatus('error');

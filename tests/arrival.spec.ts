@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, ref } from './helpers';
+import { mockEmptyTables, openApp, ref } from './helpers';
 
 /** Visitors from Instagram open on "Count your bar by voice. Try it →"; the calculator is one tap away. */
 const FROM_IG = '/?utm_source=ig&utm_medium=social&utm_content=link_in_bio';
@@ -7,7 +7,7 @@ const FROM_IG = '/?utm_source=ig&utm_medium=social&utm_content=link_in_bio';
 test.describe('The first screen for Instagram visitors', () => {
   test.skip(!ref, 'Supabase is not configured in .env.local');
   test.beforeEach(async ({ page }) => {
-    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await mockEmptyTables(page);
   });
 
   test('everyone else opens on the calculator, as before', async ({ page }) => {
@@ -54,7 +54,7 @@ test.describe("The first screen in Instagram's own browser", () => {
   });
 
   test('opens on the voice-count screen even without the tracking tag', async ({ page }) => {
-    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await mockEmptyTables(page);
     await openApp(page, '/?fbclid=abc');
     await expect(page.getByTestId('arrival-hero')).toBeVisible();
   });

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockPriceItems, openApp, ref, skipArrival, type Row } from './helpers';
+import { mockPriceItems, mockVenues, openApp, ref, skipArrival, TEST_VENUE, type Row } from './helpers';
 
 /**
  * Turning visitors into accounts: the email box in the "Not saved yet" bar, the warning before
@@ -35,11 +35,17 @@ async function mockAuth(page: Page, otpRequests: string[] = [], codes: string[] 
       return route.fulfill({ json: { ...session(), user: USER } });
     }
     if (url.pathname.endsWith('/user')) {
+      // Saving the manager / bartender choice: the metadata comes back merged in, as the real one does.
+      if (route.request().method() === 'PUT') {
+        const { data } = route.request().postDataJSON() as { data?: Record<string, unknown> };
+        return route.fulfill({ json: { ...USER, user_metadata: { ...USER.user_metadata, ...data } } });
+      }
       return route.fulfill({ json: USER });
     }
     return route.fulfill({ status: 400, json: { error: 'unexpected call in test' } });
   });
   await page.route(`https://${ref}.supabase.co/rest/v1/{cocktails,subscriptions}**`, (r) => r.fulfill({ json: [] }));
+  await mockVenues(page, [{ ...TEST_VENUE }]);
 }
 
 /** Opens the emailed sign-in link, the way an email app does: in a new tab. */
@@ -161,6 +167,27 @@ test.describe('Signing in with the code (the link opened in another browser)', (
     await page.getByTestId('sign-in-code').fill('482913');
     await page.getByTestId('sign-in-code-submit').click();
     await expect(page.getByTestId('account-signed-in')).toBeVisible();
+  });
+
+  test('signed in from the header with the code: asked once how they use it, then The Pass, and the venue opens from it', async ({ page }) => {
+    await mockAuth(page);
+    await mockPriceItems(page, []);
+    await openApp(page);
+    await page.getByTestId('sign-in-open').click();
+    await page.getByTestId('sign-in-email').fill('new@testbar.com');
+    await page.getByTestId('sign-in-submit').click();
+    await page.getByTestId('sign-in-code').fill('482913');
+    await page.getByTestId('sign-in-code-submit').click();
+
+    // A first sign-in: manager or bartender?
+    await expect(page.getByTestId('role-chooser')).toContainText('How do you use Shakewise?');
+    await page.getByTestId('role-manager').click();
+    await expect(page.getByTestId('the-pass')).toBeVisible();
+    await expect(page.getByTestId('role-current')).toHaveText('Manager view');
+    await expect(page.getByTestId('venue-card-name')).toHaveText(['Test Bar']);
+    await page.getByTestId('venue-card-open').click();
+    await expect(page.getByTestId('venue-name')).toHaveText('Test Bar');
+    await expect(page.getByTestId('tab-spirits')).toBeVisible();
   });
 
   test('Import bottle list, signed out: sign in with the code inside the dialog, then the file picker appears', async ({ page }) => {

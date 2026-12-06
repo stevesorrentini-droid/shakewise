@@ -16,6 +16,7 @@ import {
 import { cleanInvoice, INVOICE_TYPES, MAX_INVOICE_BYTES, type InvoiceMediaType } from '@/lib/invoice';
 import { getAnthropic, readBottleListWithAI } from '@/lib/server/invoice-ai';
 import { hasProAccess } from '@/lib/server/pro';
+import { venueFor } from '@/lib/server/venue';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
 
 // A long spreadsheet is read in parts side by side; a long PDF in one go. Hobby allows up to 300 s.
@@ -39,7 +40,8 @@ export async function POST(req: Request) {
 
   const user = await userFromRequest(req, db);
   if (!user) return errorResponse(401, 'Sign in first, then try again.');
-  if (!(await hasProAccess(db, user.id))) return errorResponse(402, NEEDS_PRO_IMPORT_MESSAGE);
+  const venueId = await venueFor(req, db, user.id);
+  if (!(await hasProAccess(db, user.id, venueId))) return errorResponse(402, NEEDS_PRO_IMPORT_MESSAGE);
 
   let form: FormData | null = null;
   try {

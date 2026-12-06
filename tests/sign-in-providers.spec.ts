@@ -1,11 +1,12 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mockPriceItems, openApp, ref, skipArrival, waitForApp } from './helpers';
+import { mockEmptyTables, mockPriceItems, openApp, ref, skipArrival, waitForApp } from './helpers';
 
 /** "Continue with Google / Apple": off until turned on, gone where Google refuses, and back signed in. */
 
 const USER_ID = '00000000-0000-4000-8000-0000000000a1';
 
 async function mockAuthServer(page: Page, authorize: string[]) {
+  const metadata: Record<string, unknown> = {};
   await page.route(`https://${ref}.supabase.co/auth/v1/**`, (route: Route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/authorize')) {
@@ -19,13 +20,15 @@ async function mockAuthServer(page: Page, authorize: string[]) {
       return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(back)})</script>` });
     }
     if (url.pathname.endsWith('/user')) {
+      // A PUT saves the manager / bartender choice; it comes back merged in, as the real one does.
+      if (route.request().method() === 'PUT') Object.assign(metadata, (route.request().postDataJSON() as { data?: object }).data);
       return route.fulfill({
-        json: { id: USER_ID, aud: 'authenticated', role: 'authenticated', email: 'owner@gmail.com', app_metadata: { provider: 'google' }, user_metadata: {}, created_at: new Date().toISOString() },
+        json: { id: USER_ID, aud: 'authenticated', role: 'authenticated', email: 'owner@gmail.com', app_metadata: { provider: 'google' }, user_metadata: metadata, created_at: new Date().toISOString() },
       });
     }
     return route.fulfill({ status: 400, json: { error: 'unexpected call in test' } });
   });
-  await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+  await mockEmptyTables(page);
 }
 
 test.describe('Continue with Google / Apple', () => {
@@ -49,7 +52,7 @@ test.describe('Continue with Google / Apple', () => {
     await expect(page.getByTestId('sign-in-apple')).toHaveText('Continue with Apple');
 
     await page.getByTestId('sign-in-google').click();
-    await waitForApp(page);
+    await expect(page.getByTestId('role-chooser')).toBeVisible(); // started from the header: a first sign-in asks how they use it
     await expect(page.getByTestId('account-signed-in')).toContainText('owner@gmail.com');
     await expect(page.getByTestId('link-signed-in')).toContainText("You're signed in");
     expect(authorize[0]).toMatch(/^google → http:\/\/[^/]+\/$/);
@@ -69,14 +72,16 @@ test.describe('Continue with Google / Apple', () => {
     await expect(page.getByTestId('tab-spirits')).toHaveCount(0);
   });
 
-  test('started from the header, Google brings you back to Costing as before', async ({ page }) => {
+  test('started from the header, Google brings a manager to The Pass, and the venue opens on Costing', async ({ page }) => {
     await mockAuthServer(page, []);
     await mockPriceItems(page, []);
     await openApp(page, '/?signin=google');
     await page.getByTestId('sign-in-open').click();
     await page.getByTestId('sign-in-google').click();
-    await waitForApp(page);
+    await page.getByTestId('role-manager').click();
+    await expect(page.getByTestId('the-pass')).toBeVisible();
     await expect(page.getByTestId('account-signed-in')).toContainText('owner@gmail.com');
+    await page.getByTestId('venue-card-open').click();
     await expect(page.getByTestId('tab-spirits')).toBeVisible();
     await expect(page.getByTestId('inventory-view')).toHaveCount(0);
   });

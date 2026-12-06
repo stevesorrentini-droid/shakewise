@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openApp, ref, signInAs } from './helpers';
+import { TEST_VENUE, openApp, ref, signInAs } from './helpers';
 
 /**
  * Shakewise Pro, tested without Stripe or a real database:
@@ -25,6 +25,7 @@ async function mockSubscription(
         state.status
           ? [
               {
+                venue_id: TEST_VENUE.id,
                 status: state.status,
                 cancel_at_period_end: false,
                 current_period_end: state.current_period_end ?? '2027-01-01T00:00:00Z',

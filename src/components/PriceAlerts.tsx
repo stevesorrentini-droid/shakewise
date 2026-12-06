@@ -11,6 +11,7 @@ import { useAuth } from './AuthProvider';
 import { usePlanInfo } from './usePlan';
 import { upgradeLabel } from '@/lib/billing';
 import { usePriceList } from './usePriceList';
+import { useVenue } from './VenueProvider';
 
 /** "Buffalo Trace", "Buffalo Trace and Campari", "Buffalo Trace, Campari and 2 more". */
 function listNames(names: string[]): string {
@@ -39,6 +40,7 @@ export default function PriceAlerts({
   const { session } = useAuth();
   const { plan, trial } = usePlanInfo();
   const priceList = usePriceList();
+  const venueId = useVenue().venue?.id ?? null;
   const [fixed, setFixed] = useState<Record<string, number>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [upgrading, setUpgrading] = useState(false);
@@ -95,8 +97,8 @@ export default function PriceAlerts({
       if (line.source === 'cocktail') {
         const cocktail = cocktails.find((c) => c.id === line.id);
         const db = getSupabase();
-        if (!cocktail || !db) throw new Error('Set this price on Menu check-up.');
-        await saveAccountCocktails(db, [{ ...cocktail, sellPrice: String(price) }]);
+        if (!cocktail || !db || !venueId) throw new Error('Set this price on Menu check-up.');
+        await saveAccountCocktails(db, [{ ...cocktail, sellPrice: String(price) }], venueId);
         // The Cocktails and Menu tabs load it again, so an open tab can't save the old price back.
         announceCocktailsChanged();
       } else {

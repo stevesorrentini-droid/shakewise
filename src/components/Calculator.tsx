@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { OPEN_VOICE_EVENT } from './ArrivalHero';
 import { OPEN_BATCH_EVENT, OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
 import { takeReturnTo } from '@/lib/return-to';
@@ -19,6 +19,9 @@ import BatchesView from './BatchesView';
 import MenuCheck from './MenuCheck';
 import PourCalculator from './PourCalculator';
 import { usePlan } from './usePlan';
+import { useVenue } from './VenueProvider';
+import { getSupabase } from '@/lib/supabase';
+import { touchVenue } from '@/lib/venues';
 
 const TABS = [
   { key: 'spirits', label: 'Spirits', testId: 'tab-spirits' },
@@ -46,9 +49,27 @@ const CATEGORY_FOR: Record<TabKey, PriceCategory> = {
 const noSubscription = () => () => {};
 
 export default function Calculator() {
-  const [tab, setTab] = useState<TabKey>('spirits');
+  // Signed in, a venue opens where you left it (this is remade for each venue).
+  const venue = useVenue().venue;
+  const [tab, setTab] = useState<TabKey>(() => TABS.find((t) => t.key === venue?.last_view)?.key ?? 'spirits');
   // Costing (the calculators) or Inventory (a Pro feature).
-  const [view, setView] = useState<'costing' | 'inventory'>('costing');
+  const [view, setView] = useState<'costing' | 'inventory'>(() => (venue?.last_view === 'inventory' ? 'inventory' : 'costing'));
+
+  // What you move to is what you're working on: remembered for the venue's glance on The Pass.
+  // Opening a venue isn't working on something, so where it opens isn't sent.
+  const workingOn = view === 'inventory' ? 'inventory' : tab;
+  const sent = useRef<string | null>(null);
+  const venueId = venue?.id ?? null;
+  useEffect(() => {
+    if (!venueId) return;
+    if (sent.current === null || sent.current === workingOn) {
+      sent.current = workingOn;
+      return;
+    }
+    sent.current = workingOn;
+    const db = getSupabase();
+    if (db) void touchVenue(db, venueId, workingOn).catch(() => {});
+  }, [venueId, workingOn]);
   // Bumped by "Upload sales report": Inventory opens the latest count at its sales card.
   const [salesRequest, setSalesRequest] = useState(0);
   // "Batch" on a cocktail: the Batches tab opens at that plan (key= starts it there).

@@ -3,6 +3,7 @@ import { INVOICE_TYPES, MAX_INVOICE_BYTES, type InvoiceMediaType } from '@/lib/i
 import { cleanDrinks, cleanSalesRead, DAILY_SALES_LIMIT, drinksForPrompt, SALES_LOG_PREFIX } from '@/lib/sales-report';
 import { getAnthropic, readSalesWithAI } from '@/lib/server/invoice-ai';
 import { hasProAccess } from '@/lib/server/pro';
+import { venueFor } from '@/lib/server/venue';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
 
 // Long reports are read in parts side by side; a PDF in one go. Hobby allows up to 300 s.
@@ -21,7 +22,8 @@ export async function POST(req: Request) {
 
   const user = await userFromRequest(req, db);
   if (!user) return errorResponse(401, 'Sign in first, then try again.');
-  if (!(await hasProAccess(db, user.id))) return errorResponse(402, 'Inventory is part of Shakewise Pro.');
+  const venueId = await venueFor(req, db, user.id);
+  if (!(await hasProAccess(db, user.id, venueId))) return errorResponse(402, 'Inventory is part of Shakewise Pro.');
 
   let form: FormData | null = null;
   try {

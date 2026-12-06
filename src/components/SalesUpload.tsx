@@ -6,6 +6,7 @@ import { importFileKind } from '@/lib/bottle-import';
 import { cleanSalesRead, soldByDrink, type Drink, type SalesReportLine } from '@/lib/sales-report';
 import { spreadsheetText } from '@/lib/spreadsheet-text';
 import { useAuth } from './AuthProvider';
+import { venueHeaders } from '@/lib/venues';
 
 type Step = { kind: 'idle'; error?: string } | { kind: 'reading' } | { kind: 'review'; lines: SalesReportLine[] };
 
@@ -42,7 +43,7 @@ export default function SalesUpload({ drinks, onApply }: { drinks: Drink[]; onAp
     }
     const started = Date.now();
     try {
-      const res = await fetch('/api/sales/read', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token ?? ''}` }, body: form });
+      const res = await fetch('/api/sales/read', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token ?? ''}`, ...venueHeaders() }, body: form });
       const body = (await res.json().catch(() => ({}))) as { lines?: unknown; error?: string };
       if (!res.ok) throw new Error(body.error ?? "Couldn't read that report. Try again.");
       // The server checked the matches; checking again here costs nothing.

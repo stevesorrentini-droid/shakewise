@@ -29,7 +29,7 @@ export async function POST(req: Request) {
       async saveSubscription(row) {
         const { error } = await db
           .from('subscriptions')
-          .upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+          .upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'stripe_subscription_id' });
         if (error) throw new Error(error.message);
       },
       async findUserByCustomer(customerId) {
@@ -37,8 +37,8 @@ export async function POST(req: Request) {
           .from('subscriptions')
           .select('user_id')
           .eq('stripe_customer_id', customerId)
-          .maybeSingle();
-        return data?.user_id ?? null;
+          .limit(1);
+        return (data?.[0] as { user_id?: string } | undefined)?.user_id ?? null;
       },
     });
     return Response.json({ received: true, result });

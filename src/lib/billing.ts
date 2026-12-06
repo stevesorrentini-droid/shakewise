@@ -44,6 +44,8 @@ export function trialEndsAt(sub: { status?: string | null; current_period_end?: 
 export function checkoutParams(o: {
   priceId: string;
   userId: string;
+  /** Pro is per venue: the subscription is for this one. */
+  venueId: string;
   email: string | null | undefined;
   existingCustomerId: string | null | undefined;
   hadSubscription: boolean;
@@ -57,7 +59,7 @@ export function checkoutParams(o: {
     ...(o.existingCustomerId ? { customer: o.existingCustomerId } : o.email ? { customer_email: o.email } : {}),
     payment_method_collection: 'always' as const,
     subscription_data: {
-      metadata: { user_id: o.userId },
+      metadata: { user_id: o.userId, venue_id: o.venueId },
       ...(trial
         ? { trial_period_days: PRO_TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: 'cancel' as const } } }
         : {}),
@@ -123,9 +125,11 @@ export interface SubscriptionLike {
   items: { data: Array<{ current_period_end?: number | null; price?: { id: string } | null }> };
 }
 
-/** One row of the subscriptions table (supabase/004_subscriptions.sql). */
+/** One row of the subscriptions table (supabase/004_subscriptions.sql, venue_id from 014_venues.sql). */
 export interface SubscriptionRow {
   user_id: string;
+  /** Left out when Stripe doesn't say (a subscription from before venues): the saved venue stays. */
+  venue_id?: string;
   stripe_customer_id: string;
   stripe_subscription_id: string;
   status: string;
@@ -143,8 +147,10 @@ export function subscriptionRowFrom(sub: SubscriptionLike, userId: string): Subs
   // Stripe keeps the billing period on each item; Shakewise Pro has one item.
   const item = sub.items.data[0];
   const periodEnd = item?.current_period_end;
+  const venueId = sub.metadata?.venue_id;
   return {
     user_id: userId,
+    ...(venueId ? { venue_id: venueId } : {}),
     stripe_customer_id: customerIdOf(sub),
     stripe_subscription_id: sub.id,
     status: sub.status,

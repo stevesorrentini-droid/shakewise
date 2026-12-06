@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import writeExcelFile from 'write-excel-file/universal';
-import { mockPriceItems, openApp, ref, signInAs, type Row } from './helpers';
+import { TEST_VENUE, mockPriceItems, openApp, ref, signInAs, type Row } from './helpers';
 
 /**
  * Import your bottle list (Pro, shown to everyone), tested without calling the AI:
@@ -36,7 +36,7 @@ const READ = {
   ],
 };
 
-const SUBSCRIPTION = [{ user_id: '00000000-0000-0000-0000-000000000001', status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }];
+const SUBSCRIPTION = [{ user_id: '00000000-0000-0000-0000-000000000001', venue_id: TEST_VENUE.id, status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }];
 
 type Sent = { fields: Record<string, string>; hasFile: boolean };
 

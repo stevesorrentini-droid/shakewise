@@ -19,6 +19,7 @@ import SignInForm from './SignInForm';
 import { useCocktailStore } from './useCocktailStore';
 import { usePlanInfo } from './usePlan';
 import { usePriceList } from './usePriceList';
+import { useVenue } from './VenueProvider';
 
 const WHAT_IT_DOES = [
   'Count the bar in tenths, bottle by bottle, on your phone',
@@ -56,7 +57,7 @@ export default function InventoryView({ openSales = 0 }: { openSales?: number })
       ) : plan === 'free' ? (
         <Locked reason="upgrade" trial={trial} />
       ) : (
-        <Workspace userId={session.user.id} openSales={openSales} />
+        <VenueWorkspace userId={session.user.id} openSales={openSales} />
       )}
     </section>
   );
@@ -152,12 +153,21 @@ function storeDraft(userId: string, draft: CountDraft | null) {
 
 type Mode = { kind: 'home' } | { kind: 'counting' } | { kind: 'view'; id: string; focusSales?: boolean };
 
-function Workspace({ userId, openSales }: { userId: string; openSales: number }) {
+/** The open venue's counts. A count in progress is kept per venue. */
+function VenueWorkspace({ userId, openSales }: { userId: string; openSales: number }) {
+  const venueId = useVenue().venue?.id;
+  if (!venueId) return <p className="text-sm text-muted">Loading your venue…</p>;
+  return <Workspace key={venueId} userId={userId} venueId={venueId} openSales={openSales} />;
+}
+
+function Workspace({ userId, venueId, openSales }: { userId: string; venueId: string; openSales: number }) {
+  // The count in progress is saved per person and venue (the first venue keeps the old key).
+  const draftKey = useVenue().venues[0]?.id === venueId ? userId : `${userId}:${venueId}`;
   const priceList = usePriceList();
   const store = useCocktailStore();
   const [counts, setCounts] = useState<InventoryCount[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [draft, setDraftState] = useState<CountDraft | null>(() => loadDraft(userId));
+  const [draft, setDraftState] = useState<CountDraft | null>(() => loadDraft(draftKey));
   const [mode, setMode] = useState<Mode>({ kind: 'home' });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -169,22 +179,22 @@ function Workspace({ userId, openSales }: { userId: string; openSales: number })
   const setDraft = useCallback(
     (next: CountDraft | null) => {
       setDraftState(next);
-      storeDraft(userId, next);
+      storeDraft(draftKey, next);
     },
-    [userId],
+    [draftKey],
   );
 
   useEffect(() => {
     const db = getSupabase();
     if (!db) return;
     let cancelled = false;
-    listCounts(db)
+    listCounts(db, venueId)
       .then((rows) => !cancelled && setCounts(rows))
       .catch((e: Error) => !cancelled && setLoadError(e.message));
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [venueId]);
 
   // Oldest first is easier to reason about for "the count before this one".
   const byDate = useMemo(
@@ -215,7 +225,7 @@ function Workspace({ userId, openSales }: { userId: string; openSales: number })
     const db = getSupabase();
     if (since && db) {
       try {
-        const received = receivedByItem(await listDeliveriesSince(db, since));
+        const received = receivedByItem(await listDeliveriesSince(db, since, venueId));
         entries = Object.fromEntries(
           Object.entries(received).map(([id, units]) => [id, { ...emptyEntry(), received: unitsText(units), invoiced: units }]),
         );
@@ -255,7 +265,7 @@ function Workspace({ userId, openSales }: { userId: string; openSales: number })
         note: draft.note.trim(),
         lines: draftLines(items, draft),
         sales: existing?.sales ?? [],
-      });
+      }, venueId);
       setCounts((prev) => [saved, ...(prev ?? []).filter((c) => c.id !== saved.id)]);
       setDraft(null);
       setMode({ kind: 'view', id: saved.id });
@@ -270,7 +280,7 @@ function Workspace({ userId, openSales }: { userId: string; openSales: number })
   async function saveSales(count: InventoryCount, sales: SaleLine[]) {
     const db = getSupabase();
     if (!db) throw new Error('Accounts are not available right now.');
-    const saved = await saveCount(db, { ...count, sales });
+    const saved = await saveCount(db, { ...count, sales }, venueId);
     setCounts((prev) => (prev ?? []).map((c) => (c.id === saved.id ? saved : c)));
     track('inventory_sales_saved', { drinks: sales.length });
   }

@@ -39,8 +39,12 @@ export function supabaseRef(): string | null {
 /** The Supabase project ref from .env.local, or null when accounts aren't configured. */
 export const ref = supabaseRef();
 
-/** Puts a fake signed-in session into the browser (no real inbox needed). */
-export async function signInAs(page: Page, email: string) {
+/**
+ * Puts a fake signed-in session into the browser (no real inbox needed). The account has already
+ * said it runs a bar (manager), unless `role` says otherwise (null: not asked yet).
+ */
+export async function signInAs(page: Page, email: string, opts: { role?: 'manager' | 'bartender' | null } = {}) {
+  const role = opts.role === undefined ? 'manager' : opts.role;
   const session = {
     access_token: 'test-access-token',
     refresh_token: 'test-refresh-token',
@@ -53,7 +57,7 @@ export async function signInAs(page: Page, email: string) {
       role: 'authenticated',
       email,
       app_metadata: { provider: 'email' },
-      user_metadata: {},
+      user_metadata: role ? { role } : {},
       created_at: new Date().toISOString(),
     },
   };
@@ -61,6 +65,52 @@ export async function signInAs(page: Page, email: string) {
     ([key, value]) => window.localStorage.setItem(key, value),
     [`sb-${ref}-auth-token`, JSON.stringify(session)],
   );
+  // One venue, already picked in this tab: tests start in the app, not on The Pass.
+  // A test about venues or The Pass routes venues itself (the newest route wins) and clears the pick.
+  await mockVenues(page, [{ ...TEST_VENUE }]);
+  await page.addInitScript(() => window.sessionStorage.setItem('shakewise:venue-picked', '1'));
+}
+
+/** Every table answers with no rows, except venues (left to the venue fake, so a signed-in page has its venue). */
+export async function mockEmptyTables(page: Page) {
+  await mockVenues(page, [{ ...TEST_VENUE }]);
+  await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) =>
+    r.request().url().includes('/rest/v1/venues') ? r.fallback() : r.fulfill({ json: [] }),
+  );
+}
+
+export const TEST_VENUE = {
+  id: '99999999-9999-4999-8999-999999999999',
+  name: 'Test Bar',
+  last_view: null as string | null,
+  last_active_at: null as string | null,
+  created_at: '2026-01-01T00:00:00Z',
+};
+
+/** A fake venues table: GET returns `venues`; adding, renaming, deleting and "last open" are kept in it. */
+export async function mockVenues(page: Page, venues: (typeof TEST_VENUE)[]) {
+  let next = 1;
+  await page.route(`https://${ref}.supabase.co/rest/v1/venues**`, async (route: Route) => {
+    const req = route.request();
+    const id = new URL(req.url()).searchParams.get('id')?.replace(/^eq\./, '');
+    if (req.method() === 'GET') return route.fulfill({ json: venues });
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as { name: string };
+      const venue = { ...TEST_VENUE, id: `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`, name: body.name, created_at: new Date().toISOString() };
+      venues.push(venue);
+      return route.fulfill({ status: 201, json: venue });
+    }
+    if (req.method() === 'PATCH') {
+      const v = venues.find((x) => x.id === id);
+      if (v) Object.assign(v, req.postDataJSON());
+      return route.fulfill({ status: 204 });
+    }
+    if (req.method() === 'DELETE') {
+      venues.splice(venues.findIndex((x) => x.id === id), 1);
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 204 });
+  });
 }
 
 /** A saved price-list row as the database returns it (beer and menu fields optional). */
@@ -186,4 +236,24 @@ export async function mockInventory(page: Page, rows: CountRow[], opts: { refuse
     }
     return route.continue();
   });
+}
+
+/**
+ * Answers Supabase's "update my account" (the manager / bartender choice) like the real one:
+ * the metadata sent is merged in and the user comes back. Returns what was sent.
+ */
+export async function mockUserUpdate(page: Page, email = 'owner@testbar.com', start: Record<string, unknown> = {}) {
+  const sent: Record<string, unknown>[] = [];
+  const metadata = { ...start };
+  await page.route(`https://${ref}.supabase.co/auth/v1/user**`, async (route: Route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as { data?: Record<string, unknown> };
+      sent.push(body.data ?? {});
+      Object.assign(metadata, body.data);
+    }
+    return route.fulfill({
+      json: { id: '00000000-0000-0000-0000-000000000001', aud: 'authenticated', role: 'authenticated', email, app_metadata: { provider: 'email' }, user_metadata: metadata, created_at: new Date().toISOString() },
+    });
+  });
+  return sent;
 }

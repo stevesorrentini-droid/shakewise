@@ -93,7 +93,7 @@ export function unitPriceOf(item: Pick<PriceItem, 'format' | 'cost' | 'size_ml' 
 const numOrNull = (v: unknown) => (v == null ? null : Number(v));
 
 /** Database row -> PriceItem (numbers come back as strings from numeric columns). */
-function toItem(row: Record<string, unknown>): PriceItem {
+export function toItem(row: Record<string, unknown>): PriceItem {
   return {
     id: String(row.id),
     name: String(row.name),
@@ -131,8 +131,9 @@ export function friendlyDbError(message: string): string {
   return message;
 }
 
-export async function listPriceItems(db: SupabaseClient): Promise<PriceItem[]> {
-  const { data, error } = await db.from('price_items').select(COLUMNS).order('type').order('name');
+/** One venue's bottles. */
+export async function listPriceItems(db: SupabaseClient, venueId: string): Promise<PriceItem[]> {
+  const { data, error } = await db.from('price_items').select(COLUMNS).eq('venue_id', venueId).order('type').order('name');
   if (error) throw new Error(friendlyDbError(error.message));
   return (data ?? []).map(toItem);
 }
@@ -171,13 +172,13 @@ export class RemovedElsewhereError extends Error {
   }
 }
 
-export async function savePriceItem(db: SupabaseClient, input: PriceItemInput): Promise<PriceItem> {
+export async function savePriceItem(db: SupabaseClient, input: PriceItemInput, venueId: string): Promise<PriceItem> {
   const problem = validatePriceItem(input);
   if (problem) throw new Error(problem);
   const { id, ...fields } = normalizePriceItem(input);
   const query = id
     ? db.from('price_items').update(fields).eq('id', id).select(COLUMNS).single()
-    : db.from('price_items').insert(fields).select(COLUMNS).single();
+    : db.from('price_items').insert({ ...fields, venue_id: venueId }).select(COLUMNS).single();
   const { data, error } = await query;
   // Updating a row that no longer exists returns no row ("PGRST116"): it was deleted on another device.
   if (error && id && error.code === 'PGRST116') throw new RemovedElsewhereError(input.name);
@@ -189,12 +190,12 @@ export async function savePriceItem(db: SupabaseClient, input: PriceItemInput): 
  * Adds bottles that already have ids (made before signing in), keeping those ids so cocktails
  * linked to them stay linked. A bottle already added (e.g. a retry) is skipped, not doubled.
  */
-export async function insertPriceItemsWithIds(db: SupabaseClient, items: PriceItem[]): Promise<PriceItem[]> {
+export async function insertPriceItemsWithIds(db: SupabaseClient, items: PriceItem[], venueId: string): Promise<PriceItem[]> {
   if (items.length === 0) return [];
   const rows = items.map((item) => {
     const problem = validatePriceItem(item);
     if (problem) throw new Error(`${item.name}: ${problem}`);
-    return normalizePriceItem(item);
+    return { ...normalizePriceItem(item), venue_id: venueId };
   });
   const { data, error } = await db
     .from('price_items')

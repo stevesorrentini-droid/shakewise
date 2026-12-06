@@ -97,12 +97,12 @@ test.describe('Saving a bottle that was deleted on another device', () => {
   const item: PriceItemInput = { id: 'bt', name: ' Buffalo Trace ', category: 'spirit', type: 'Bourbon', format: 'bottle', size_ml: 750, cost: 26.5, units_per_case: null };
 
   test('says plainly what happened instead of a database message', async () => {
-    const save = savePriceItem(goneDb('PGRST116'), item);
+    const save = savePriceItem(goneDb('PGRST116'), item, 'venue-1');
     await expect(save).rejects.toBeInstanceOf(RemovedElsewhereError);
     await expect(save).rejects.toThrow('Buffalo Trace was removed on another device, so your change wasn’t saved. Your list is up to date now.');
   });
 
   test('other database errors are not mistaken for it', async () => {
-    await expect(savePriceItem(goneDb('42501'), item)).rejects.not.toBeInstanceOf(RemovedElsewhereError);
+    await expect(savePriceItem(goneDb('42501'), item, 'venue-1')).rejects.not.toBeInstanceOf(RemovedElsewhereError);
   });
 });

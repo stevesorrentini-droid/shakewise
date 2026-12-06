@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { useAuth } from './AuthProvider';
+import { useVenue } from './VenueProvider';
 import { getSupabase } from '@/lib/supabase';
 import { track } from '@/lib/analytics';
 import {
   applyBillingPreviewParam,
   billingTurnedOn,
   planEndsAt,
+  isProStatus,
   planFor,
   PRO_PRICE_LABEL,
   TRIAL_NOTE,
@@ -15,9 +17,11 @@ import {
   trialEndsAt,
   upgradeLabel,
 } from '@/lib/billing';
+import { venueHeaders } from '@/lib/venues';
 
-type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null };
-type Loaded = { userId: string; sub: Sub | null; failed?: boolean };
+type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null; venue_id?: string | null };
+/** key: person and venue. sub: the open venue's. any: whether this person ever had one (the trial is once). */
+type Loaded = { key: string; sub: Sub | null; any: boolean; failed?: boolean };
 type Note = { tone: 'good' | 'bad' | 'muted'; text: string } | null;
 
 /** Reads ?checkout=success|cancelled once, then tidies the address bar. */
@@ -33,7 +37,7 @@ const RETURN_NOTES: Record<'success' | 'cancelled' | 'trial', Note> = {
 };
 
 /**
- * The signed-in account's plan. Shown only after sign-in (so it renders in the browser only).
+ * The open venue's plan. Shown only after sign-in (so it renders in the browser only).
  * Beta: everything is free. With billing on: Upgrade, or Pro with Manage billing.
  */
 export default function PlanBadge() {
@@ -50,6 +54,8 @@ export default function PlanBadge() {
   const [confirming, setConfirming] = useState(checkoutResult === 'success');
 
   const userId = session?.user.id ?? null;
+  const venueId = useVenue().venue?.id ?? null;
+  const key = userId && venueId ? `${userId}:${venueId}` : null;
   const token = session?.access_token ?? null;
 
   // Report the return from Stripe once, and remove ?checkout= so a refresh doesn't repeat the message.
@@ -65,23 +71,26 @@ export default function PlanBadge() {
   // to tell us, so keep checking briefly until Pro shows up.
   useEffect(() => {
     const db = getSupabase();
-    if (!billingOn || !db || !userId) return;
+    if (!billingOn || !db || !userId || !key) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let tries = checkoutResult === 'success' ? 8 : 1;
 
     async function load() {
       // select('*') keeps working while a new column is still being added to the database.
-      const { data, error } = await db!.from('subscriptions').select('*').eq('user_id', userId!).limit(1);
+      const { data, error } = await db!.from('subscriptions').select('*').eq('user_id', userId!);
       if (cancelled) return;
       if (error) {
         // Don't guess: someone who already pays must never be shown "Upgrade" because of a hiccup.
-        setLoaded({ userId: userId!, sub: null, failed: true });
+        setLoaded({ key: key!, sub: null, any: true, failed: true });
         setConfirming(false);
         return;
       }
-      const sub = (data?.[0] as Sub | undefined) ?? null;
-      setLoaded({ userId: userId!, sub });
+      // Pro is per venue: this venue's live subscription, else its latest one.
+      const all = (data ?? []) as Sub[];
+      const mine = all.filter((s) => s.venue_id === venueId);
+      const sub = mine.find((s) => isProStatus(s.status)) ?? mine[0] ?? null;
+      setLoaded({ key: key!, sub, any: all.length > 0 });
       tries -= 1;
       const isPro = planFor(true, sub?.status) === 'pro';
       if (isPro && checkoutResult === 'success' && sub?.status === 'trialing') setNote(RETURN_NOTES.trial);
@@ -99,14 +108,14 @@ export default function PlanBadge() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [billingOn, userId, checkoutResult]);
+  }, [billingOn, userId, venueId, key, checkoutResult]);
 
   async function goTo(endpoint: '/api/billing/checkout' | '/api/billing/portal') {
     if (!token) return;
     setBusy(true);
     setNote(null);
     try {
-      const res = await fetch(endpoint, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(endpoint, { method: 'POST', headers: { Authorization: `Bearer ${token}`, ...venueHeaders() } });
       const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
       if (!res.ok || !body.url) throw new Error(body.error ?? 'Something went wrong. Try again.');
       window.location.assign(body.url);
@@ -133,7 +142,7 @@ export default function PlanBadge() {
     );
   }
 
-  const current = loaded && loaded.userId === userId ? loaded : null;
+  const current = loaded && loaded.key === key ? loaded : null;
   if (!current) return noteLine || null;
   if (current.failed) {
     return (
@@ -145,7 +154,7 @@ export default function PlanBadge() {
   const plan = planFor(true, current.sub?.status);
   if (plan !== 'pro' && confirming) return noteLine;
   // Never had a subscription: the button offers the free trial.
-  const trial = trialEligible(current.sub);
+  const trial = trialEligible(current.any ? { status: 'had' } : null, !current.failed);
 
   if (plan === 'pro') {
     const endsAt = current.sub ? planEndsAt(current.sub) : null;

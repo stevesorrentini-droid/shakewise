@@ -76,6 +76,12 @@ type Events = {
   batch_created: { from: 'cocktail' | 'batches_tab'; signed_in: boolean };
   batch_deleted: Record<string, never>;
   batch_sheet_downloaded: { batches: number };
+  /** The Pass: every venue at a glance after signing in. */
+  the_pass_viewed: { venues: number };
+  venue_opened: { from: 'the_pass'; venues: number };
+  venue_added: { venues: number };
+  /** Manager or bartender: asked once after the first sign-in, changeable from the account bar. */
+  role_chosen: { role: 'manager' | 'bartender'; from: 'first_sign_in' | 'account' };
   batch_sheet_locked: { reason: 'signed_out' | 'not_pro' };
   sign_in_provider_clicked: { provider: 'google' | 'apple'; from: SignInSource };
   arrival_hero_shown: { from: 'instagram' };

@@ -65,6 +65,11 @@ test.describe('Plan rules', () => {
     expect(planFor(true, null)).toBe('free');
   });
 
+  test('a subscription made for a venue is saved against it; one from before venues keeps its saved venue', () => {
+    expect(subscriptionRowFrom(sub({ metadata: { user_id: USER, venue_id: 'venue-2' } }), USER).venue_id).toBe('venue-2');
+    expect(subscriptionRowFrom(sub(), USER)).not.toHaveProperty('venue_id');
+  });
+
   test('a Stripe subscription becomes a database row', () => {
     expect(subscriptionRowFrom(sub(), USER)).toEqual({
       user_id: USER,
@@ -183,6 +188,7 @@ test.describe('Free trial', () => {
   const base = {
     priceId: 'price_test',
     userId: USER,
+    venueId: 'venue-1',
     email: 'owner@testbar.com',
     existingCustomerId: null,
     origin: 'https://www.shakewise.app',
@@ -198,6 +204,8 @@ test.describe('Free trial', () => {
     expect(p.payment_method_collection).toBe('always');
     expect(p.subscription_data?.trial_settings?.end_behavior?.missing_payment_method).toBe('cancel');
     expect(p.subscription_data?.metadata?.user_id).toBe(USER);
+    // Pro is per venue: the webhook saves it against this one.
+    expect(p.subscription_data?.metadata?.venue_id).toBe('venue-1');
     expect(p.customer_email).toBe('owner@testbar.com');
     expect(p.line_items).toEqual([{ price: 'price_test', quantity: 1 }]);
     expect(p.success_url).toBe('https://www.shakewise.app/?checkout=success');

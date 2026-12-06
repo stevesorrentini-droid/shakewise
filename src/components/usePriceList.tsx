@@ -16,6 +16,7 @@ import {
 } from '@/lib/price-list';
 import { track } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
+import { useVenue } from './VenueProvider';
 import { loadUnsavedBottles, movedNotice, storeUnsavedBottles, toUnsavedBottle } from '@/lib/unsaved-bottles';
 
 interface PriceListState {
@@ -73,11 +74,15 @@ export function usePriceList(): PriceListState {
 export function PriceListProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
-  // save/remove read who's signed in at the moment they run.
+  // Signed in, the list is one venue's. This provider is remade when the venue changes.
+  const venueId = useVenue().venue?.id ?? null;
+  // save/remove read who's signed in, and which venue, at the moment they run.
   const userIdRef = useRef(userId);
+  const venueIdRef = useRef(venueId);
   useEffect(() => {
     userIdRef.current = userId;
-  }, [userId]);
+    venueIdRef.current = venueId;
+  }, [userId, venueId]);
   const [items, setItems] = useState<PriceItem[]>([]);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,27 +116,37 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const db = getSupabase();
-    if (!db || !userId) return;
+    if (!db || !userId || !venueId) return;
     let cancelled = false;
     (async () => {
       try {
-        let rows = await listPriceItems(db);
+        let rows = await listPriceItems(db, venueId);
         // Just signed in with bottles from before: signing in is what saves them.
         const waiting = unsavedRef.current;
         if (waiting.length > 0) {
+          // Claimed by this load, so a second load running alongside (React runs effects twice
+          // in development; a venue opening mounts this fresh) doesn't move them again.
+          unsavedRef.current = [];
           const fresh = waiting.filter((b) => !findDuplicate({ ...b, id: undefined }, rows));
-          const moved = await insertPriceItemsWithIds(db, fresh);
+          let moved: PriceItem[];
+          try {
+            moved = await insertPriceItemsWithIds(db, fresh, venueId);
+          } catch (e) {
+            unsavedRef.current = waiting;
+            throw e;
+          }
           keepUnsaved([]);
           rows = [...rows, ...moved];
           tellOtherTabs();
-          if (!cancelled) {
-            setNotice(movedNotice(moved.length, waiting.length - fresh.length));
-          }
+          // Said even if a newer load took over: the move happened, and only this load knows it.
+          setNotice(movedNotice(moved.length, waiting.length - fresh.length));
           track('unsaved_bottles_moved', { count: moved.length, skipped: waiting.length - fresh.length });
+          // The newer load may have read the list before these went in.
+          if (cancelled) setReload((n) => n + 1);
         }
         if (cancelled) return;
         setItems(rows);
-        setLoadedFor(userId);
+        setLoadedFor(`${userId}:${venueId}`);
         setError(null);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load your prices.');
@@ -140,7 +155,7 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId, reload, keepUnsaved]);
+  }, [userId, venueId, reload, keepUnsaved]);
 
   // The latest list, for the duplicate check (save itself never changes identity).
   const itemsRef = useRef<PriceItem[]>([]);
@@ -161,12 +176,13 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
       return bottle;
     }
     const db = getSupabase();
-    if (!db) throw new Error('Accounts are not available right now.');
+    const venueAtSave = venueIdRef.current;
+    if (!db || !venueAtSave) throw new Error('Accounts are not available right now.');
     const duplicate = findDuplicate(input, itemsRef.current);
     if (duplicate) throw new Error(duplicateMessage(duplicate));
     let saved: PriceItem;
     try {
-      saved = await savePriceItem(db, input);
+      saved = await savePriceItem(db, input, venueAtSave);
     } catch (e) {
       if (e instanceof RemovedElsewhereError) {
         setNotice(e.message);
@@ -194,19 +210,19 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PriceListState>(() => {
     // Only show rows that belong to whoever is signed in right now; signed out, this tab's bottles.
-    const visible = userId ? (loadedFor === userId ? items : []) : hydrated ? unsaved : [];
+    const visible = userId ? (loadedFor === `${userId}:${venueId}` ? items : []) : hydrated ? unsaved : [];
     return {
       signedIn: Boolean(userId),
       unsaved: !userId,
       items: visible,
-      loading: Boolean(userId) && loadedFor !== userId && !error,
+      loading: Boolean(userId) && loadedFor !== `${userId}:${venueId}` && !error,
       error,
       notice: userId ? notice : null,
       dismissNotice: () => setNotice(null),
       save,
       remove,
     };
-  }, [userId, loadedFor, items, unsaved, hydrated, error, notice, save, remove]);
+  }, [userId, venueId, loadedFor, items, unsaved, hydrated, error, notice, save, remove]);
 
   return <PriceListContext.Provider value={value}>{children}</PriceListContext.Provider>;
 }

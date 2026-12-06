@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockPriceItems, openApp, ref, signInAs } from './helpers';
+import { TEST_VENUE, mockPriceItems, openApp, ref, signInAs } from './helpers';
 
 /**
  * Try it with a sample: Scan an invoice and Import bottle list can be tried on a built-in sample
@@ -7,7 +7,7 @@ import { mockPriceItems, openApp, ref, signInAs } from './helpers';
  * The sample never calls the AI and never saves anything.
  */
 
-const SUBSCRIPTION = [{ user_id: '00000000-0000-0000-0000-000000000001', status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }];
+const SUBSCRIPTION = [{ user_id: '00000000-0000-0000-0000-000000000001', venue_id: TEST_VENUE.id, status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }];
 
 /** Every request that would read a file with the AI or write to the database. */
 function watchCalls(page: Page): string[] {

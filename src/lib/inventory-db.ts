@@ -30,7 +30,7 @@ function cleanSale(raw: Record<string, unknown>): SaleLine | null {
   return { key: raw.key, name: typeof raw.name === 'string' ? raw.name : '', sold: num(raw.sold) };
 }
 
-function toCount(row: Record<string, unknown>): InventoryCount {
+export function toCount(row: Record<string, unknown>): InventoryCount {
   const lines = Array.isArray(row.lines) ? row.lines : [];
   const sales = Array.isArray(row.sales) ? row.sales : [];
   return {
@@ -50,18 +50,27 @@ function dbError(message: string, code?: string): Error {
 }
 
 /** The latest counts first. */
-export async function listCounts(db: SupabaseClient, limit = 60): Promise<InventoryCount[]> {
-  const { data, error } = await db.from('inventory_counts').select('*').order('counted_at', { ascending: false }).limit(limit);
+export async function listCounts(db: SupabaseClient, venueId: string, limit = 60): Promise<InventoryCount[]> {
+  const { data, error } = await db
+    .from('inventory_counts')
+    .select('*')
+    .eq('venue_id', venueId)
+    .order('counted_at', { ascending: false })
+    .limit(limit);
   if (error) throw dbError(error.message, error.code);
   return (data ?? []).map(toCount);
 }
 
 /** Adds a count (no id yet) or updates one. Returns it as saved. */
-export async function saveCount(db: SupabaseClient, count: Omit<InventoryCount, 'id'> & { id?: string }): Promise<InventoryCount> {
+export async function saveCount(
+  db: SupabaseClient,
+  count: Omit<InventoryCount, 'id'> & { id?: string },
+  venueId: string,
+): Promise<InventoryCount> {
   const fields = { counted_at: count.countedAt, note: count.note.slice(0, 500), lines: count.lines, sales: count.sales };
   const query = count.id
     ? db.from('inventory_counts').update(fields).eq('id', count.id).select('*').single()
-    : db.from('inventory_counts').insert(fields).select('*').single();
+    : db.from('inventory_counts').insert({ ...fields, venue_id: venueId }).select('*').single();
   const { data, error } = await query;
   if (error) throw dbError(error.message, error.code);
   return toCount(data);

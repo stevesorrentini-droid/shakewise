@@ -4,36 +4,42 @@ import ArrivalHero from '@/components/ArrivalHero';
 import { AuthProvider } from '@/components/AuthProvider';
 import Calculator from '@/components/Calculator';
 import { PriceListProvider } from '@/components/usePriceList';
+import VenueGate from '@/components/VenueGate';
+import { VenueProvider } from '@/components/VenueProvider';
 
 export default function Home() {
   return (
     <AuthProvider>
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-5 py-10 sm:px-8">
-        <ArrivalHero />
-        <header className="arrival-replaced flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex flex-col gap-2">
-            <span className="text-xs uppercase tracking-[0.3em] text-brass">Free beverage calculator</span>
-            <h1 className="font-serif text-5xl text-cream sm:text-6xl">Shakewise</h1>
-            <p className="max-w-xl text-muted">
-              Cost any pour, see your cost %, and get the price that hits your target. No login needed.
-            </p>
+      <VenueProvider>
+        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-5 py-10 sm:px-8">
+          <ArrivalHero />
+          <header className="arrival-replaced flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex flex-col gap-2">
+              <span className="text-xs uppercase tracking-[0.3em] text-brass">Free beverage calculator</span>
+              <h1 className="font-serif text-5xl text-cream sm:text-6xl">Shakewise</h1>
+              <p className="max-w-xl text-muted">
+                Cost any pour, see your cost %, and get the price that hits your target. No login needed.
+              </p>
+            </div>
+            <AccountBar />
+          </header>
+
+          <div className="arrival-replaced">
+            <VenueGate>
+              <PriceListProvider>
+                <Calculator />
+              </PriceListProvider>
+            </VenueGate>
           </div>
-          <AccountBar />
-        </header>
 
-        <div className="arrival-replaced">
-          <PriceListProvider>
-            <Calculator />
-          </PriceListProvider>
-        </div>
-
-        <footer className="mt-auto border-t border-line pt-6 text-xs text-muted/70">
-          Example prices are for illustration only. Enter your own invoice prices for real numbers.{' '}
-          <Link href="/privacy" className="inline-flex min-h-6 items-center underline" data-testid="privacy-link">
-            Privacy
-          </Link>
-        </footer>
-      </main>
+          <footer className="mt-auto border-t border-line pt-6 text-xs text-muted/70">
+            Example prices are for illustration only. Enter your own invoice prices for real numbers.{' '}
+            <Link href="/privacy" className="inline-flex min-h-6 items-center underline" data-testid="privacy-link">
+              Privacy
+            </Link>
+          </footer>
+        </main>
+      </VenueProvider>
     </AuthProvider>
   );
 }

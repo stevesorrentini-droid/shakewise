@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockInventory, mockPriceItems, openApp, ref, signInAs, type CountRow, type Row } from './helpers';
+import { mockEmptyTables, TEST_VENUE, mockInventory, mockPriceItems, openApp, ref, signInAs, type CountRow, type Row } from './helpers';
 
 /**
  * Inventory (a Pro feature): count the bar, see what it's worth, get an order list, and compare
@@ -28,7 +28,7 @@ test.describe('Inventory', () => {
   test.skip(!ref, 'Supabase is not configured in .env.local');
 
   test('signed out: count a demo bar right away, and the email comes at Save', async ({ page }) => {
-    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await mockEmptyTables(page);
     let aiCalls = 0;
     await page.route('**/api/inventory/voice', (r) => {
       aiCalls++;
@@ -88,7 +88,7 @@ test.describe('Inventory', () => {
 
   test('count the demo signed out, sign in to an empty account, and keep the demo bar with that count', async ({ page }) => {
     // Signed out: the demo, counted by voice.
-    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await mockEmptyTables(page);
     await openApp(page);
     await page.getByTestId('view-inventory').click();
     await page.getByTestId('voice-transcript').fill("Tito's three and a half. Campari two. Miller Lite two cases and six.");
@@ -253,7 +253,7 @@ test.describe('Finding the POS sales upload', () => {
   });
 
   test('signed out, the toolbar button opens a sales card with the sign-in, in view (it used to only switch screens, which looked like nothing happened)', async ({ page }) => {
-    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await mockEmptyTables(page);
     await openApp(page);
     await page.getByTestId('sales-open').click();
     await expect(page.getByTestId('inventory-demo')).toBeVisible();
@@ -270,7 +270,7 @@ test.describe('Finding the POS sales upload', () => {
   });
 
   test('signed out, opening Inventory itself shows the demo without the sales card', async ({ page }) => {
-    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await mockEmptyTables(page);
     await openApp(page);
     await page.getByTestId('view-inventory').click();
     await expect(page.getByTestId('inventory-demo')).toBeVisible();
@@ -299,12 +299,12 @@ test.describe('Inventory once billing is on', () => {
   });
 
   test('Pro ended: Upgrade, with no second trial', async ({ page }) => {
-    await withBilling(page, [{ user_id: '00000000-0000-0000-0000-000000000001', status: 'canceled', cancel_at_period_end: false, current_period_end: null, cancel_at: null }]);
+    await withBilling(page, [{ user_id: '00000000-0000-0000-0000-000000000001', venue_id: TEST_VENUE.id, status: 'canceled', cancel_at_period_end: false, current_period_end: null, cancel_at: null }]);
     await expect(page.getByTestId('inventory-upgrade')).toHaveText('Upgrade to Pro · $29/month per venue');
   });
 
   test('with Pro: counting works', async ({ page }) => {
-    await withBilling(page, [{ user_id: '00000000-0000-0000-0000-000000000001', status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }]);
+    await withBilling(page, [{ user_id: '00000000-0000-0000-0000-000000000001', venue_id: TEST_VENUE.id, status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }]);
     await expect(page.getByTestId('inventory-plan')).toHaveText('Pro');
     await expect(page.getByTestId('inventory-start')).toBeVisible();
   });

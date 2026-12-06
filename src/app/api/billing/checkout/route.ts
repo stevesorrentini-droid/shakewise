@@ -1,7 +1,8 @@
 import { checkoutParams, isProStatus } from '@/lib/billing';
 import { errorResponse, getAdminDb, getStripe, NOT_SET_UP, siteOrigin, userFromRequest } from '@/lib/server/stripe';
+import { venueFor } from '@/lib/server/venue';
 
-/** Starts a Stripe Checkout for Shakewise Pro and returns its URL. */
+/** Starts a Stripe Checkout for Shakewise Pro, for the open venue, and returns its URL. */
 export async function POST(req: Request) {
   const stripe = getStripe();
   const db = getAdminDb();
@@ -11,12 +12,14 @@ export async function POST(req: Request) {
   const user = await userFromRequest(req, db);
   if (!user) return errorResponse(401, 'Sign in first, then try again.');
 
-  const { data: existing } = await db
-    .from('subscriptions')
-    .select('stripe_customer_id, status')
-    .eq('user_id', user.id)
-    .maybeSingle();
-  if (existing && isProStatus(existing.status)) return errorResponse(409, "You're already on Shakewise Pro.");
+  const venueId = await venueFor(req, db, user.id);
+  if (!venueId) return errorResponse(400, 'Pick a venue first, then try again.');
+
+  // Every subscription this person has had: Pro is per venue, the free trial is once per person,
+  // and one Stripe customer pays for all their venues.
+  const { data } = await db.from('subscriptions').select('stripe_customer_id, status, venue_id').eq('user_id', user.id);
+  const subs = (data ?? []) as { stripe_customer_id: string; status: string; venue_id: string | null }[];
+  if (subs.some((s) => s.venue_id === venueId && isProStatus(s.status))) return errorResponse(409, 'This venue is already on Shakewise Pro.');
 
   const origin = siteOrigin(req);
   try {
@@ -25,9 +28,10 @@ export async function POST(req: Request) {
       checkoutParams({
         priceId,
         userId: user.id,
+        venueId,
         email: user.email,
-        existingCustomerId: existing?.stripe_customer_id,
-        hadSubscription: Boolean(existing),
+        existingCustomerId: subs[0]?.stripe_customer_id,
+        hadSubscription: subs.length > 0,
         origin,
       }),
     );

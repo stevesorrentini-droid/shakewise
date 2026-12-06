@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from './AuthProvider';
 import PlanBadge from './PlanBadge';
 import SignInForm from './SignInForm';
+import { useRole } from './useRole';
 import { applyBillingPreviewParam } from '@/lib/billing';
 import { applySignInPreviewParam } from '@/lib/sign-in-providers';
 
@@ -39,6 +40,7 @@ export default function AccountBar() {
             </button>
           </p>
         )}
+        <RoleSwitch />
         <PlanBadge />
       </div>
     );
@@ -58,4 +60,43 @@ export default function AccountBar() {
   }
 
   return <SignInForm from="header" autoFocus={signInOpen} />;
+}
+
+/** Manager or bartender, chosen after the first sign-in; switched here any time. */
+function RoleSwitch() {
+  const { role, choose } = useRole();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!role) return null;
+  const next = role === 'bartender' ? 'manager' : 'bartender';
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted" data-testid="role-switch">
+      <span data-testid="role-current">{role === 'bartender' ? 'Bartender view' : 'Manager view'}</span>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await choose(next, 'account');
+          } catch (e) {
+            setError(e instanceof Error ? e.message : 'Could not switch. Try again.');
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className="-my-1 min-h-6 py-1 text-brass hover:underline disabled:opacity-50"
+        data-testid="role-switch-button"
+      >
+        {busy ? 'Switching…' : next === 'manager' ? 'Run a bar? Switch to manager view' : 'Just you? Switch to bartender view'}
+      </button>
+      {error && (
+        <span className="text-bad" role="alert">
+          {error}
+        </span>
+      )}
+    </p>
+  );
 }

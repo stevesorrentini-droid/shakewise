@@ -37,6 +37,8 @@ import SignInForm from './SignInForm';
 import { usePlanInfo } from './usePlan';
 import { upgradeLabel } from '@/lib/billing';
 import { usePriceList } from './usePriceList';
+import { useVenue } from './VenueProvider';
+import { venueHeaders } from '@/lib/venues';
 import { sampleFor, sampleSummaryText, type Sample, type SampleLine } from '@/lib/sample-invoice';
 
 type Mode = 'invoice' | 'import';
@@ -166,6 +168,7 @@ async function prepareFile(file: File, mode: Mode): Promise<{ blob: Blob; name: 
  */
 export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose: () => void; mode?: Mode }) {
   const { session, enabled } = useAuth();
+  const venueId = useVenue().venue?.id ?? null;
   const priceList = usePriceList();
   const { plan, trial } = usePlanInfo();
   const copy = COPY[mode];
@@ -235,7 +238,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     try {
       const res = await fetch(copy.endpoint, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${session?.access_token ?? ''}` },
+        headers: { Authorization: `Bearer ${session?.access_token ?? ''}`, ...venueHeaders() },
         body: form,
       });
       const body = (await res.json().catch(() => ({}))) as InvoiceRead & ReadExtras & { error?: string };
@@ -377,9 +380,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   /** Logs what arrived, so Received fills in on the next count. A failure never undoes the save. */
   async function logDeliveries(deliveries: { priceItemId: string; units: number; vendor: string }[]) {
     const db = getSupabase();
-    if (deliveries.length === 0 || !db || plan === 'free') return { delivered: 0, deliveryError: null };
+    if (deliveries.length === 0 || !db || !venueId || plan === 'free') return { delivered: 0, deliveryError: null };
     try {
-      await recordDeliveries(db, deliveries);
+      await recordDeliveries(db, deliveries, venueId);
       track('deliveries_logged', { items: deliveries.length });
       return { delivered: deliveries.length, deliveryError: null };
     } catch (e) {
@@ -395,7 +398,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     if (updated.length === 0) return { report: null, cocktails: [] };
     try {
       const db = getSupabase();
-      const cocktails = db && session ? withoutExample(await listAccountCocktails(db)) : [];
+      const cocktails = db && session && venueId ? withoutExample(await listAccountCocktails(db, venueId)) : [];
       return { report: priceRiseReport(before, applyUpdates(before, updated), cocktails), cocktails };
     } catch {
       return { report: priceRiseReport(before, applyUpdates(before, updated), []), cocktails: [] };

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { track } from '@/lib/analytics';
 import { amountLabel, cleanVoiceRead, voiceTotals, type VoiceItem, type VoiceLine, type VoiceTotal } from '@/lib/voice-count';
 import { useAuth } from './AuthProvider';
+import { venueHeaders } from '@/lib/venues';
 
 /** The browser's speech-to-text, where it has one (Safari and Chrome; not Firefox). */
 interface Recognition {
@@ -148,7 +149,7 @@ export default function VoiceCount({
     try {
       const res = await fetch('/api/inventory/voice', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}`, ...venueHeaders() },
         body: JSON.stringify({ transcript: text }),
       });
       const body = (await res.json().catch(() => ({}))) as { lines?: unknown; error?: string };

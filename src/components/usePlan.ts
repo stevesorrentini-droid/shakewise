@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { billingTurnedOn, planFor, trialEligible, type Plan } from '@/lib/billing';
+import { billingTurnedOn, isProStatus, planFor, trialEligible, type Plan } from '@/lib/billing';
 import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
+import { useVenue } from './VenueProvider';
 
 const noSubscription = () => () => {};
 
@@ -13,8 +14,16 @@ export type PlanInfo = {
   trial: boolean;
 };
 
+type Sub = { status?: string; venue_id?: string | null };
+
+/** The open venue's plan: Pro if any of its subscriptions is live. The trial is once per person. */
+export function venuePlan(rows: Sub[], venueId: string | null): { status: string | null; hasRow: boolean } {
+  const mine = rows.filter((r) => r.venue_id === venueId);
+  return { status: (mine.find((r) => isProStatus(r.status)) ?? mine[0])?.status ?? null, hasRow: rows.length > 0 };
+}
+
 /**
- * The signed-in account's plan, for locking Pro features:
+ * The open venue's plan, for locking Pro features:
  * 'beta' (billing off: everything free), 'pro', 'free', or 'loading' while it's checked.
  * Null when signed out.
  */
@@ -25,35 +34,35 @@ export function usePlan(): Plan | 'loading' | null {
 /** The plan, plus whether an Upgrade button should offer the free trial. */
 export function usePlanInfo(): PlanInfo {
   const { session } = useAuth();
+  const venueId = useVenue().venue?.id ?? null;
   const userId = session?.user.id ?? null;
+  const key = userId && venueId ? `${userId}:${venueId}` : null;
   // Billing on/off comes from the build and this browser's preview switch: only known in the browser.
   const billingOn = useSyncExternalStore(noSubscription, billingTurnedOn, () => false);
-  const [loaded, setLoaded] = useState<{ userId: string; status: string | null; hasRow: boolean; failed: boolean } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; status: string | null; hasRow: boolean; failed: boolean } | null>(null);
 
   useEffect(() => {
     const db = getSupabase();
-    if (!billingOn || !db || !userId) return;
+    if (!billingOn || !db || !userId || !key) return;
     let cancelled = false;
     void db
       .from('subscriptions')
       .select('*')
       .eq('user_id', userId)
-      .limit(1)
       .then(({ data, error }) => {
         if (cancelled) return;
         // A failed check never locks someone out who may be paying: the database still guards saving.
-        const row = data?.[0] as { status?: string } | undefined;
-        const status = error ? 'active' : (row?.status ?? null);
-        setLoaded({ userId, status, hasRow: Boolean(row), failed: Boolean(error) });
+        const found = venuePlan((data ?? []) as Sub[], venueId);
+        setLoaded({ key, status: error ? 'active' : found.status, hasRow: found.hasRow, failed: Boolean(error) });
       });
     return () => {
       cancelled = true;
     };
-  }, [billingOn, userId]);
+  }, [billingOn, userId, venueId, key]);
 
   if (!userId) return { plan: null, trial: false };
   if (!billingOn) return { plan: 'beta', trial: false };
-  if (!loaded || loaded.userId !== userId) return { plan: 'loading', trial: false };
+  if (!loaded || loaded.key !== key) return { plan: 'loading', trial: false };
   return {
     plan: planFor(true, loaded.status),
     trial: trialEligible(loaded.hasRow ? { status: loaded.status } : null, !loaded.failed),

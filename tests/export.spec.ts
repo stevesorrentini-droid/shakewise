@@ -1,7 +1,7 @@
 import { test, expect, type Download, type Page } from '@playwright/test';
 import { readFile } from 'fs/promises';
 import readExcelFile from 'read-excel-file/node';
-import { mockInventory, mockPriceItems, openApp, ref, signInAs, type CountRow, type Row } from './helpers';
+import { mockEmptyTables, TEST_VENUE, mockInventory, mockPriceItems, openApp, ref, signInAs, type CountRow, type Row } from './helpers';
 
 /** Downloading inventory and the menu as PDF or Excel: a Pro feature, free during the beta. */
 
@@ -82,7 +82,7 @@ test.describe('Exports', () => {
   });
 
   test('signed out: the buttons ask you to sign in, and nothing downloads', async ({ page }) => {
-    await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) => r.fulfill({ json: [] }));
+    await mockEmptyTables(page);
     await openApp(page);
     await page.getByTestId('tab-menu').click();
     let downloaded = false;
@@ -113,7 +113,7 @@ test.describe('Exports', () => {
   test('billing on, with Pro: downloads work', async ({ page }) => {
     await setUp(page, {
       billing: true,
-      subscription: [{ user_id: '00000000-0000-0000-0000-000000000001', status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }],
+      subscription: [{ user_id: '00000000-0000-0000-0000-000000000001', venue_id: TEST_VENUE.id, status: 'active', cancel_at_period_end: false, current_period_end: null, cancel_at: null }],
     });
     await page.getByTestId('tab-menu').click();
     const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-menu').getByTestId('export-pdf').click()]);

@@ -219,16 +219,18 @@ export function fromCocktailRow(r: CocktailRow): SavedCocktail {
 
 const COLUMNS = 'id, name, ingredients, sell_price, target_pct, spec, batch, batch_plans';
 
-export async function listAccountCocktails(db: SupabaseClient): Promise<SavedCocktail[]> {
-  const { data, error } = await db.from('cocktails').select(COLUMNS).order('created_at');
+/** One venue's cocktails and house-made recipes. */
+export async function listAccountCocktails(db: SupabaseClient, venueId: string): Promise<SavedCocktail[]> {
+  const { data, error } = await db.from('cocktails').select(COLUMNS).eq('venue_id', venueId).order('created_at');
   if (error) throw new Error(friendlyDbError(error.message));
   return (data ?? []).map((r) => fromCocktailRow(r as CocktailRow));
 }
 
 /** Adds or updates cocktails (matched by id). */
-export async function saveAccountCocktails(db: SupabaseClient, list: SavedCocktail[]): Promise<void> {
+export async function saveAccountCocktails(db: SupabaseClient, list: SavedCocktail[], venueId: string): Promise<void> {
   if (list.length === 0) return;
-  const { error } = await db.from('cocktails').upsert(list.map(toCocktailRow), { onConflict: 'id' });
+  const rows = list.map((c) => ({ ...toCocktailRow(c), venue_id: venueId }));
+  const { error } = await db.from('cocktails').upsert(rows, { onConflict: 'id' });
   if (error) throw new Error(friendlyDbError(error.message));
 }
 

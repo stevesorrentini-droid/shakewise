@@ -1,4 +1,5 @@
 import type { ReportLineInput } from './menu-report';
+import { venueHeaders } from '@/lib/venues';
 
 /**
  * A menu report asked for before signing in. The sign-in link usually opens in a new tab, so
@@ -44,7 +45,7 @@ export async function sendMenuReport(accessToken: string, lines: ReportLineInput
   try {
     res = await fetch('/api/report/menu', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', ...venueHeaders() },
       body: JSON.stringify({ lines }),
     });
   } catch {

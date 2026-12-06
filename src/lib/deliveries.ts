@@ -28,20 +28,21 @@ export function unitsText(units: number): string {
   return String(Math.round(units * 10000) / 10000);
 }
 
-export async function recordDeliveries(db: SupabaseClient, deliveries: Omit<Delivery, 'receivedAt'>[]): Promise<void> {
+export async function recordDeliveries(db: SupabaseClient, deliveries: Omit<Delivery, 'receivedAt'>[], venueId: string): Promise<void> {
   const rows = deliveries
     .filter((d) => d.units > 0)
-    .map((d) => ({ price_item_id: d.priceItemId, units: d.units, vendor: d.vendor.slice(0, 120) }));
+    .map((d) => ({ price_item_id: d.priceItemId, units: d.units, vendor: d.vendor.slice(0, 120), venue_id: venueId }));
   if (rows.length === 0) return;
   const { error } = await db.from('deliveries').insert(rows);
   if (error) throw new Error(friendlyDbError(error.message));
 }
 
 /** Everything delivered after a moment (the last count), oldest first. */
-export async function listDeliveriesSince(db: SupabaseClient, sinceIso: string): Promise<Delivery[]> {
+export async function listDeliveriesSince(db: SupabaseClient, sinceIso: string, venueId: string): Promise<Delivery[]> {
   const { data, error } = await db
     .from('deliveries')
     .select('price_item_id, units, vendor, received_at')
+    .eq('venue_id', venueId)
     .gt('received_at', sinceIso)
     .order('received_at')
     .limit(5000);
