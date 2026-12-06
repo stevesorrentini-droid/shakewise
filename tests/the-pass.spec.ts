@@ -125,6 +125,24 @@ test.describe('The Pass', () => {
     await expect(card(page, 'Rooftop').getByTestId('glance-sub')).toHaveText('$89.60 used · $420.00 sales · Nov 28 – Dec 5');
   });
 
+  test('two counts with nothing used between them say to count again, never "$0.00 used"', async ({ page }) => {
+    await twoVenues(page);
+    // Both counts on one day, the same bottles on the shelf.
+    const shelf = { itemId: 'bt-roof', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', format: 'bottle', sizeMl: 750, unitsPerCase: null, cost: 28, full: 4, partial: 0.5, received: 0 };
+    await page.route(`https://${ref}.supabase.co/rest/v1/inventory_counts**`, (r) =>
+      r.fulfill({
+        json: [
+          { id: 'c2', venue_id: ROOF.id, counted_at: '2026-12-02T18:00:00Z', note: '', lines: [shelf], sales: [] },
+          { id: 'c1', venue_id: ROOF.id, counted_at: '2026-12-02T15:00:00Z', note: '', lines: [shelf], sales: [] },
+        ],
+      }),
+    );
+    await openPass(page);
+    await expect(card(page, 'Rooftop').getByTestId('glance-cost')).toContainText('On the shelf');
+    await expect(card(page, 'Rooftop').getByTestId('glance-value')).toHaveText('$126.00');
+    await expect(card(page, 'Rooftop').getByTestId('glance-sub')).toHaveText('Nothing used between your last two counts (Dec 2). Count again in a few days to see your cost.');
+  });
+
   test('picking a venue opens it where it was left, with only its own data', async ({ page }) => {
     const { seen } = await twoVenues(page);
     await openPass(page);

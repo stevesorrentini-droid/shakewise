@@ -25,6 +25,8 @@ export type CostGlance =
   | { kind: 'pct'; pct: number; used: number; sales: number; from: string; to: string }
   /** Two counts but no sales yet: the $ that went out. */
   | { kind: 'used'; used: number; from: string; to: string }
+  /** Two counts with nothing used between them (often both on one day): what's on the shelf, and count again. */
+  | { kind: 'nothing-used'; value: number; from: string; to: string }
   /** One count: what's on the shelf. */
   | { kind: 'shelf'; value: number; at: string }
   | { kind: 'none' };
@@ -75,6 +77,8 @@ export function costGlance(data: VenueData): CostGlance {
   const items = new Map(data.items.map((i) => [i.id, i]));
   const sales = latest.sales.reduce((s, l) => s + Math.max(0, l.sold) * (priceOf(l.key, cocktails, items) ?? 0), 0);
   const span = { from: previous.countedAt, to: latest.countedAt };
+  // $0.00 used (or 0% cost) tells nobody anything: show the shelf, and when to count again.
+  if (used < 0.005) return { kind: 'nothing-used', value: countValue(latest.lines).total, ...span };
   return sales > 0 ? { kind: 'pct', pct: used / sales, used, sales, ...span } : { kind: 'used', used, ...span };
 }
 

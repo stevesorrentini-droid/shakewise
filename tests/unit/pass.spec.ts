@@ -76,6 +76,14 @@ test.describe('The Pass: each venue at a glance', () => {
     expect(costGlance(data())).toEqual({ kind: 'none' });
   });
 
+  test('two counts with nothing used between them (both on one day): the shelf and "count again", never $0.00 or 0%', () => {
+    const again = count('c2', '2026-11-28T18:00:00Z', line(4, 0.5), [{ key: 'cocktail:of', name: 'Old Fashioned', sold: 30 }]);
+    expect(costGlance(data({ counts: [again, first] }))).toEqual({ kind: 'nothing-used', value: 4.5 * 28, from: first.countedAt, to: again.countedAt });
+    // More on the shelf than before, with nothing delivered, still reads as nothing used.
+    const more = count('c2', '2026-12-05T12:00:00Z', line(5, 0));
+    expect(costGlance(data({ counts: [more, first] }))).toMatchObject({ kind: 'nothing-used', value: 5 * 28 });
+  });
+
   test('the glance follows what was open last', () => {
     const batched = { ...oldFashioned, batchPlans: [{ ...newPlan('p', []), containerMl: 1000, dilutionPct: 20 }] };
     expect(glanceFor(data({ counts: [first] }), 'spirits')).toMatchObject({ kind: 'cost', cost: { kind: 'shelf' } });

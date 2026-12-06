@@ -205,3 +205,11 @@ test.describe('Target cost % boundaries (1% to 99%, both included)', () => {
     expect(formatTarget(0.01)).toBe('1%');
   });
 });
+
+test('money over $999 gets a thousands comma, so $2,642.00 of sales reads as it should', () => {
+  expect(formatMoney(2642)).toBe('$2,642.00');
+  expect(formatMoney(1250.5)).toBe('$1,250.50');
+  expect(formatMoney(999.999)).toBe('$1,000.00');
+  expect(formatMoney(-1234.5)).toBe('−$1,234.50');
+  expect(formatMoney(27)).toBe('$27.00');
+});

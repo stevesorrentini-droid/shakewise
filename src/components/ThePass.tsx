@@ -243,6 +243,17 @@ function GlanceView({ glance }: { glance: Glance | null }) {
       />
     );
   }
+  if (c.kind === 'nothing-used') {
+    const when = shortDate(c.from) === shortDate(c.to) ? shortDate(c.to) : `${shortDate(c.from)} – ${shortDate(c.to)}`;
+    return (
+      <Big
+        label="On the shelf"
+        value={formatMoney(c.value)}
+        sub={`Nothing used between your last two counts (${when}). Count again in a few days to see your cost.`}
+        testId="glance-cost"
+      />
+    );
+  }
   if (c.kind === 'shelf') {
     return <Big label="On the shelf" value={formatMoney(c.value)} sub={`Counted ${shortDate(c.at)} · count again for beverage cost %`} testId="glance-cost" />;
   }
