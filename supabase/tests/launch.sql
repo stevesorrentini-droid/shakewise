@@ -6,7 +6,7 @@
 --
 --   createdb swtest4 && psql -d swtest4 -f supabase/tests/launch.sql
 --
--- Expected, in order: during_beta t; still_beta_before_date t; after_date_without_pro f;
+-- Expected, in order: server_grants t; during_beta t; still_beta_before_date t; after_date_without_pro f;
 -- with_code_first_venue t and with_code_second_venue t; user2_without_code f; user1_sees_codes 1
 -- and user2_sees_codes 0; an error for user 2 using a code from the browser, then
 -- user2_codes_after_trying 0; code_expired f;
@@ -46,6 +46,12 @@ insert into auth.users values
 \ir ../015_launch.sql
 -- Running it twice changes nothing.
 \ir ../015_launch.sql
+\ir ../016_launch_grants.sql
+
+-- The server's role can read and use what its routes need (the Pro code, welcome and feedback routes).
+select has_table_privilege('service_role', 'public.pro_codes', 'select, update')
+   and has_table_privilege('service_role', 'public.welcome_emails', 'select, insert, delete')
+   and has_table_privilege('service_role', 'public.feedback', 'select, insert') as server_grants;
 
 -- User 1 runs two bars.
 insert into public.venues (id, user_id, name) values ('33333333-3333-4333-8333-333333333333', '00000000-0000-0000-0000-000000000001', 'Rooftop');
