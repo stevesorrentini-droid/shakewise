@@ -4,6 +4,7 @@ import Link from 'next/link';
 export const metadata: Metadata = {
   title: 'Privacy · Shakewise',
   description: 'What Shakewise collects, why, who helps run it, and how to delete your account.',
+  alternates: { canonical: '/privacy' },
 };
 
 /** Who to write to about privacy. Also shown on Google's and Apple's sign-in screens. */

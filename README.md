@@ -47,12 +47,12 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## Testing
 
-**1,122 automated tests**, run with [Playwright](https://playwright.dev):
+**1,128 automated tests**, run with [Playwright](https://playwright.dev):
 
 | Layer | Count | What it covers |
 |---|---|---|
 | Unit tests | 321 | The costing engine (every category, unit conversions, rounding, bad inputs), the one number reader used by every field, price-list validation, cocktail save/load conversion, Menu check-up math (cost %, sorting, repricing gain), invoice cleanup and matching (sizes, case prices, AI replies), bottle-list import (Google link checks, spreadsheets to text, splitting long lists), billing rules, the free trial (who gets one, what Checkout is asked for), the Stripe webhook (including forged signatures), keeping sign-in tokens out of analytics, spotting in-app browsers (Instagram, Facebook, TikTok), voice counts (tenths, loose cans, a bottle said twice) the demo's in-browser count reader, who counts as arriving from Instagram (the before-paint script is checked against the same cases), the built-in sample invoice and bottle list (what they match, which drinks the rises push over target), batch math (equal parts in a 750 ml is 250 ml each; water, dashes, bottles needed, what's left for service), the batch sheet's amounts and steps, and The Pass's glances (beverage cost % between two counts: $89.60 used on $420 of sales is 21.3%) |
-| End-to-end tests | 267 × 3 browsers = 801 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
+| End-to-end tests | 269 × 3 browsers = 807 | Real user flows in **Chrome, Firefox and Safari (WebKit)** |
 | API tests | 7 × 3 browsers = 21 | The real payment, invoice, import, sales-report and report routes refuse signed-out requests and forged webhooks |
 | Live smoke test | 7 | The acceptance tests run against the production site after a deploy (`npm run test:live`) |
 | Database rules | 3 scripts | Run every migration on a local Postgres and act as two signed-in users: nobody sees another account's counts or deliveries, nobody can flip the Pro switch, once it's on only Pro can save, deliveries only go to your own bottles and disappear with them, every account gets a first venue, and nobody can put a bottle or a delivery into someone else's venue ([inventory](supabase/tests/inventory_lock.sql), [deliveries](supabase/tests/deliveries.sql), [venues](supabase/tests/venues.sql)) |

@@ -15,6 +15,9 @@ const cormorant = Cormorant_Garamond({
 });
 
 export const metadata: Metadata = {
+  // shakewise.app and shakewise.vercel.app serve the same pages: tell Google the www address is the one to index.
+  metadataBase: new URL('https://www.shakewise.app'),
+  alternates: { canonical: '/' },
   title: 'Shakewise · Beverage costing for every pour',
   description:
     'Free bar costing calculator for spirits, wine, sake, beer and cocktails. See your pour cost % and the price that hits your target.',
