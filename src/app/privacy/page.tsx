@@ -5,6 +5,8 @@ export const metadata: Metadata = {
   title: 'Privacy · Shakewise',
   description: 'What Shakewise collects, why, who helps run it, and how to delete your account.',
   alternates: { canonical: '/privacy' },
+  // Its own title and address when shared; the picture is the site's (a page's own openGraph replaces the inherited one).
+  openGraph: { type: 'website', siteName: 'Shakewise', url: '/privacy', title: 'Privacy · Shakewise', images: [{ url: '/opengraph-image.png', width: 1200, height: 627 }] },
 };
 
 /** Who to write to about privacy. Also shown on Google's and Apple's sign-in screens. */

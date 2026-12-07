@@ -21,6 +21,15 @@ export const metadata: Metadata = {
   title: 'Shakewise · Beverage costing for every pour',
   description:
     'Free bar costing calculator for spirits, wine, sake, beer and cocktails. See your pour cost % and the price that hits your target.',
+  // The preview card wherever the link is shared (LinkedIn, iMessage, Instagram DMs); the picture is opengraph-image.png.
+  openGraph: {
+    type: 'website',
+    siteName: 'Shakewise',
+    url: '/',
+    title: 'Shakewise · Beverage costing for every pour',
+    description: 'Free bar costing calculator. Cost any pour, see your cost %, and get the price that hits your target.',
+  },
+  twitter: { card: 'summary_large_image' },
 };
 
 export const viewport: Viewport = {

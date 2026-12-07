@@ -23,3 +23,27 @@ test.describe('Search engines', () => {
     expect(robots).toContain('Disallow: /api/');
   });
 });
+
+test.describe('Link previews', () => {
+  test('a shared link shows a title, a description and a 1200×627 picture', async ({ page, request }) => {
+    await page.goto('/');
+    const meta = (p: string) => page.locator(`meta[property="${p}"]`).first();
+    await expect(meta('og:title')).toHaveAttribute('content', 'Shakewise · Beverage costing for every pour');
+    await expect(meta('og:url')).toHaveAttribute('content', 'https://www.shakewise.app');
+    await expect(meta('og:image:width')).toHaveAttribute('content', '1200');
+    await expect(meta('og:image:height')).toHaveAttribute('content', '627');
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image');
+    // The picture itself is served (on the www address in production; here, the same path locally).
+    const image = new URL((await meta('og:image').getAttribute('content'))!);
+    const res = await request.get(image.pathname + image.search);
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-type']).toBe('image/png');
+  });
+
+  test('the privacy page shares as itself, with the same picture', async ({ page }) => {
+    await page.goto('/privacy');
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Privacy · Shakewise');
+    await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', 'https://www.shakewise.app/privacy');
+    await expect(page.locator('meta[property="og:image"]').first()).toHaveAttribute('content', /opengraph-image/);
+  });
+});
