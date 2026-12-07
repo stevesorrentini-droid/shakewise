@@ -7,6 +7,7 @@ import { getSupabase } from '@/lib/supabase';
 import { track } from '@/lib/analytics';
 import {
   applyBillingPreviewParam,
+  BETA_ENDS_SHORT,
   billingTurnedOn,
   planEndsAt,
   isProStatus,
@@ -19,6 +20,9 @@ import {
 } from '@/lib/billing';
 import { venueHeaders } from '@/lib/venues';
 import TermsNote from './TermsNote';
+import ProCode from './ProCode';
+import { useCodeGrant } from './useCodeGrant';
+import { codeDay } from '@/lib/pro-codes';
 
 type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null; venue_id?: string | null };
 /** key: person and venue. sub: the open venue's. any: whether this person ever had one (the trial is once). */
@@ -56,6 +60,7 @@ export default function PlanBadge() {
 
   const userId = session?.user.id ?? null;
   const venueId = useVenue().venue?.id ?? null;
+  const code = useCodeGrant();
   const key = userId && venueId ? `${userId}:${venueId}` : null;
   const token = session?.access_token ?? null;
 
@@ -135,11 +140,35 @@ export default function PlanBadge() {
     </p>
   );
 
+  // A Pro code's line: when its free days run (they start when the beta ends).
+  const codeLine = code.active && code.proUntil && (
+    <p className="max-w-xs text-xs text-good sm:text-right" data-testid="pro-code-active">
+      Your code gives you Pro free until {codeDay(code.proUntil)}.
+    </p>
+  );
+
   if (!billingOn) {
     return (
-      <span className="rounded-full border border-brass/50 px-3 py-1 text-xs text-brass" data-testid="plan-badge">
-        Pro · free during the beta
-      </span>
+      <div className="flex flex-col items-start gap-1 sm:items-end">
+        <span className="rounded-full border border-brass/50 px-3 py-1 text-xs text-brass" data-testid="plan-badge">
+          Pro · free during the beta, until {BETA_ENDS_SHORT}
+        </span>
+        {codeLine}
+        <ProCode hidden={code.active} />
+      </div>
+    );
+  }
+
+  // Pro from a code, with no live subscription on this venue: no billing to manage.
+  if (code.active && code.proUntil && !(loaded?.key === key && planFor(true, loaded?.sub?.status) === 'pro')) {
+    return (
+      <div className="flex flex-col items-start gap-1 sm:items-end">
+        <span className="rounded-full bg-brass px-3 py-1 text-xs font-medium text-ink" data-testid="plan-badge">
+          Pro · free with your code until {codeDay(code.proUntil)}
+        </span>
+        <ProCode hidden />
+        {noteLine}
+      </div>
     );
   }
 
@@ -206,6 +235,7 @@ export default function PlanBadge() {
         </p>
       )}
       <TermsNote className="max-w-xs text-xs text-muted sm:text-right" />
+      <ProCode />
       {noteLine}
     </div>
   );

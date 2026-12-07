@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { billingTurnedOn, isProStatus, planFor, trialEligible, type Plan } from '@/lib/billing';
 import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
+import { useCodeGrant } from './useCodeGrant';
 import { useVenue } from './VenueProvider';
 
 const noSubscription = () => () => {};
@@ -40,6 +41,7 @@ export function usePlanInfo(): PlanInfo {
   // Billing on/off comes from the build and this browser's preview switch: only known in the browser.
   const billingOn = useSyncExternalStore(noSubscription, billingTurnedOn, () => false);
   const [loaded, setLoaded] = useState<{ key: string; status: string | null; hasRow: boolean; failed: boolean } | null>(null);
+  const code = useCodeGrant(billingOn);
 
   useEffect(() => {
     const db = getSupabase();
@@ -62,7 +64,9 @@ export function usePlanInfo(): PlanInfo {
 
   if (!userId) return { plan: null, trial: false };
   if (!billingOn) return { plan: 'beta', trial: false };
-  if (!loaded || loaded.key !== key) return { plan: 'loading', trial: false };
+  // A Pro code gives Pro on every venue of the account, no card.
+  if (code.active) return { plan: 'pro', trial: false };
+  if (!loaded || loaded.key !== key || !code.loaded) return { plan: 'loading', trial: false };
   return {
     plan: planFor(true, loaded.status),
     trial: trialEligible(loaded.hasRow ? { status: loaded.status } : null, !loaded.failed),

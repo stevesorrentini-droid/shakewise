@@ -69,6 +69,9 @@ export async function signInAs(page: Page, email: string, opts: { role?: 'manage
   // A test about venues or The Pass routes venues itself (the newest route wins) and clears the pick.
   await mockVenues(page, [{ ...TEST_VENUE }]);
   await page.addInitScript(() => window.sessionStorage.setItem('shakewise:venue-picked', '1'));
+  // No Pro code, and no welcome email from tests (a test about either routes them itself).
+  await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/welcome', (r) => r.fulfill({ json: { sent: false, reason: 'test' } }));
 }
 
 /** Every table answers with no rows, except venues (left to the venue fake, so a signed-in page has its venue). */

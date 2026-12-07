@@ -3,6 +3,7 @@ import AccountBar from '@/components/AccountBar';
 import ArrivalHero from '@/components/ArrivalHero';
 import { AuthProvider } from '@/components/AuthProvider';
 import Calculator from '@/components/Calculator';
+import FeedbackButton from '@/components/FeedbackButton';
 import { PriceListProvider } from '@/components/usePriceList';
 import VenueGate from '@/components/VenueGate';
 import { VenueProvider } from '@/components/VenueProvider';
@@ -41,6 +42,8 @@ export default function Home() {
             <Link href="/terms" className="inline-flex min-h-6 items-center underline" data-testid="terms-link">
               Terms
             </Link>
+            {' · '}
+            <FeedbackButton />
           </footer>
         </main>
       </VenueProvider>

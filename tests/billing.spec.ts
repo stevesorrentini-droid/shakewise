@@ -45,7 +45,7 @@ test.describe('Shakewise Pro (signed in)', () => {
     await signInAs(page, 'owner@testbar.com');
     await openApp(page);
 
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free during the beta');
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free during the beta, until Jan 1');
     await expect(page.getByTestId('upgrade-button')).toHaveCount(0);
   });
 

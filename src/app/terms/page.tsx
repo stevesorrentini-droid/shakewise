@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { PRO_PRICE_LABEL, PRO_TRIAL_DAYS } from '@/lib/billing';
+import { BETA_ENDS_LABEL, PRO_PRICE_LABEL, PRO_TRIAL_DAYS } from '@/lib/billing';
 
 export const metadata: Metadata = {
   title: 'Terms · Shakewise',
@@ -100,8 +100,13 @@ export default function TermsPage() {
           cancel before the trial ends, the card is charged and Pro renews every month. One free trial per account.
         </Item>
         <Item title="During the beta">
-          While Shakewise is in beta, Pro features are free for signed-in accounts. Before billing starts, we&apos;ll email
-          account holders with the date. Nothing is charged unless you start a subscription yourself.
+          The beta runs until {BETA_ENDS_LABEL}. Until then, Pro features are free for signed-in accounts. From that day,
+          Pro needs a subscription or a Pro code. Nothing is charged unless you start a subscription yourself.
+        </Item>
+        <Item title="Pro codes">
+          A Pro code gives one account Pro free for the number of days it comes with (usually 30), with no card. A code
+          used during the beta starts counting when the beta ends. One code per account. Codes can&apos;t be sold or
+          exchanged for money, and Pro from a code simply ends when its days run out; nothing is charged.
         </Item>
         <Item title="Billing">
           Payments are handled by Stripe. Pro renews automatically each month on the same date until you cancel. If a payment

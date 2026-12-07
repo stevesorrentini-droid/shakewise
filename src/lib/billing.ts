@@ -10,6 +10,12 @@ export const PRO_PRICE_LABEL = '$29/month per venue';
 /** Days of Pro free before the first charge. A card is taken at the start; cancel anytime before. */
 export const PRO_TRIAL_DAYS = 30;
 
+/** The free beta ends, and billing starts, at midnight Eastern on January 1, 2027. */
+export const BETA_ENDS_AT = '2027-01-01T05:00:00Z';
+/** How the end of the beta is written for people. */
+export const BETA_ENDS_LABEL = 'January 1, 2027';
+export const BETA_ENDS_SHORT = 'Jan 1';
+
 /**
  * The free trial is for accounts that have never had a subscription (any status, even one that
  * was cancelled), so it can't be taken twice. Unknown (the check failed) counts as no trial.
@@ -94,9 +100,26 @@ export function planFor(billingOn: boolean, status: string | null | undefined): 
   return isProStatus(status) ? 'pro' : 'free';
 }
 
-/** Is billing switched on in this browser? Reads the env flag, then the preview switch. */
+/**
+ * When billing switches on by itself: NEXT_PUBLIC_BILLING_STARTS (an ISO time, e.g. BETA_ENDS_AT).
+ * Set it in Vercel only once live Stripe keys are in, so it can't switch on half set up.
+ */
+export function billingStartsAt(value = process.env.NEXT_PUBLIC_BILLING_STARTS): number | null {
+  if (!value) return null;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? null : at;
+}
+
+/** Is billing on for everyone? The on switch, or the start time has passed. Used by the browser and the server. */
+export function billingLive(now = Date.now(), env = { enabled: process.env.NEXT_PUBLIC_BILLING_ENABLED, starts: process.env.NEXT_PUBLIC_BILLING_STARTS }): boolean {
+  if (env.enabled === 'true') return true;
+  const at = billingStartsAt(env.starts);
+  return at !== null && now >= at;
+}
+
+/** Is billing switched on in this browser? Billing for everyone, then the preview switch. */
 export function billingTurnedOn(): boolean {
-  if (process.env.NEXT_PUBLIC_BILLING_ENABLED === 'true') return true;
+  if (billingLive()) return true;
   try {
     return typeof window !== 'undefined' && window.localStorage.getItem(BILLING_PREVIEW_KEY) === '1';
   } catch {

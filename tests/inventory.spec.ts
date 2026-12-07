@@ -62,7 +62,7 @@ test.describe('Inventory', () => {
 
   test('during the beta it is free, and says so', async ({ page }) => {
     await openInventory(page, bar());
-    await expect(page.getByTestId('inventory-plan')).toHaveText('Pro · free during the beta');
+    await expect(page.getByTestId('inventory-plan')).toHaveText('Pro · free during the beta, until Jan 1');
     await expect(page.getByTestId('inventory-no-counts')).toHaveText('No counts yet. 4 bottles are on your list, ready to count.');
   });
 

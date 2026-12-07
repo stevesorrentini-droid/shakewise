@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { track } from '@/lib/analytics';
 import { startCheckout } from '@/lib/checkout';
-import { billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_NOTE, upgradeLabel } from '@/lib/billing';
+import { BETA_ENDS_SHORT, billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_NOTE, upgradeLabel } from '@/lib/billing';
 import { formatMoney } from '@/lib/costing';
 import TermsNote from './TermsNote';
 import { countValue, onHand, type InventoryCount, type SaleLine } from '@/lib/inventory';
@@ -41,7 +41,7 @@ export default function InventoryView({ openSales = 0 }: { openSales?: number })
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="font-serif text-3xl text-cream">Inventory</h2>
           <span className="rounded-full border border-brass/50 px-3 py-0.5 text-xs text-brass" data-testid="inventory-plan">
-            {plan === 'beta' ? 'Pro · free during the beta' : 'Pro'}
+            {plan === 'beta' ? `Pro · free during the beta, until ${BETA_ENDS_SHORT}` : 'Pro'}
           </span>
         </div>
         <p className="mt-1 max-w-2xl text-sm text-muted">

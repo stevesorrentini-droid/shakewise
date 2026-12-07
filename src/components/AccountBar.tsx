@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useAuth } from './AuthProvider';
 import PlanBadge from './PlanBadge';
+import WelcomeSender from './WelcomeSender';
 import SignInForm from './SignInForm';
 import { useRole } from './useRole';
 import { applyBillingPreviewParam } from '@/lib/billing';
 import { applySignInPreviewParam } from '@/lib/sign-in-providers';
+import { readPendingCode, subscribePendingCode, takeCodeFromUrl } from '@/lib/pro-codes';
 
 /** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
 export default function AccountBar() {
@@ -14,12 +16,21 @@ export default function AccountBar() {
 
   // Remember ?billing=preview / ?billing=off from any visit, even before signing in
   // (the sign-in email link brings you back without it).
+  // An invite link's Pro code (?code=…) waits until sign-in, then ProCode applies it.
+  const pendingCode = useSyncExternalStore(subscribePendingCode, readPendingCode, () => null);
   useEffect(() => {
     applyBillingPreviewParam(window.location.search);
     applySignInPreviewParam(window.location.search);
+    takeCodeFromUrl();
   }, []);
 
   if (!enabled) return null;
+
+  const codeWaiting = !email && pendingCode && (
+    <p className="max-w-xs text-sm text-good sm:text-right" data-testid="pro-code-waiting">
+      You have a Shakewise Pro code ({pendingCode}). Sign in and it&apos;s added to your account.
+    </p>
+  );
 
   if (email) {
     return (
@@ -42,12 +53,13 @@ export default function AccountBar() {
         )}
         <RoleSwitch />
         <PlanBadge />
+        <WelcomeSender />
       </div>
     );
   }
 
-  if (!signInOpen && !linkError) {
-    return (
+  const signIn =
+    !signInOpen && !linkError ? (
       <button
         type="button"
         onClick={() => openSignIn('header')}
@@ -56,10 +68,16 @@ export default function AccountBar() {
       >
         Sign in to save your prices
       </button>
+    ) : (
+      <SignInForm from="header" autoFocus={signInOpen} />
     );
-  }
-
-  return <SignInForm from="header" autoFocus={signInOpen} />;
+  if (!codeWaiting) return signIn;
+  return (
+    <div className="flex flex-col items-start gap-2 sm:items-end">
+      {codeWaiting}
+      {signIn}
+    </div>
+  );
 }
 
 /** Manager or bartender, chosen after the first sign-in; switched here any time. */
