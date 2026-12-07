@@ -64,6 +64,9 @@ test.describe('Shakewise Pro (signed in)', () => {
 
     await expect(page.getByTestId('upgrade-button')).toHaveText('Start 30-day free trial · then $29/month per venue');
     await expect(page.getByTestId('trial-note')).toContainText("won't be charged for 30 days");
+    // Starting Pro means agreeing to the terms, linked right under the button.
+    await expect(page.getByTestId('terms-note').first()).toContainText('By starting Pro you agree to the Terms');
+    await expect(page.getByTestId('terms-note').first().getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
     await page.getByTestId('upgrade-button').click();
 
     await expect(page.getByTestId('billing-message')).toContainText('Your free trial has started');

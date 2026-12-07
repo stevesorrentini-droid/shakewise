@@ -209,6 +209,9 @@ test.describe('Free trial', () => {
     expect(p.customer_email).toBe('owner@testbar.com');
     expect(p.line_items).toEqual([{ price: 'price_test', quantity: 1 }]);
     expect(p.success_url).toBe('https://www.shakewise.app/?checkout=success');
+    // The terms are on the payment page, right above the button.
+    const submit = p.custom_text?.submit;
+    expect(submit && submit.message).toContain('https://www.shakewise.app/terms');
   });
 
   test('anyone who had a subscription before pays from day one', () => {

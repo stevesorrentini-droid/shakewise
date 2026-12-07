@@ -18,6 +18,7 @@ import {
   upgradeLabel,
 } from '@/lib/billing';
 import { venueHeaders } from '@/lib/venues';
+import TermsNote from './TermsNote';
 
 type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null; venue_id?: string | null };
 /** key: person and venue. sub: the open venue's. any: whether this person ever had one (the trial is once). */
@@ -204,6 +205,7 @@ export default function PlanBadge() {
           {TRIAL_NOTE}
         </p>
       )}
+      <TermsNote className="max-w-xs text-xs text-muted sm:text-right" />
       {noteLine}
     </div>
   );

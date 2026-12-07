@@ -37,6 +37,10 @@ export default function Home() {
             <Link href="/privacy" className="inline-flex min-h-6 items-center underline" data-testid="privacy-link">
               Privacy
             </Link>
+            {' · '}
+            <Link href="/terms" className="inline-flex min-h-6 items-center underline" data-testid="terms-link">
+              Terms
+            </Link>
           </footer>
         </main>
       </VenueProvider>

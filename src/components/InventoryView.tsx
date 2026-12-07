@@ -5,6 +5,7 @@ import { track } from '@/lib/analytics';
 import { startCheckout } from '@/lib/checkout';
 import { billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_NOTE, upgradeLabel } from '@/lib/billing';
 import { formatMoney } from '@/lib/costing';
+import TermsNote from './TermsNote';
 import { countValue, onHand, type InventoryCount, type SaleLine } from '@/lib/inventory';
 import { DEMO_ITEMS, demoCounted, forgetDemoCount, moveDemoEntries, readDemoCount, recallDemoCount, rememberDemoCount, type DemoCount } from '@/lib/inventory-demo';
 import { openTool, type Tool } from '@/lib/tool-events';
@@ -111,6 +112,7 @@ function Locked({ reason, trial = false }: { reason: 'signin' | 'upgrade'; trial
             {busy ? 'Opening checkout…' : `${upgradeLabel(trial)} · ${trial ? `then ${PRO_PRICE_LABEL}` : PRO_PRICE_LABEL}`}
           </button>
           {trial && <p className="text-xs text-muted">{TRIAL_NOTE}</p>}
+          <TermsNote className="text-xs text-muted" />
           {error && <p className="text-sm text-bad">{error}</p>}
         </div>
       )}

@@ -23,7 +23,7 @@ Nothing here charges real money. The site must still be on Stripe **test** keys 
 Do these in order. Steps 1 to 5 change nothing for visitors yet.
 
 1. **Vercel → upgrade the project's team to Pro.** Hobby is for non-commercial use only.
-2. **Stripe → activate the account** for live payments (business details, bank account for payouts).
+2. **Stripe → activate the account** for live payments (business details for Sorentini LLC, bank account for payouts). Under **Settings → Business → Public details**, set the Terms of service URL to `https://www.shakewise.app/terms` and the Privacy policy URL to `https://www.shakewise.app/privacy`.
 3. **Stripe (live mode) → Product catalogue:** create *Shakewise Pro*, $29.00 USD, monthly, recurring. Copy its `price_…` id (a price id isn't secret).
 4. **Stripe (live mode) → Developers → Webhooks → Add endpoint:**
    - URL: `https://www.shakewise.app/api/stripe/webhook`

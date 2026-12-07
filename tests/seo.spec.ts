@@ -11,12 +11,15 @@ test.describe('Search engines', () => {
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://www.shakewise.app');
     await page.goto('/privacy');
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://www.shakewise.app/privacy');
+    await page.goto('/terms');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://www.shakewise.app/terms');
   });
 
   test('the sitemap lists the pages at their www address, and robots.txt points to it', async ({ request }) => {
     const sitemap = await (await request.get('/sitemap.xml')).text();
     expect(sitemap).toContain('<loc>https://www.shakewise.app/</loc>');
     expect(sitemap).toContain('<loc>https://www.shakewise.app/privacy</loc>');
+    expect(sitemap).toContain('<loc>https://www.shakewise.app/terms</loc>');
     expect(sitemap).not.toContain('://shakewise.app');
     const robots = await (await request.get('/robots.txt')).text();
     expect(robots).toContain('Sitemap: https://www.shakewise.app/sitemap.xml');

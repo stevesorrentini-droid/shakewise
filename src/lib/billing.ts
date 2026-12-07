@@ -65,6 +65,8 @@ export function checkoutParams(o: {
         : {}),
     },
     allow_promotion_codes: true,
+    // Shown above the pay button, so the terms are in front of everyone who starts Pro.
+    custom_text: { submit: { message: `By starting Shakewise Pro you agree to the Terms at ${o.origin}/terms. Cancel anytime with Manage billing.` } },
     success_url: `${o.origin}/?checkout=success`,
     cancel_url: `${o.origin}/?checkout=cancelled`,
   };

@@ -112,9 +112,12 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <footer className="mt-auto border-t border-line pt-6 text-xs text-muted/70">
+      <footer className="mt-auto flex gap-4 border-t border-line pt-6 text-xs text-muted/70">
         <Link href="/" className="inline-flex min-h-6 items-center underline">
           Back to Shakewise
+        </Link>
+        <Link href="/terms" className="inline-flex min-h-6 items-center underline">
+          Terms
         </Link>
       </footer>
     </main>
