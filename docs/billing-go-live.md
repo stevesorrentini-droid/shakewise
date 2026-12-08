@@ -25,7 +25,7 @@ The beta ends at **midnight Eastern on January 1, 2027**, and billing switches o
 Do these in order.
 
 1. **Vercel → upgrade the project's team to Pro.** Hobby is for non-commercial use only.
-2. **Stripe → activate the account** for live payments (business details for Sorentini LLC, bank account for payouts). Under **Settings → Business → Public details**, set the Terms of service URL to `https://www.shakewise.app/terms` and the Privacy policy URL to `https://www.shakewise.app/privacy`.
+2. **Stripe → activate the account** for live payments as an **individual / sole proprietor** (Steven Sorrentini, doing business as Shakewise; your SSN, and your bank account for payouts). Set the public business name and the card statement name to **SHAKEWISE**. Under **Settings → Business → Public details**, set the Terms of service URL to `https://www.shakewise.app/terms` and the Privacy policy URL to `https://www.shakewise.app/privacy`.
 3. **Stripe (live mode) → Product catalogue:** create *Shakewise Pro*, $29.00 USD, monthly, recurring. Copy its `price_…` id (a price id isn't secret).
 4. **Stripe (live mode) → Developers → Webhooks → Add endpoint:**
    - URL: `https://www.shakewise.app/api/stripe/webhook`

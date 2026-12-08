@@ -10,10 +10,10 @@ export const metadata: Metadata = {
   openGraph: { type: 'website', siteName: 'Shakewise', url: '/terms', title: 'Terms · Shakewise', images: [{ url: '/opengraph-image.png', width: 1200, height: 627 }] },
 };
 
-/** Who runs Shakewise, and where to write. */
-const COMPANY = 'Sorentini LLC';
+/** Who runs Shakewise, and where to write. Steven runs it as a sole proprietor, doing business as Shakewise. */
+const COMPANY = 'Steven Sorrentini';
 const CONTACT = 'stevesorrentini@gmail.com';
-const UPDATED = 'December 7, 2026';
+const UPDATED = 'December 8, 2026';
 
 /**
  * The terms of service, in plain words. Keep them true to how the app and billing actually work:
@@ -42,7 +42,8 @@ export default function TermsPage() {
 
       <Section title="Who we are">
         <p>
-          Shakewise is run by {COMPANY}, a Florida company. &quot;We&quot; and &quot;us&quot; on this page means {COMPANY}. By using
+          Shakewise is run by {COMPANY}, a sole proprietor in Florida, doing business as Shakewise. &quot;We&quot; and
+          &quot;us&quot; on this page means {COMPANY}. By using
           Shakewise, you agree to these terms and to our{' '}
           <Link href="/privacy" className="text-brass underline">
             Privacy policy

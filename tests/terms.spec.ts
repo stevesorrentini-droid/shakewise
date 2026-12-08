@@ -8,7 +8,7 @@ test.describe('Terms page', () => {
     await page.getByTestId('terms-link').click();
     await expect(page).toHaveURL(/\/terms$/);
     await expect(page.getByRole('heading', { name: 'Terms of Service', level: 1 })).toBeVisible();
-    await expect(page.getByText('Shakewise is run by Sorentini LLC, a Florida company.')).toBeVisible();
+    await expect(page.getByText('Shakewise is run by Steven Sorrentini, a sole proprietor in Florida, doing business as Shakewise.')).toBeVisible();
     // The price, the trial and refunds come from the same numbers the app charges.
     await expect(page.getByText('Shakewise Pro is $29/month per venue, billed monthly.')).toBeVisible();
     await expect(page.getByText('Pro starts with a 30-day free trial.')).toBeVisible();
