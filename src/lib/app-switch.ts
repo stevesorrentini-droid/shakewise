@@ -30,3 +30,28 @@ export function handoffUrl(base: string, tokenHash: string, venueId: string | nu
   if (venueId && UUID.test(venueId)) params.set('venue', venueId);
   return `${base}/#${params.toString()}`;
 }
+
+/**
+ * Opens Searwise, signed in when possible: asks this app's server for a one-time pass (for
+ * `venueId`, if given) and goes there. If the pass can't be made, or the answer isn't Searwise's own
+ * address, Searwise opens plain and asks to sign in. Browser only.
+ */
+export async function openSister(accessToken: string | null, venueId: string | null): Promise<void> {
+  if (!SISTER) return;
+  let url = SISTER.url;
+  if (accessToken) {
+    try {
+      const res = await fetch('/api/switch', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ venueId }),
+      });
+      const body = (await res.json().catch(() => null)) as { url?: string } | null;
+      // Only ever the sister app's own address.
+      if (res.ok && body?.url?.startsWith(`${SISTER.url}/#handoff=`)) url = body.url;
+    } catch {
+      // Network trouble: open Searwise anyway; it will ask you to sign in.
+    }
+  }
+  window.location.assign(url);
+}

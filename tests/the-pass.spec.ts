@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mockUserUpdate, mockVenues, openApp, ref, signInAs, TEST_VENUE, waitForApp } from './helpers';
+import { mockUserUpdate, mockVenues, openApp, ref, searwiseUrl, signInAs, TEST_VENUE, waitForApp } from './helpers';
 
 /**
  * The Pass: after signing in, every venue with a glance at what was last worked on, and a venue
@@ -306,5 +306,83 @@ test.describe('The Pass', () => {
     await expect(page.getByTestId('venue-bar')).toHaveCount(0);
     await expect(page.getByTestId('role-switch')).toHaveCount(0);
     await expect(page.getByTestId('tab-spirits')).toBeVisible();
+  });
+});
+
+/**
+ * The kitchen: each venue's Searwise data (same account, same venues), when the switch to Searwise
+ * is on. A card gets a kitchen line and a "Kitchen ↗" door only if that venue has a kitchen.
+ */
+test.describe('The Pass: the kitchen in Searwise', () => {
+  const SEARWISE = searwiseUrl();
+  test.skip(!ref || !SEARWISE, 'Set NEXT_PUBLIC_SEARWISE_URL to turn the kitchen on');
+
+  /** Rooftop has a kitchen: 2 ingredients, 3 dishes and a sauce, and two food counts. Main Bar has none. */
+  async function kitchen(page: Page, opts: { fail?: boolean } = {}) {
+    const rows: Record<string, Record<string, unknown>[]> = {
+      food_ingredients: [{ venue_id: ROOF.id }, { venue_id: ROOF.id }],
+      food_dishes: [
+        { venue_id: ROOF.id, kind: 'dish' },
+        { venue_id: ROOF.id, kind: 'dish' },
+        { venue_id: ROOF.id, kind: 'dish' },
+        { venue_id: ROOF.id, kind: 'sub' },
+      ],
+      food_counts: [
+        // 1 case + 8 lb of 40 lb chicken at $129.60 ($155.52) + 5 lb of a 25 lb rice bag at $24.50 ($4.90).
+        {
+          venue_id: ROOF.id,
+          counted_at: '2026-11-30T22:00:00Z',
+          lines: [
+            { full: 1, loose: 8, packSize: 40, price: 129.6 },
+            { full: 0, loose: 5, packSize: 25, price: 24.5 },
+          ],
+        },
+        { venue_id: ROOF.id, counted_at: '2026-11-23T22:00:00Z', lines: [{ full: 9, loose: 0, packSize: 40, price: 129.6 }] },
+      ],
+    };
+    for (const [name, data] of Object.entries(rows)) {
+      await page.route(`https://${ref}.supabase.co/rest/v1/${name}**`, (r) =>
+        opts.fail ? r.fulfill({ status: 500, json: { message: 'boom' } }) : r.fulfill({ json: data }),
+      );
+    }
+  }
+
+  test('a venue with a kitchen shows it at a glance, with a door to it; one quiet invite for the rest', async ({ page }) => {
+    await twoVenues(page);
+    await kitchen(page);
+    await openPass(page);
+
+    await expect(card(page, 'Rooftop').getByTestId('kitchen-summary')).toHaveText('3 dishes · 1 sub-recipe');
+    await expect(card(page, 'Rooftop').getByTestId('kitchen-count')).toHaveText(' · counted Nov 30, $160.42 on hand');
+    await expect(card(page, 'Main Bar').getByTestId('venue-card-kitchen')).toHaveCount(0);
+    // The bar glance is unchanged.
+    await expect(card(page, 'Rooftop').getByTestId('glance-value')).toHaveText('21.3%');
+    await expect(page.getByTestId('pass-kitchen-invite')).toHaveCount(1);
+  });
+
+  test("the kitchen door opens Searwise signed in, on that venue, without opening the bar", async ({ page }) => {
+    await twoVenues(page);
+    await kitchen(page);
+    const asked: unknown[] = [];
+    await page.route('**/api/switch', (r) => {
+      asked.push(r.request().postDataJSON());
+      return r.fulfill({ json: { url: `${SEARWISE}/#handoff=${'ab'.repeat(28)}&venue=${ROOF.id}` } });
+    });
+    await page.route(`${SEARWISE}/**`, (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Searwise</h1>' }));
+    await openPass(page);
+
+    await card(page, 'Rooftop').getByTestId('venue-card-kitchen-open').click();
+    await page.waitForURL((u) => u.href.startsWith(SEARWISE!));
+    expect(asked).toEqual([{ venueId: ROOF.id }]);
+    expect(page.url()).toContain(`venue=${ROOF.id}`);
+  });
+
+  test("if the kitchen can't be loaded, The Pass carries on without it", async ({ page }) => {
+    await twoVenues(page);
+    await kitchen(page, { fail: true });
+    await openPass(page);
+    await expect(card(page, 'Rooftop').getByTestId('glance-value')).toHaveText('21.3%');
+    await expect(page.getByTestId('venue-card-kitchen')).toHaveCount(0);
+    await expect(page.getByTestId('the-pass-error')).toHaveCount(0);
   });
 });
