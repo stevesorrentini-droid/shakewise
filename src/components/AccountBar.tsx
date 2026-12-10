@@ -10,7 +10,7 @@ import { applyBillingPreviewParam } from '@/lib/billing';
 import { applySignInPreviewParam } from '@/lib/sign-in-providers';
 import { readPendingCode, subscribePendingCode, takeCodeFromUrl } from '@/lib/pro-codes';
 import { track } from '@/lib/analytics';
-import { SISTER } from '@/lib/app-switch';
+import { openSister, SISTER } from '@/lib/app-switch';
 import { useVenue } from './VenueProvider';
 
 /** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
@@ -103,7 +103,7 @@ function SwitchApp() {
 
   if (!session) {
     return (
-      <a href={sister.url} className={className} title={title} onClick={() => track('app_switch_started', { signed_in: false })} data-testid="app-switch">
+      <a href={sister.url} className={className} title={title} onClick={() => track('app_switch_started', { signed_in: false, from: 'header' })} data-testid="app-switch">
         Searwise ↗
       </a>
     );
@@ -111,21 +111,8 @@ function SwitchApp() {
 
   async function go() {
     setBusy(true);
-    track('app_switch_started', { signed_in: true });
-    let url = sister.url;
-    try {
-      const res = await fetch('/api/switch', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session!.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ venueId: venue?.id ?? null }),
-      });
-      const body = (await res.json().catch(() => null)) as { url?: string } | null;
-      // Only ever the sister app's own address.
-      if (res.ok && body?.url?.startsWith(`${sister.url}/#handoff=`)) url = body.url;
-    } catch {
-      // Network trouble: open Searwise anyway; it will ask you to sign in.
-    }
-    window.location.assign(url);
+    track('app_switch_started', { signed_in: true, from: 'header' });
+    await openSister(session!.access_token, venue?.id ?? null);
   }
 
   return (

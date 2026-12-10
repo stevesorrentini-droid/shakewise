@@ -21,7 +21,7 @@ type Events = {
   /** Signed in by typing the emailed code instead of opening the link. */
   sign_in_code_used: { from: SignInSource };
   signed_in: Record<string, never>;
-  app_switch_started: { signed_in: boolean };
+  app_switch_started: { signed_in: boolean; from: 'header' | 'the_pass' };
   app_switch_arrived: Record<string, never>;
   price_item_saved: { category: string; is_new: boolean; signed_in: boolean };
   price_item_deleted: { category: string };

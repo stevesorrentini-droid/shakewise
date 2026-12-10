@@ -2,14 +2,28 @@
 
 import { useEffect, useState } from 'react';
 import { track } from '@/lib/analytics';
+import { openSister, SISTER } from '@/lib/app-switch';
 import { isProStatus } from '@/lib/billing';
 import { fromCocktailRow, type CocktailRow } from '@/lib/cocktails';
 import { formatMoney } from '@/lib/costing';
 import { toCount } from '@/lib/inventory-db';
-import { byVenue, glanceFor, viewLabel, whenText, type Glance, type VenueData } from '@/lib/pass';
+import {
+  byVenue,
+  glanceFor,
+  kitchenGlance,
+  kitchensByVenue,
+  kitchenSummary,
+  viewLabel,
+  whenText,
+  type Glance,
+  type KitchenData,
+  type KitchenGlance,
+  type VenueData,
+} from '@/lib/pass';
 import { toItem } from '@/lib/price-list';
 import { getSupabase } from '@/lib/supabase';
 import { MAX_VENUE_NAME, type Venue } from '@/lib/venues';
+import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
 import { useVenue } from './VenueProvider';
 
@@ -17,6 +31,27 @@ type Loaded = { data: Map<string, VenueData>; onPro: Set<string> };
 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+/**
+ * Each venue's kitchen in Searwise (same account, same venues), when the switch to Searwise is on.
+ * Loaded on its own, so it never holds up the bar glances; any trouble here just leaves the
+ * kitchen lines out.
+ */
+async function loadKitchens(): Promise<Map<string, KitchenData>> {
+  const db = getSupabase();
+  if (!db || !SISTER) return new Map();
+  try {
+    const [ingredients, dishes, counts] = await Promise.all([
+      db.from('food_ingredients').select('venue_id'),
+      db.from('food_dishes').select('venue_id, kind'),
+      db.from('food_counts').select('venue_id, counted_at, lines').order('counted_at', { ascending: false }).limit(300),
+    ]);
+    if (ingredients.error || dishes.error || counts.error) return new Map();
+    return kitchensByVenue(ingredients.data ?? [], dishes.data ?? [], counts.data ?? []);
+  } catch {
+    return new Map();
+  }
+}
 
 /** Every venue's bottles, cocktails, counts and plan, in four requests (your rows only). */
 async function loadAll(): Promise<Loaded> {
@@ -59,7 +94,9 @@ const EMPTY: VenueData = { items: [], cocktails: [], counts: [] };
  */
 export default function ThePass({ onOpen }: { onOpen: (id: string) => void }) {
   const { venues, venue: openVenue, add, reload } = useVenue();
+  const { session } = useAuth();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [kitchenData, setKitchenData] = useState<Map<string, KitchenData> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -70,6 +107,7 @@ export default function ThePass({ onOpen }: { onOpen: (id: string) => void }) {
     loadAll()
       .then((l) => !cancelled && setLoaded(l))
       .catch((e: Error) => !cancelled && setError(e.message));
+    void loadKitchens().then((k) => !cancelled && setKitchenData(k));
     track('the_pass_viewed', { venues: venues.length });
     return () => {
       cancelled = true;
@@ -82,6 +120,16 @@ export default function ThePass({ onOpen }: { onOpen: (id: string) => void }) {
     track('venue_opened', { from: 'the_pass', venues: venues.length });
     onOpen(id);
   }
+
+  /** Opens this venue's kitchen in Searwise, signed in. */
+  function openKitchen(id: string) {
+    track('app_switch_started', { signed_in: Boolean(session), from: 'the_pass' });
+    void openSister(session?.access_token ?? null, id);
+  }
+
+  const kitchens = kitchenData ? new Map(venues.map((v) => [v.id, kitchenGlance(kitchenData.get(v.id))])) : null;
+  // One quiet invite for venues without a kitchen in Searwise; never one per card.
+  const invite = Boolean(SISTER && kitchens && venues.some((v) => !kitchens.get(v.id)));
 
   return (
     <section className="flex flex-col gap-6" data-testid="the-pass">
@@ -105,6 +153,8 @@ export default function ThePass({ onOpen }: { onOpen: (id: string) => void }) {
                 venue={v}
                 current={v.id === openVenue?.id}
                 glance={loaded ? glanceFor(loaded.data.get(v.id) ?? EMPTY, v.last_view) : null}
+                kitchen={kitchens?.get(v.id) ?? null}
+                onKitchen={() => openKitchen(v.id)}
                 onOpen={() => open(v.id)}
                 onEdit={() => setEditing(v.id)}
               />
@@ -121,6 +171,19 @@ export default function ThePass({ onOpen }: { onOpen: (id: string) => void }) {
           />
         </li>
       </ul>
+      {invite && (
+        <p className="text-sm text-muted" data-testid="pass-kitchen-invite">
+          Run a kitchen too? Cost plates, sub-recipes and food inventory in Searwise, with this same account.{' '}
+          <button
+            type="button"
+            onClick={() => openKitchen(openVenue?.id ?? venues[0]?.id ?? '')}
+            className="inline-flex min-h-7 items-center text-brass hover:underline"
+            data-testid="pass-kitchen-invite-open"
+          >
+            Open Searwise ↗
+          </button>
+        </p>
+      )}
     </section>
   );
 }
@@ -129,14 +192,19 @@ function VenueCard({
   venue,
   current,
   glance,
+  kitchen,
   onOpen,
   onEdit,
+  onKitchen,
 }: {
   venue: Venue;
   current: boolean;
   glance: Glance | null;
+  /** The venue's kitchen in Searwise, or null when it has none (or the switch is off). */
+  kitchen: KitchenGlance | null;
   onOpen: () => void;
   onEdit: () => void;
+  onKitchen: () => void;
 }) {
   const where = viewLabel(venue.last_view);
   const when = whenText(venue.last_active_at);
@@ -159,6 +227,26 @@ function VenueCard({
         </button>
       </div>
       <GlanceView glance={glance} />
+      {kitchen && (
+        <div className="flex items-center justify-between gap-3 border-t border-line pt-3" data-testid="venue-card-kitchen">
+          <p className="min-w-0 text-xs text-muted">
+            <span className="uppercase tracking-[0.18em]">Kitchen</span> · <span data-testid="kitchen-summary">{kitchenSummary(kitchen)}</span>
+            <span data-testid="kitchen-count">
+              {kitchen.lastCount ? ` · counted ${whenText(kitchen.lastCount.at)}, ${formatMoney(kitchen.lastCount.value)} on hand` : ' · no count yet'}
+            </span>
+          </p>
+          {/* Above the card's own "open" layer, so it opens the kitchen, not the bar. */}
+          <button
+            type="button"
+            onClick={onKitchen}
+            className="relative z-10 inline-flex min-h-7 shrink-0 items-center text-sm font-medium text-brass hover:underline"
+            aria-label={`Open ${venue.name}'s kitchen in Searwise`}
+            data-testid="venue-card-kitchen-open"
+          >
+            Kitchen ↗
+          </button>
+        </div>
+      )}
       {/* The whole card opens the venue. */}
       <button
         type="button"

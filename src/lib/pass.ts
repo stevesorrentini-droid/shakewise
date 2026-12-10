@@ -130,3 +130,77 @@ export function byVenue<T extends { venue_id?: unknown }>(rows: T[]): Map<string
   }
   return out;
 }
+
+/**
+ * One venue's kitchen in Searwise, the sister app (same account, same venues). Counts only: a
+ * plate's food cost needs Searwise's own costing, so its menu check-up stays over there.
+ */
+export interface KitchenData {
+  ingredients: number;
+  dishes: number;
+  subs: number;
+  /** Newest count first. Each line: full packs + loose amount in the pack's unit, at that day's price. */
+  counts: { countedAt: string; lines: { full?: unknown; loose?: unknown; packSize?: unknown; price?: unknown }[] }[];
+}
+
+export interface KitchenGlance {
+  ingredients: number;
+  dishes: number;
+  subs: number;
+  lastCount: { at: string; value: number } | null;
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+
+/** What's on the shelf on a Searwise count: (full + loose ÷ pack size) × price per pack. */
+export function kitchenCountValue(lines: KitchenData['counts'][number]['lines']): number {
+  return lines.reduce((s, l) => {
+    const pack = num(l.packSize);
+    const packs = num(l.full) + (pack > 0 ? num(l.loose) / pack : 0);
+    return s + packs * num(l.price);
+  }, 0);
+}
+
+/** The venue's kitchen at a glance, or null when it has no kitchen in Searwise yet. */
+export function kitchenGlance(k: KitchenData | undefined): KitchenGlance | null {
+  if (!k || (k.ingredients === 0 && k.dishes === 0 && k.subs === 0 && k.counts.length === 0)) return null;
+  const latest = k.counts[0];
+  return {
+    ingredients: k.ingredients,
+    dishes: k.dishes,
+    subs: k.subs,
+    lastCount: latest ? { at: latest.countedAt, value: kitchenCountValue(latest.lines) } : null,
+  };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "12 dishes · 3 sub-recipes", or "8 ingredients priced" before any dish is saved. */
+export function kitchenSummary(g: KitchenGlance): string {
+  const parts: string[] = [];
+  if (g.dishes) parts.push(plural(g.dishes, 'dish', 'dishes'));
+  if (g.subs) parts.push(plural(g.subs, 'sub-recipe'));
+  if (!parts.length) parts.push(`${plural(g.ingredients, 'ingredient')} priced`);
+  return parts.join(' · ');
+}
+
+/** Groups Searwise rows by venue into each venue's kitchen. */
+export function kitchensByVenue(
+  ingredients: { venue_id?: unknown }[],
+  dishes: { venue_id?: unknown; kind?: unknown }[],
+  counts: { venue_id?: unknown; counted_at?: unknown; lines?: unknown }[],
+): Map<string, KitchenData> {
+  const out = new Map<string, KitchenData>();
+  const get = (id: unknown) => {
+    const key = String(id ?? '');
+    if (!out.has(key)) out.set(key, { ingredients: 0, dishes: 0, subs: 0, counts: [] });
+    return out.get(key)!;
+  };
+  for (const r of ingredients) get(r.venue_id).ingredients++;
+  for (const r of dishes) get(r.venue_id)[r.kind === 'sub' ? 'subs' : 'dishes']++;
+  for (const r of counts) {
+    get(r.venue_id).counts.push({ countedAt: String(r.counted_at ?? ''), lines: Array.isArray(r.lines) ? r.lines : [] });
+  }
+  for (const k of out.values()) k.counts.sort((a, b) => Date.parse(b.countedAt) - Date.parse(a.countedAt));
+  return out;
+}
