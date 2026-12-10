@@ -1,4 +1,4 @@
-import { checkoutParams, isProStatus } from '@/lib/billing';
+import { checkoutParams, coversShakewise, isProStatus } from '@/lib/billing';
 import { errorResponse, getAdminDb, getStripe, NOT_SET_UP, siteOrigin, userFromRequest } from '@/lib/server/stripe';
 import { venueFor } from '@/lib/server/venue';
 
@@ -17,9 +17,13 @@ export async function POST(req: Request) {
 
   // Every subscription this person has had: Pro is per venue, the free trial is once per person,
   // and one Stripe customer pays for all their venues.
-  const { data } = await db.from('subscriptions').select('stripe_customer_id, status, venue_id').eq('user_id', user.id);
-  const subs = (data ?? []) as { stripe_customer_id: string; status: string; venue_id: string | null }[];
-  if (subs.some((s) => s.venue_id === venueId && isProStatus(s.status))) return errorResponse(409, 'This venue is already on Shakewise Pro.');
+  const { data, error } = await db.from('subscriptions').select('*').eq('user_id', user.id);
+  if (error) return errorResponse(502, "Couldn't check your plan. Try again in a minute.");
+  const subs = (data ?? []) as { stripe_customer_id: string; status: string; venue_id: string | null; product?: string | null }[];
+  const live = subs.filter((s) => s.venue_id === venueId && isProStatus(s.status));
+  if (live.some(coversShakewise)) return errorResponse(409, 'This venue is already on Shakewise Pro.');
+  // On Searwise Pro: switch that plan to both apps instead of paying for two.
+  if (live.length > 0) return errorResponse(409, 'This venue has Searwise Pro. Add Shakewise to it in Searwise (Add Shakewise next to your plan), so you pay once.');
 
   const origin = siteOrigin(req);
   try {

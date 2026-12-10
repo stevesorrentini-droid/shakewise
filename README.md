@@ -193,6 +193,7 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - **How it works:** Upgrade → `/api/billing/checkout` (checks the Supabase sign-in) → Stripe Checkout → Stripe calls `/api/stripe/webhook` (signature checked) → the `subscriptions` table → the app shows Pro. Signed-in users can only read their own subscription row; only the server can write it.
 - **Before real charges:** move Vercel to Pro (Hobby is non-commercial), switch to live Stripe keys, and set `NEXT_PUBLIC_BILLING_ENABLED=true`.
 - **Make inventory Pro-only** at the same time, in the Supabase SQL Editor: `update public.app_settings set inventory_requires_pro = true;` (the app locks it as soon as billing is on; this makes the database refuse it too).
+- **Searwise shares this Stripe account and the `subscriptions` table.** Each subscription's metadata says which app it's for (`product`: `shakewise`, `searwise` or `bundle` for both, $69); this webhook stores it (`supabase/017_products.sql`, run before deploying). A Searwise-only plan doesn't give Shakewise Pro; the bundle does. Rows with no product are Shakewise. A venue on Searwise Pro adds Shakewise from Searwise (one subscription, switched to the bundle price).
 
 ## Roadmap
 

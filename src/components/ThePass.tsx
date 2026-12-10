@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { track } from '@/lib/analytics';
 import { openSister, SISTER } from '@/lib/app-switch';
-import { isProStatus } from '@/lib/billing';
+import { coversShakewise, isProStatus } from '@/lib/billing';
 import { fromCocktailRow, type CocktailRow } from '@/lib/cocktails';
 import { formatMoney } from '@/lib/costing';
 import { toCount } from '@/lib/inventory-db';
@@ -64,7 +64,7 @@ async function loadAll(): Promise<Loaded> {
       .select('id, name, ingredients, sell_price, target_pct, spec, batch, batch_plans, venue_id, updated_at')
       .order('updated_at', { ascending: false }),
     db.from('inventory_counts').select('*').order('counted_at', { ascending: false }).limit(300),
-    db.from('subscriptions').select('venue_id, status'),
+    db.from('subscriptions').select('*'),
   ]);
   const failed = [items, cocktails, counts].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);
@@ -81,7 +81,7 @@ async function loadAll(): Promise<Loaded> {
     });
   }
   const onPro = new Set(
-    ((subs.data ?? []) as { venue_id: string | null; status: string }[]).filter((s) => s.venue_id && isProStatus(s.status)).map((s) => s.venue_id as string),
+    ((subs.data ?? []) as { venue_id: string | null; status: string; product?: string | null }[]).filter((s) => s.venue_id && isProStatus(s.status) && coversShakewise(s)).map((s) => s.venue_id as string),
   );
   return { data, onPro };
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { billingTurnedOn, isProStatus, planFor, trialEligible, type Plan } from '@/lib/billing';
+import { billingTurnedOn, coversShakewise, isProStatus, planFor, trialEligible, type Plan } from '@/lib/billing';
 import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
 import { useCodeGrant } from './useCodeGrant';
@@ -15,11 +15,14 @@ export type PlanInfo = {
   trial: boolean;
 };
 
-type Sub = { status?: string; venue_id?: string | null };
+type Sub = { status?: string; venue_id?: string | null; product?: string | null };
 
-/** The open venue's plan: Pro if any of its subscriptions is live. The trial is once per person. */
+/**
+ * The open venue's plan: Pro if any of its Shakewise (or both-apps) subscriptions is live. A
+ * Searwise-only plan doesn't count here. The trial is once per person, across both apps.
+ */
 export function venuePlan(rows: Sub[], venueId: string | null): { status: string | null; hasRow: boolean } {
-  const mine = rows.filter((r) => r.venue_id === venueId);
+  const mine = rows.filter((r) => r.venue_id === venueId && coversShakewise(r));
   return { status: (mine.find((r) => isProStatus(r.status)) ?? mine[0])?.status ?? null, hasRow: rows.length > 0 };
 }
 
