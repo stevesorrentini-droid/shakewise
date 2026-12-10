@@ -9,6 +9,9 @@ import { useRole } from './useRole';
 import { applyBillingPreviewParam } from '@/lib/billing';
 import { applySignInPreviewParam } from '@/lib/sign-in-providers';
 import { readPendingCode, subscribePendingCode, takeCodeFromUrl } from '@/lib/pro-codes';
+import { track } from '@/lib/analytics';
+import { SISTER } from '@/lib/app-switch';
+import { useVenue } from './VenueProvider';
 
 /** Sign in with an emailed link, or show who's signed in. Hidden when accounts aren't set up. */
 export default function AccountBar() {
@@ -39,6 +42,7 @@ export default function AccountBar() {
           <span className="text-muted">
             Signed in as <span className="text-cream">{email}</span>
           </span>
+          <SwitchApp />
           <button type="button" onClick={() => signOut()} className="-my-1 py-1 text-brass hover:underline" data-testid="sign-out">
             Sign out
           </button>
@@ -71,12 +75,63 @@ export default function AccountBar() {
     ) : (
       <SignInForm from="header" autoFocus={signInOpen} />
     );
-  if (!codeWaiting) return signIn;
   return (
     <div className="flex flex-col items-start gap-2 sm:items-end">
       {codeWaiting}
-      {signIn}
+      <div className="flex flex-wrap items-center gap-3">
+        {!signInOpen && !linkError && <SwitchApp />}
+        {signIn}
+      </div>
     </div>
+  );
+}
+
+/**
+ * "Searwise ↗": opens the kitchen app. Signed in, it asks the server for a one-time pass so you
+ * land there signed in, on the same venue; if that fails, Searwise opens anyway and asks you to
+ * sign in. Hidden until NEXT_PUBLIC_SEARWISE_URL is set.
+ */
+function SwitchApp() {
+  const { session } = useAuth();
+  const { venue } = useVenue();
+  const [busy, setBusy] = useState(false);
+  if (!SISTER) return null;
+  const sister = SISTER;
+  // At least 24px tall, so it's easy to tap on a phone (tests/phone.spec.ts checks).
+  const className = 'inline-flex min-h-7 items-center text-sm text-brass hover:underline';
+  const title = `Open Searwise, the kitchen costing app${session ? ', signed in' : ''}`;
+
+  if (!session) {
+    return (
+      <a href={sister.url} className={className} title={title} onClick={() => track('app_switch_started', { signed_in: false })} data-testid="app-switch">
+        Searwise ↗
+      </a>
+    );
+  }
+
+  async function go() {
+    setBusy(true);
+    track('app_switch_started', { signed_in: true });
+    let url = sister.url;
+    try {
+      const res = await fetch('/api/switch', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session!.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ venueId: venue?.id ?? null }),
+      });
+      const body = (await res.json().catch(() => null)) as { url?: string } | null;
+      // Only ever the sister app's own address.
+      if (res.ok && body?.url?.startsWith(`${sister.url}/#handoff=`)) url = body.url;
+    } catch {
+      // Network trouble: open Searwise anyway; it will ask you to sign in.
+    }
+    window.location.assign(url);
+  }
+
+  return (
+    <button type="button" onClick={() => void go()} disabled={busy} className={'-my-1 disabled:opacity-60 ' + className} title={title} data-testid="app-switch">
+      {busy ? 'Opening Searwise…' : 'Searwise ↗'}
+    </button>
   );
 }
 

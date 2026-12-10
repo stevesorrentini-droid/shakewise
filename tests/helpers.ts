@@ -39,6 +39,16 @@ export function supabaseRef(): string | null {
 /** The Supabase project ref from .env.local, or null when accounts aren't configured. */
 export const ref = supabaseRef();
 
+/** Searwise's address (NEXT_PUBLIC_SEARWISE_URL), from the environment or .env.local; null when the switch is off. */
+export function searwiseUrl(): string | null {
+  let url = process.env.NEXT_PUBLIC_SEARWISE_URL;
+  if (!url) {
+    const envFile = nodePath.resolve(__dirname, '../.env.local');
+    if (fs.existsSync(envFile)) url = fs.readFileSync(envFile, 'utf8').match(/^NEXT_PUBLIC_SEARWISE_URL=(.+)$/m)?.[1]?.trim();
+  }
+  return url ? url.replace(/\/+$/, '') : null;
+}
+
 /**
  * Puts a fake signed-in session into the browser (no real inbox needed). The account has already
  * said it runs a bar (manager), unless `role` says otherwise (null: not asked yet).
