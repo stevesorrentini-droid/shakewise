@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import Stripe from 'stripe';
 import {
   checkoutParams,
+  coversShakewise,
+  productOf,
   handleStripeEvent,
   PRO_TRIAL_DAYS,
   proFreeText,
@@ -206,6 +208,8 @@ test.describe('Free trial', () => {
     expect(p.subscription_data?.metadata?.user_id).toBe(USER);
     // Pro is per venue: the webhook saves it against this one.
     expect(p.subscription_data?.metadata?.venue_id).toBe('venue-1');
+    // Searwise sells from the same Stripe account: the webhook records which app this is for.
+    expect(p.subscription_data?.metadata?.product).toBe('shakewise');
     expect(p.customer_email).toBe('owner@testbar.com');
     expect(p.line_items).toEqual([{ price: 'price_test', quantity: 1 }]);
     expect(p.success_url).toBe('https://www.shakewise.app/?checkout=success');
@@ -243,5 +247,25 @@ test.describe('Free trial', () => {
   test('the trial end date is shown only while on the trial', () => {
     expect(trialEndsAt({ status: 'trialing', current_period_end: '2027-01-01T12:00:00Z' })).toBe('2027-01-01T12:00:00Z');
     expect(trialEndsAt({ status: 'active', current_period_end: '2027-01-01T12:00:00Z' })).toBeNull();
+  });
+});
+
+test.describe('Shakewise and Searwise share subscriptions', () => {
+  test('which app a subscription is for', () => {
+    expect(productOf({ product: null })).toBe('shakewise');
+    expect(productOf({})).toBe('shakewise');
+    expect(productOf({ product: 'searwise' })).toBe('searwise');
+    expect(productOf({ product: 'bundle' })).toBe('bundle');
+    expect(coversShakewise({ product: null })).toBe(true);
+    expect(coversShakewise({ product: 'bundle' })).toBe(true);
+    expect(coversShakewise({ product: 'searwise' })).toBe(false);
+  });
+
+  test('the webhook saves the product from Stripe, and only a real one', () => {
+    expect(subscriptionRowFrom(sub({ metadata: { user_id: USER, product: 'bundle' } }), USER).product).toBe('bundle');
+    expect(subscriptionRowFrom(sub({ metadata: { user_id: USER, product: 'searwise' } }), USER).product).toBe('searwise');
+    // Not said (or nonsense): left out, so the saved product stays.
+    expect(subscriptionRowFrom(sub(), USER)).not.toHaveProperty('product');
+    expect(subscriptionRowFrom(sub({ metadata: { user_id: USER, product: 'cocktails' } }), USER)).not.toHaveProperty('product');
   });
 });

@@ -65,7 +65,8 @@ export function checkoutParams(o: {
     ...(o.existingCustomerId ? { customer: o.existingCustomerId } : o.email ? { customer_email: o.email } : {}),
     payment_method_collection: 'always' as const,
     subscription_data: {
-      metadata: { user_id: o.userId, venue_id: o.venueId },
+      // product: which app it's for. Searwise sells from the same Stripe account and this webhook records both.
+      metadata: { user_id: o.userId, venue_id: o.venueId, product: 'shakewise' },
       ...(trial
         ? { trial_period_days: PRO_TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: 'cancel' as const } } }
         : {}),
@@ -90,6 +91,23 @@ export type Plan = 'beta' | 'free' | 'pro';
 
 /** Stripe statuses that keep Pro features on. past_due = card failed, Stripe is retrying. */
 const PRO_STATUSES = new Set(['active', 'trialing', 'past_due']);
+
+/**
+ * Searwise (the kitchen app) shares this Stripe account and subscriptions table. Each subscription
+ * says which app it's for in its metadata: 'shakewise', 'searwise', or 'bundle' (both). Rows from
+ * before Searwise have none and are Shakewise.
+ */
+export type Product = 'shakewise' | 'searwise' | 'bundle';
+const PRODUCTS: readonly string[] = ['shakewise', 'searwise', 'bundle'];
+
+export function productOf(row: { product?: string | null }): Product {
+  return row.product === 'searwise' || row.product === 'bundle' ? row.product : 'shakewise';
+}
+
+/** Does this subscription row cover Shakewise? Everything except a Searwise-only plan. */
+export function coversShakewise(row: { product?: string | null }): boolean {
+  return productOf(row) !== 'searwise';
+}
 
 export function isProStatus(status: string | null | undefined): boolean {
   return !!status && PRO_STATUSES.has(status);
@@ -162,6 +180,8 @@ export interface SubscriptionRow {
   current_period_end: string | null;
   cancel_at_period_end: boolean;
   cancel_at: string | null;
+  /** Which app (from Stripe's metadata). Left out when Stripe doesn't say: the saved one stays. */
+  product?: Product;
 }
 
 export function customerIdOf(sub: Pick<SubscriptionLike, 'customer'>): string {
@@ -173,6 +193,7 @@ export function subscriptionRowFrom(sub: SubscriptionLike, userId: string): Subs
   const item = sub.items.data[0];
   const periodEnd = item?.current_period_end;
   const venueId = sub.metadata?.venue_id;
+  const product = sub.metadata?.product;
   return {
     user_id: userId,
     ...(venueId ? { venue_id: venueId } : {}),
@@ -183,6 +204,7 @@ export function subscriptionRowFrom(sub: SubscriptionLike, userId: string): Subs
     current_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
     cancel_at_period_end: sub.cancel_at_period_end,
     cancel_at: sub.cancel_at ? new Date(sub.cancel_at * 1000).toISOString() : null,
+    ...(product && PRODUCTS.includes(product) ? { product: product as Product } : {}),
   };
 }
 

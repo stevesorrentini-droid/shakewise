@@ -10,6 +10,7 @@
 -- with_code_first_venue t and with_code_second_venue t; user2_without_code f; user1_sees_codes 1
 -- and user2_sees_codes 0; an error for user 2 using a code from the browser, then
 -- user2_codes_after_trying 0; code_expired f;
+-- searwise_only f; bundle t; no_product_is_shakewise t; an error for a made-up product;
 -- then errors reading feedback and welcome_emails, and writing feedback, from the browser.
 
 do $$ begin
@@ -94,6 +95,24 @@ reset role; update public.pro_codes set pro_until = now() - interval '1 second' 
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001', false);
 select public.inventory_allowed(public.first_venue_of('00000000-0000-0000-0000-000000000001')) as code_expired;
+
+-- 6b. Searwise shares the subscriptions table (017_products.sql): a Searwise-only plan doesn't
+-- open Shakewise inventory; the both-apps plan and old rows with no product do.
+reset role;
+\ir ../017_products.sql
+\ir ../017_products.sql
+insert into public.subscriptions (user_id, venue_id, stripe_customer_id, stripe_subscription_id, status, product)
+  values ('00000000-0000-0000-0000-000000000001', public.first_venue_of('00000000-0000-0000-0000-000000000001'), 'cus_1', 'sub_kitchen', 'active', 'searwise');
+set role authenticated;
+select public.inventory_allowed(public.first_venue_of('00000000-0000-0000-0000-000000000001')) as searwise_only;
+reset role; update public.subscriptions set product = 'bundle' where stripe_subscription_id = 'sub_kitchen';
+set role authenticated;
+select public.inventory_allowed(public.first_venue_of('00000000-0000-0000-0000-000000000001')) as bundle;
+reset role; update public.subscriptions set product = null where stripe_subscription_id = 'sub_kitchen';
+set role authenticated;
+select public.inventory_allowed(public.first_venue_of('00000000-0000-0000-0000-000000000001')) as no_product_is_shakewise;
+reset role; update public.subscriptions set product = 'cocktails' where stripe_subscription_id = 'sub_kitchen';
+set role authenticated;
 
 -- 7. Feedback and the welcome log are only for the server. (On Supabase the browser role can
 -- reach every table, so row-level security with no policies is what keeps them closed there.)

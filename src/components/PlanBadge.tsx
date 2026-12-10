@@ -10,6 +10,7 @@ import {
   BETA_ENDS_SHORT,
   billingTurnedOn,
   planEndsAt,
+  coversShakewise,
   isProStatus,
   planFor,
   PRO_PRICE_LABEL,
@@ -24,7 +25,7 @@ import ProCode from './ProCode';
 import { useCodeGrant } from './useCodeGrant';
 import { codeDay } from '@/lib/pro-codes';
 
-type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null; venue_id?: string | null };
+type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null; venue_id?: string | null; product?: string | null };
 /** key: person and venue. sub: the open venue's. any: whether this person ever had one (the trial is once). */
 type Loaded = { key: string; sub: Sub | null; any: boolean; failed?: boolean };
 type Note = { tone: 'good' | 'bad' | 'muted'; text: string } | null;
@@ -94,7 +95,8 @@ export default function PlanBadge() {
       }
       // Pro is per venue: this venue's live subscription, else its latest one.
       const all = (data ?? []) as Sub[];
-      const mine = all.filter((s) => s.venue_id === venueId);
+      // A Searwise-only plan (the kitchen app) isn't Shakewise Pro.
+      const mine = all.filter((s) => s.venue_id === venueId && coversShakewise(s));
       const sub = mine.find((s) => isProStatus(s.status)) ?? mine[0] ?? null;
       setLoaded({ key: key!, sub, any: all.length > 0 });
       tries -= 1;
