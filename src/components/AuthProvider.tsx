@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@supabase/supabase-js';
 import { getSupabase, takeSignInLink } from '@/lib/supabase';
 import { EXPIRED_LINK_MESSAGE } from '@/lib/sign-in-link';
+import { HANDOFF_FAILED_MESSAGE } from '@/lib/app-switch';
+import { markVenuePicked, setOpenVenueId } from '@/lib/venues';
 import type { SignInProvider } from '@/lib/sign-in-providers';
 import { isNewSignIn, track, type SignInSource } from '@/lib/analytics';
 
@@ -90,6 +92,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // No `cancelled` check: in development React runs this twice, and the link is taken once.
         if (error) setLinkError(EXPIRED_LINK_MESSAGE);
         else setLinkSignedIn(true);
+      } else if (link?.kind === 'handoff') {
+        // Arrived from Searwise: trade the one-time pass for this site's own session, and open the
+        // venue that was open there (picked already, so The Pass doesn't ask again; ignored later
+        // if it isn't one of yours).
+        const { error } = await db.auth.verifyOtp({ token_hash: link.tokenHash, type: 'magiclink' });
+        if (error) setLinkError(HANDOFF_FAILED_MESSAGE);
+        else {
+          if (link.venueId) {
+            setOpenVenueId(link.venueId);
+            markVenuePicked(true);
+          }
+          track('app_switch_arrived', {});
+        }
       } else if (link?.kind === 'error') {
         setLinkError(link.message);
       }
