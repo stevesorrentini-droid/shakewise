@@ -1,7 +1,7 @@
 import { test, expect, type Download, type Page } from '@playwright/test';
 import { readFile } from 'fs/promises';
 import readExcelFile from 'read-excel-file/node';
-import { mockEmptyTables, TEST_VENUE, mockInventory, mockPriceItems, openApp, ref, signInAs, type CountRow, type Row } from './helpers';
+import { mockEmptyTables, TEST_VENUE, mockInventory, mockPriceItems, openApp, ref, searwiseUrl, signInAs, type CountRow, type Row } from './helpers';
 
 /** Downloading inventory and the menu as PDF or Excel: a Pro feature, free during the beta. */
 
@@ -118,5 +118,86 @@ test.describe('Exports', () => {
     await page.getByTestId('tab-menu').click();
     const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-menu').getByTestId('export-pdf').click()]);
     expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+  });
+});
+
+test.describe('Bar + kitchen in one file', () => {
+  test.skip(!ref || !searwiseUrl(), 'Set NEXT_PUBLIC_SEARWISE_URL to connect Searwise');
+  const SEARWISE = searwiseUrl() ?? '';
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const KITCHEN = {
+    report: {
+      brand: 'Searwise',
+      title: 'Kitchen inventory',
+      subtitle: '',
+      fileName: 'Searwise count - 2026-12-01',
+      summary: [],
+      sections: [
+        { title: 'Count', columns: [{ header: 'Item', kind: 'text', width: 28 }, { header: 'Value', kind: 'money', width: 11 }], rows: [{ heading: 'Walk-in cooler' }, ['Chicken breast', 291.6]], total: ['Total', 291.6] },
+      ],
+    },
+    totals: { countedAt: '2026-12-01T22:00:00Z', previousAt: null, onHand: 291.6, toOrder: 129.6, orderItems: 1, used: null, explained: null, unaccounted: null },
+  };
+
+  async function countOnce(page: Page) {
+    await page.getByTestId('view-inventory').click();
+    await page.getByTestId('inventory-start').click();
+    await page.locator('[data-testid="count-row"][data-item="Buffalo Trace"]').getByTestId('count-full').fill('1');
+    await page.getByTestId('count-save').click();
+    await expect(page.getByTestId('count-results')).toBeVisible();
+  }
+
+  test('no kitchen counts in Searwise: no bar + kitchen download', async ({ page }) => {
+    await page.route(`https://${ref}.supabase.co/rest/v1/food_counts**`, (r) => r.fulfill({ json: [] }));
+    await setUp(page, { counts: [lastWeek] });
+    await countOnce(page);
+    await expect(page.getByTestId('export-bar-kitchen')).toHaveCount(0);
+  });
+
+  test('with a kitchen count, both go into one Excel file: overview, bar, then kitchen', async ({ page }) => {
+    const asked: { url: string; auth?: string; venue?: string }[] = [];
+    await page.route(`https://${ref}.supabase.co/rest/v1/food_counts**`, (r) => r.fulfill({ json: [{ counted_at: '2026-12-01T22:00:00Z' }] }));
+    await page.route(`${SEARWISE}/api/report/inventory**`, (route) => {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      asked.push({ url: req.url(), auth: req.headers()['authorization'], venue: req.headers()['x-shakewise-venue'] });
+      return route.fulfill({ json: KITCHEN, headers: cors });
+    });
+    await setUp(page, { counts: [lastWeek] });
+    await countOnce(page);
+
+    await expect(page.getByTestId('export-bar-kitchen')).toContainText('With your Searwise kitchen count, in one file.');
+    const [xlsx] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-both-xlsx').click()]);
+    expect(xlsx.suggestedFilename()).toMatch(/^Bar and kitchen inventory - Test Bar - \d{4}-\d{2}-\d{2}\.xlsx$/);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].url).toContain('near=');
+    expect(asked[0].auth).toMatch(/^Bearer .+/);
+    expect(asked[0].venue).toBe(TEST_VENUE.id);
+    const sheets = await sheetsOf(xlsx);
+    expect(sheets.map((s) => s.sheet)).toEqual(['Summary', 'Overview', 'Bar · Count', 'Bar · Value by category', 'Bar · Order list', 'Bar · Usage and variance', 'Bar · Drinks sold', 'Kitchen · Count']);
+    const overview = sheets[1].data;
+    expect(overview.find((r) => r[0] === 'On hand')).toEqual(['On hand', 27, 291.6, 318.6]);
+    expect(sheets[7].data).toContainEqual(['Chicken breast', 291.6]);
+  });
+
+  test('if Searwise can’t send the kitchen count, it says why', async ({ page }) => {
+    await page.route(`https://${ref}.supabase.co/rest/v1/food_counts**`, (r) => r.fulfill({ json: [{ counted_at: '2026-12-01T22:00:00Z' }] }));
+    await page.route(`${SEARWISE}/api/report/inventory**`, (route) =>
+      route.request().method() === 'OPTIONS'
+        ? route.fulfill({ status: 204, headers: cors })
+        : route.fulfill({ status: 402, json: { error: 'Inventory is part of Searwise Pro. Upgrade to count and upload inventories.' }, headers: cors }),
+    );
+    await setUp(page, { counts: [lastWeek] });
+    await countOnce(page);
+    await page.getByTestId('export-both-pdf').click();
+    await expect(page.getByTestId('export-bar-kitchen').getByTestId('export-note')).toHaveText('Inventory is part of Searwise Pro. Upgrade to count and upload inventories.');
+  });
+
+  test('the bar report endpoint needs a sign-in, and only Searwise’s pages may read it from another site', async ({ request }) => {
+    const res = await request.get('/api/report/inventory', { headers: { origin: SEARWISE } });
+    expect([401, 503]).toContain(res.status()); // 503 where the server keys aren't set
+    expect(res.headers()['access-control-allow-origin']).toBe(SEARWISE);
+    const other = await request.fetch('/api/report/inventory', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } });
+    expect(other.headers()['access-control-allow-origin']).toBeUndefined();
   });
 });

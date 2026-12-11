@@ -33,9 +33,9 @@ type Events = {
   menu_report_requested: { signed_in: boolean; lines: number };
   inventory_opened: { plan: string };
   /** An export file was made. */
-  export_downloaded: { what: 'inventory' | 'menu'; format: 'pdf' | 'xlsx' };
+  export_downloaded: { what: 'inventory' | 'menu' | 'bar-kitchen'; format: 'pdf' | 'xlsx' };
   /** Someone tried a Pro feature they don't have yet. */
-  export_locked: { what: 'inventory' | 'menu'; reason: 'signed_out' | 'not_pro' };
+  export_locked: { what: 'inventory' | 'menu' | 'bar-kitchen'; reason: 'signed_out' | 'not_pro' };
   pro_feature_upgrade: { from: string };
   inventory_count_started: { items: number; resumed: boolean; invoiced?: number };
   /** A scanned invoice's quantities were logged for the next count. */
