@@ -100,7 +100,7 @@ type Events = {
   arrival_hero_shown: { from: 'instagram' };
   arrival_hero_try: { from: 'instagram' };
   arrival_hero_skip: { from: 'instagram' };
-  upgrade_clicked: { trial?: boolean };
+  upgrade_clicked: { trial?: boolean; product?: 'shakewise' | 'bundle' };
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;
 };

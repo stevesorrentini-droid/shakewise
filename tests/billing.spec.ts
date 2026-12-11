@@ -42,12 +42,44 @@ async function mockSubscription(
 test.describe('Shakewise Pro (signed in)', () => {
   test.skip(!ref, 'Supabase is not configured in .env.local');
 
-  test('during the beta, Pro is free and there is nothing to buy', async ({ page }) => {
+  test('during the beta, Pro is free, and buying early is behind Start Pro now', async ({ page }) => {
     await signInAs(page, 'owner@testbar.com');
+    await mockSubscription(page, { status: null });
     await openApp(page);
 
     await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free during the beta, until Jan 1');
     await expect(page.getByTestId('upgrade-button')).toHaveCount(0);
+    await expect(page.getByTestId('start-pro')).toBeVisible();
+  });
+
+  test('during the beta anyone can start Shakewise Pro or both apps early, with the trial', async ({ page }) => {
+    const sent: unknown[] = [];
+    await signInAs(page, 'owner@testbar.com');
+    await mockSubscription(page, { status: null });
+    await page.route('**/api/billing/checkout', (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: { url: '/?checkout=cancelled' } });
+    });
+    await openApp(page);
+
+    await page.getByTestId('start-pro').click();
+    const panel = page.getByTestId('start-pro-panel');
+    await expect(panel).toContainText('Pro is free for everyone until Jan 1. Start your plan now to keep it after that.');
+    await expect(panel.getByTestId('upgrade-button')).toHaveText('Start 30-day free trial · then $29/month per venue');
+    await expect(panel.getByTestId('upgrade-bundle')).toContainText('Shakewise + Searwise Pro · free for 30 days, then $69/month per venue');
+    await expect(panel.getByTestId('trial-note')).toBeVisible();
+    await panel.getByTestId('upgrade-bundle').click();
+    await expect.poll(() => sent).toEqual([{ product: 'bundle' }]);
+  });
+
+  test('during the beta, a plan already paid for shows as Pro with Manage billing', async ({ page }) => {
+    await signInAs(page, 'owner@testbar.com');
+    await mockSubscription(page, { status: 'trialing', current_period_end: '2027-01-10T12:00:00Z' });
+    await openApp(page);
+
+    await expect(page.getByTestId('plan-badge')).toContainText('Pro · free trial until');
+    await expect(page.getByTestId('manage-billing')).toBeVisible();
+    await expect(page.getByTestId('start-pro')).toHaveCount(0);
   });
 
   test('a new account starts the 30-day free trial, and Pro shows with the trial end date', async ({ page }) => {
