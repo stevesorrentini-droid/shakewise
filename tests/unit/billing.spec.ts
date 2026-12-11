@@ -223,7 +223,8 @@ test.describe('Free trial', () => {
     expect(p.line_items).toEqual([{ price: 'price_bundle', quantity: 1 }]);
     expect(p.subscription_data?.metadata?.product).toBe('bundle');
     expect(p.subscription_data?.trial_period_days).toBe(30);
-    expect(p.custom_text?.submit?.message).toContain('Shakewise and Searwise Pro');
+    const submit = p.custom_text?.submit;
+    expect(submit && submit.message).toContain('Shakewise and Searwise Pro');
   });
 
   test('anyone who had a subscription before pays from day one', () => {
