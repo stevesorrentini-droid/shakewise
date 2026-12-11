@@ -5,7 +5,7 @@ import { listCounts } from '@/lib/inventory-db';
 import { listPriceItems } from '@/lib/price-list';
 import { hasProAccess } from '@/lib/server/pro';
 import { corsHeaders } from '@/lib/server/sister-cors';
-import { getAdminDb, userFromRequest } from '@/lib/server/stripe';
+import { getAdminDb, userDb, userFromRequest } from '@/lib/server/stripe';
 import { venueFor } from '@/lib/server/venue';
 
 function reply(req: Request, status: number, body: unknown): Response {
@@ -30,12 +30,15 @@ export async function GET(req: Request) {
   if (!venueId) return reply(req, 404, { error: 'No bar counts for this venue in Shakewise.' });
   if (!(await hasProAccess(db, user.id, venueId))) return reply(req, 402, { error: 'Inventory is part of Shakewise Pro.' });
 
+  // Read as the person (their row rules), not with the secret key.
+  const asUser = userDb(req);
+  if (!asUser) return reply(req, 401, { error: 'Sign in first, then try again.' });
   try {
     const [counts, items, cocktails, venue] = await Promise.all([
-      listCounts(db, venueId),
-      listPriceItems(db, venueId),
-      listAccountCocktails(db, venueId),
-      db.from('venues').select('name').eq('id', venueId).limit(1),
+      listCounts(asUser, venueId),
+      listPriceItems(asUser, venueId),
+      listAccountCocktails(asUser, venueId),
+      asUser.from('venues').select('name').eq('id', venueId).limit(1),
     ]);
     const near = new URL(req.url).searchParams.get('near');
     const count = near && !Number.isNaN(Date.parse(near)) ? closestCount(counts, near) : (counts[0] ?? null);

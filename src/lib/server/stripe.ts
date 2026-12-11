@@ -65,3 +65,16 @@ export function isMissingCustomer(err: unknown): boolean {
   const param = e?.param ?? e?.raw?.param;
   return code === 'resource_missing' && param === 'customer';
 }
+
+/**
+ * Supabase as the person who sent this request (their sign-in token, the publishable key): the
+ * database's own row rules decide what it can see, exactly as in the browser. Used to read a
+ * venue's recipes and counts on the server; the secret key isn't allowed to read those tables.
+ */
+export function userDb(req: Request): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const token = req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
+  if (!url || !key || !token) return null;
+  return createClient(url, key, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
+}
