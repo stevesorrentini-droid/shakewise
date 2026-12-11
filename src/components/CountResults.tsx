@@ -17,7 +17,12 @@ import {
   type SaleLine,
 } from '@/lib/inventory';
 import { parseAmount } from '@/lib/parse';
-import { inventoryReport } from '@/lib/export-report';
+import { inventoryReport, inventoryTotals, type Report } from '@/lib/export-report';
+import { SISTER } from '@/lib/app-switch';
+import { combineReports, type ReportPart } from '@/lib/combined-report';
+import { getSupabase } from '@/lib/supabase';
+import { useAuth } from './AuthProvider';
+import { useVenue } from './VenueProvider';
 import ExportButtons from './ExportButtons';
 import type { PriceItem } from '@/lib/price-list';
 
@@ -94,6 +99,29 @@ export default function CountResults({
   const typedAny = Object.values(sold).some((v) => v && v !== '0');
   const [showManual, setShowManual] = useState(typedAny);
   const salesCard = useRef<HTMLDivElement>(null);
+  const kitchen = useKitchenCounts();
+  const { session } = useAuth();
+  const venue = useVenue().venue;
+
+  /** The kitchen's count closest to this one, from Searwise, with this bar count: one file. */
+  async function barAndKitchen(): Promise<Report> {
+    if (!SISTER) throw new Error('Searwise isn’t connected here.');
+    let res: Response;
+    try {
+      res = await fetch(`${SISTER.url}/api/report/inventory?near=${encodeURIComponent(count.countedAt)}`, {
+        headers: { Authorization: `Bearer ${session?.access_token ?? ''}`, ...(venue ? { 'x-shakewise-venue': venue.id } : {}) },
+      });
+    } catch {
+      throw new Error("Couldn't reach Searwise for the kitchen count. Check your connection and try again.");
+    }
+    const body = (await res.json().catch(() => ({}))) as Partial<ReportPart> & { error?: string };
+    if (!res.ok || !body.report || !body.totals) throw new Error(body.error ?? "Couldn't load the kitchen count from Searwise. Try again in a minute.");
+    return combineReports(
+      { report: inventoryReport(count, previous, items, cocktails, venue?.name ?? ''), totals: inventoryTotals(count, previous, items, cocktails) },
+      { report: body.report, totals: body.totals },
+      venue?.name ?? '',
+    );
+  }
   useEffect(() => {
     if (focusSales) salesCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [focusSales]);
@@ -236,7 +264,10 @@ export default function CountResults({
         </p>
       )}
 
-      <ExportButtons what="inventory" build={() => inventoryReport(count, previous, items, cocktails)} />
+      <div className="flex flex-col gap-2">
+        <ExportButtons what="inventory" build={() => inventoryReport(count, previous, items, cocktails)} />
+        {kitchen && <ExportButtons what="bar-kitchen" label="Bar + kitchen" hint="With your Searwise kitchen count, in one file." build={barAndKitchen} />}
+      </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="On hand" value={formatMoney(value.total)} hint={`${count.lines.length} ${count.lines.length === 1 ? 'item' : 'items'} counted`} testId="count-value-total" />
@@ -345,4 +376,24 @@ export default function CountResults({
       </div>
     </section>
   );
+}
+
+/** Whether this venue counts its kitchen in Searwise too (the bar + kitchen download shows only then). */
+function useKitchenCounts(): boolean {
+  const { session } = useAuth();
+  const venueId = useVenue().venue?.id ?? null;
+  const [found, setFound] = useState<{ venueId: string; yes: boolean } | null>(null);
+  useEffect(() => {
+    const db = getSupabase();
+    if (!SISTER || !db || !session || !venueId) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await db.from('food_counts').select('counted_at').eq('venue_id', venueId).limit(1);
+      if (!cancelled) setFound({ venueId, yes: !error && (data ?? []).length > 0 });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session, venueId]);
+  return Boolean(found && found.venueId === venueId && found.yes);
 }

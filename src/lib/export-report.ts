@@ -4,6 +4,7 @@
  * and the PDF always hold the same numbers. Pure functions, unit-tested.
  */
 import type { SavedCocktail } from './cocktails';
+import type { InventoryTotals } from './combined-report';
 import {
   countValue,
   expectedUsage,
@@ -55,6 +56,10 @@ export interface ReportSection {
 }
 
 export interface Report {
+  /** Whose report: shown on top of the Summary sheet and the PDF. Default Shakewise. */
+  brand?: string;
+  /** The web address in the PDF's footer. Default shakewise.app. */
+  site?: string;
   title: string;
   subtitle: string;
   /** Without the extension. */
@@ -64,11 +69,11 @@ export interface Report {
   sections: ReportSection[];
 }
 
-const col = (header: string, kind: ColumnKind, width = kind === 'text' ? 16 : 12): ReportColumn => ({ header, kind, width });
+export const col = (header: string, kind: ColumnKind, width = kind === 'text' ? 16 : 12): ReportColumn => ({ header, kind, width });
 
-const round = (n: number, places = 4) => Math.round(n * 10 ** places) / 10 ** places;
-const usd = (n: number) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const pct = (f: number) => `${(f * 100).toFixed(1)}%`;
+export const round = (n: number, places = 4) => Math.round(n * 10 ** places) / 10 ** places;
+export const usd = (n: number) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const pct = (f: number) => `${(f * 100).toFixed(1)}%`;
 
 /** yyyy-mm-dd in the browser's time zone, for file names. */
 export function fileDate(iso: string | Date): string {
@@ -117,6 +122,33 @@ export function groupByType<T extends { category: string; type: string; name: st
       heading: `${INVENTORY_CATEGORY_LABEL[g.category as keyof typeof INVENTORY_CATEGORY_LABEL]} · ${g.type || 'No type'}`,
       lines: [...g.lines].sort((a, b) => byText(a.name, b.name)),
     }));
+}
+
+/** The headline numbers of one count, for the bar and kitchen file (combined-report.ts). */
+export function inventoryTotals(count: InventoryCount, previous: InventoryCount | null, items: PriceItem[], cocktails: SavedCocktail[]): InventoryTotals {
+  const parById = new Map(items.map((i) => [i.id, i.par ?? null]));
+  const orders = orderList(count.lines, parById);
+  const totals: InventoryTotals = {
+    countedAt: count.countedAt,
+    previousAt: previous?.countedAt ?? null,
+    onHand: round(countValue(count.lines).total, 2),
+    toOrder: round(orders.reduce((s, o) => s + o.order * o.cost, 0), 2),
+    orderItems: orders.length,
+    used: null,
+    explained: null,
+    unaccounted: null,
+  };
+  if (previous) {
+    const usage = usageBetween(previous, count);
+    const gaps = variance(usage, expectedUsage(count.sales, cocktails, items)).filter((r) => r.used !== 0 || r.expected !== 0);
+    const sums = summarizeVariance(gaps, new Map(count.lines.map((l) => [l.itemId, l.cost])));
+    totals.used = round(sums.usedValue, 2);
+    if (count.sales.some((s) => s.sold > 0)) {
+      totals.explained = round(sums.expectedValue, 2);
+      totals.unaccounted = round(sums.gapValue, 2);
+    }
+  }
+  return totals;
 }
 
 /** Everything in one count: the count itself, value, order list, and (with an earlier count) usage and variance. */

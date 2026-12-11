@@ -56,7 +56,7 @@ function sectionSheet(section: ReportSection): SheetData {
 export async function toExcel(report: Report): Promise<Blob> {
   const taken = new Set<string>();
   const summary: SheetData = [
-    [{ value: `Shakewise · ${report.title}`, type: String, fontWeight: 'bold', fontSize: 14 }],
+    [{ value: `${report.brand ?? 'Shakewise'} · ${report.title}`, type: String, fontWeight: 'bold', fontSize: 14 }],
     [report.subtitle ? { value: report.subtitle, type: String } : null],
     [null],
     ...report.summary.map(([label, value]): Cell[] => [{ value: label, type: String, fontWeight: 'bold' }, { value, type: String }]),
@@ -119,7 +119,7 @@ export function toPdfBytes(report: Report): ArrayBuffer {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(...BRASS);
-  doc.text('SHAKEWISE', margin, y);
+  doc.text((report.brand ?? 'Shakewise').toUpperCase(), margin, y);
   y += 26;
   doc.setFont('times', 'normal');
   doc.setFontSize(26);
@@ -200,7 +200,7 @@ export function toPdfBytes(report: Report): ArrayBuffer {
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
     const h = doc.internal.pageSize.getHeight();
-    doc.text('shakewise.app', margin, h - 20);
+    doc.text(report.site ?? 'shakewise.app', margin, h - 20);
     doc.text(`Page ${p} of ${pages}`, doc.internal.pageSize.getWidth() - margin, h - 20, { align: 'right' });
   }
   return doc.output('arraybuffer');
