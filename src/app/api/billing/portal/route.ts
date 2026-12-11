@@ -1,4 +1,4 @@
-import { errorResponse, getAdminDb, getStripe, NOT_SET_UP, siteOrigin, userFromRequest } from '@/lib/server/stripe';
+import { errorResponse, getAdminDb, getStripe, isMissingCustomer, NOT_SET_UP, siteOrigin, userFromRequest } from '@/lib/server/stripe';
 
 /** Opens Stripe's billing page, where a Pro customer can change their card, see invoices or cancel. */
 export async function POST(req: Request) {
@@ -21,6 +21,7 @@ export async function POST(req: Request) {
     });
     return Response.json({ url: portal.url });
   } catch (err) {
+    if (isMissingCustomer(err)) return errorResponse(404, "Couldn't find your billing account in Stripe. Email us and we'll sort it out.");
     console.error('Billing portal failed', err);
     return errorResponse(502, "Couldn't open billing. Try again in a minute.");
   }
