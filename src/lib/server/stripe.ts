@@ -54,3 +54,14 @@ export const NOT_SET_UP = "Payments aren't set up yet. Shakewise Pro is free dur
 export function errorResponse(status: number, error: string): Response {
   return Response.json({ error }, { status });
 }
+
+/**
+ * Stripe says the saved customer doesn't exist: it was made in a different Stripe mode or sandbox
+ * (early test data), or deleted. Checkout then starts with a fresh customer instead of failing.
+ */
+export function isMissingCustomer(err: unknown): boolean {
+  const e = err as { code?: unknown; param?: unknown; raw?: { code?: unknown; param?: unknown } } | null;
+  const code = e?.code ?? e?.raw?.code;
+  const param = e?.param ?? e?.raw?.param;
+  return code === 'resource_missing' && param === 'customer';
+}

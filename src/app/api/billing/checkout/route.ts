@@ -1,5 +1,5 @@
 import { checkoutParams, coversShakewise, isProStatus } from '@/lib/billing';
-import { errorResponse, getAdminDb, getStripe, NOT_SET_UP, siteOrigin, userFromRequest } from '@/lib/server/stripe';
+import { errorResponse, getAdminDb, getStripe, isMissingCustomer, NOT_SET_UP, siteOrigin, userFromRequest } from '@/lib/server/stripe';
 import { venueAccessFor } from '@/lib/server/venue';
 
 /** Starts a Stripe Checkout for Shakewise Pro, for the open venue, and returns its URL. */
@@ -31,17 +31,26 @@ export async function POST(req: Request) {
   const origin = siteOrigin(req);
   try {
     // A free trial for anyone who has never had a subscription; the card is taken up front.
-    const session = await stripe.checkout.sessions.create(
+    const params = (existingCustomerId: string | null | undefined) =>
       checkoutParams({
         priceId,
         userId: user.id,
         venueId,
         email: user.email,
-        existingCustomerId: subs[0]?.stripe_customer_id,
+        existingCustomerId,
         hadSubscription: subs.length > 0,
         origin,
-      }),
-    );
+      });
+    const saved = subs.find((s) => s.stripe_customer_id)?.stripe_customer_id;
+    let session;
+    try {
+      session = await stripe.checkout.sessions.create(params(saved));
+    } catch (err) {
+      // The saved customer is from another Stripe mode or was deleted: start with a fresh one.
+      if (!saved || !isMissingCustomer(err)) throw err;
+      console.warn('Saved Stripe customer not found; starting checkout with a new one');
+      session = await stripe.checkout.sessions.create(params(null));
+    }
     if (!session.url) throw new Error('Stripe returned no checkout URL');
     return Response.json({ url: session.url });
   } catch (err) {
