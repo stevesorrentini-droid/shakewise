@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -48,6 +48,7 @@ insert into auth.users values
 \ir ../019_team_access.sql
 -- Running it twice changes nothing.
 \ir ../019_team_access.sql
+\ir ../020_new_venue_fix.sql
 
 -- Results, and a way to check "this is refused" without stopping the script.
 create table public.results (n serial, name text, ok boolean);
@@ -89,7 +90,9 @@ insert into public.results (name, ok) values
   ('outsider role is null', public.venue_role('11111111-1111-4111-8111-111111111111') is null),
   ('outsider cannot add a bottle', public.refused($$insert into public.price_items (name, category, size_ml, cost, venue_id) values ('Sneaky', 'spirit', 750, 1, '11111111-1111-4111-8111-111111111111')$$)),
   ('outsider cannot make an invite', public.refused($$insert into public.venue_invites (venue_id, role) values ('11111111-1111-4111-8111-111111111111', 'manager')$$)),
-  ('outsider cannot join without a link', public.refused($$insert into public.venue_members (venue_id, user_id, role) values ('11111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000004', 'manager')$$));
+  ('outsider cannot join without a link', public.refused($$insert into public.venue_members (venue_id, user_id, role) values ('11111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000004', 'manager')$$)),
+  -- The app adds a venue and reads the new row back in one request (020_new_venue_fix.sql).
+  ('anyone can add a venue of their own', not public.refused($$insert into public.venues (user_id, name) values ('00000000-0000-0000-0000-000000000004', 'Second bar') returning id, name$$));
 
 -- 2. The owner makes a Manager link and a Staff link.
 select public.as_user(1);

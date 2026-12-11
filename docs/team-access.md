@@ -40,7 +40,7 @@ Already done on the live database: `017_products.sql` (Searwise) and `018_server
 
 ## Tests
 
-- Database: `createdb swtest5 && psql -d swtest5 -f supabase/tests/team.sql` → `failures 0 | checks 76`.
+- Database: `createdb swtest5 && psql -d swtest5 -f supabase/tests/team.sql` → `failures 0 | checks 77`.
 - Unit: `tests/unit/team.spec.ts` (roles, links, the server's venue and Pro checks).
 - Browser: `tests/team.spec.ts` (owner's panel, joining signed out and signed in, Staff limits, Manager, leaving).
 
