@@ -218,6 +218,14 @@ test.describe('Free trial', () => {
     expect(submit && submit.message).toContain('https://www.shakewise.app/terms');
   });
 
+  test('both apps on one plan is recorded as the bundle, with the trial', () => {
+    const p = checkoutParams({ ...base, priceId: 'price_bundle', hadSubscription: false, product: 'bundle' });
+    expect(p.line_items).toEqual([{ price: 'price_bundle', quantity: 1 }]);
+    expect(p.subscription_data?.metadata?.product).toBe('bundle');
+    expect(p.subscription_data?.trial_period_days).toBe(30);
+    expect(p.custom_text?.submit?.message).toContain('Shakewise and Searwise Pro');
+  });
+
   test('anyone who had a subscription before pays from day one', () => {
     const p = checkoutParams({ ...base, existingCustomerId: 'cus_1', hadSubscription: true });
     expect(p.subscription_data).not.toHaveProperty('trial_period_days');

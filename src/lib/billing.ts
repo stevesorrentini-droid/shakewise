@@ -6,6 +6,8 @@
 import type Stripe from 'stripe';
 
 export const PRO_PRICE_LABEL = '$29/month per venue';
+/** Shakewise Pro and Searwise Pro together, on one plan. */
+export const BUNDLE_PRICE_LABEL = '$69/month per venue';
 
 /** Days of Pro free before the first charge. A card is taken at the start; cancel anytime before. */
 export const PRO_TRIAL_DAYS = 30;
@@ -56,8 +58,12 @@ export function checkoutParams(o: {
   existingCustomerId: string | null | undefined;
   hadSubscription: boolean;
   origin: string;
+  /** 'bundle': Shakewise and Searwise Pro on one plan. Default: Shakewise alone. */
+  product?: 'shakewise' | 'bundle';
 }): Stripe.Checkout.SessionCreateParams {
   const trial = !o.hadSubscription;
+  const product = o.product ?? 'shakewise';
+  const name = product === 'bundle' ? 'Shakewise and Searwise Pro' : 'Shakewise Pro';
   return {
     mode: 'subscription' as const,
     line_items: [{ price: o.priceId, quantity: 1 }],
@@ -66,14 +72,14 @@ export function checkoutParams(o: {
     payment_method_collection: 'always' as const,
     subscription_data: {
       // product: which app it's for. Searwise sells from the same Stripe account and this webhook records both.
-      metadata: { user_id: o.userId, venue_id: o.venueId, product: 'shakewise' },
+      metadata: { user_id: o.userId, venue_id: o.venueId, product },
       ...(trial
         ? { trial_period_days: PRO_TRIAL_DAYS, trial_settings: { end_behavior: { missing_payment_method: 'cancel' as const } } }
         : {}),
     },
     allow_promotion_codes: true,
     // Shown above the pay button, so the terms are in front of everyone who starts Pro.
-    custom_text: { submit: { message: `By starting Shakewise Pro you agree to the Terms at ${o.origin}/terms. Cancel anytime with Manage billing.` } },
+    custom_text: { submit: { message: `By starting ${name} you agree to the Terms at ${o.origin}/terms. Cancel anytime with Manage billing.` } },
     success_url: `${o.origin}/?checkout=success`,
     cancel_url: `${o.origin}/?checkout=cancelled`,
   };

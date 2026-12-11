@@ -8,6 +8,7 @@ import { track } from '@/lib/analytics';
 import {
   applyBillingPreviewParam,
   BETA_ENDS_SHORT,
+  BUNDLE_PRICE_LABEL,
   billingTurnedOn,
   planEndsAt,
   coversShakewise,
@@ -57,6 +58,8 @@ export default function PlanBadge() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [note, setNote] = useState<Note>(() => (checkoutResult ? RETURN_NOTES[checkoutResult] : null));
   const [busy, setBusy] = useState(false);
+  // During the beta: the plans, opened from "Start Pro now".
+  const [plansOpen, setPlansOpen] = useState(false);
   // True while we wait for Stripe to confirm a payment that just went through.
   const [confirming, setConfirming] = useState(checkoutResult === 'success');
 
@@ -83,7 +86,8 @@ export default function PlanBadge() {
   // to tell us, so keep checking briefly until Pro shows up.
   useEffect(() => {
     const db = getSupabase();
-    if (!billingOn || !db || !userId || !key || shared) return;
+    // Loaded during the beta too: anyone can start paying early, and a paid plan shows.
+    if (!db || !userId || !key || shared) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let tries = checkoutResult === 'success' ? 8 : 1;
@@ -121,14 +125,18 @@ export default function PlanBadge() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [billingOn, userId, venueId, key, checkoutResult, shared]);
+  }, [userId, venueId, key, checkoutResult, shared]);
 
-  async function goTo(endpoint: '/api/billing/checkout' | '/api/billing/portal') {
+  async function goTo(endpoint: '/api/billing/checkout' | '/api/billing/portal', product?: 'shakewise' | 'bundle') {
     if (!token) return;
     setBusy(true);
     setNote(null);
     try {
-      const res = await fetch(endpoint, { method: 'POST', headers: { Authorization: `Bearer ${token}`, ...venueHeaders() } });
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...venueHeaders() },
+        body: JSON.stringify(product ? { product } : {}),
+      });
       const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
       if (!res.ok || !body.url) throw new Error(body.error ?? 'Something went wrong. Try again.');
       window.location.assign(body.url);
@@ -154,14 +162,79 @@ export default function PlanBadge() {
     </p>
   );
 
-  if (!billingOn) {
+  const current = loaded && loaded.key === key ? loaded : null;
+  // Never had a subscription: the buttons offer the free trial.
+  const trial = Boolean(current && trialEligible(current.any ? { status: 'had' } : null, !current.failed));
+
+  /** Shakewise Pro, or both apps on one plan. */
+  const buyOptions = (
+    <div className="flex flex-col items-start gap-2 sm:items-end" data-testid="upgrade-options">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          track('upgrade_clicked', { trial, product: 'shakewise' });
+          goTo('/api/billing/checkout', 'shakewise');
+        }}
+        className="rounded-md bg-brass px-4 py-1.5 text-sm font-medium text-ink disabled:opacity-60"
+        data-testid="upgrade-button"
+      >
+        {busy ? 'Opening checkout…' : `${upgradeLabel(trial)} · ${trial ? `then ${PRO_PRICE_LABEL}` : PRO_PRICE_LABEL}`}
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          track('upgrade_clicked', { trial, product: 'bundle' });
+          goTo('/api/billing/checkout', 'bundle');
+        }}
+        className="rounded-md border border-brass/60 px-4 py-1.5 text-left text-sm text-cream hover:bg-brass/10 disabled:opacity-60 sm:text-right"
+        data-testid="upgrade-bundle"
+      >
+        {`Shakewise + Searwise Pro · ${trial ? `free for 30 days, then ${BUNDLE_PRICE_LABEL}` : BUNDLE_PRICE_LABEL}`}
+        <span className="block text-xs text-muted">Shakewise for the bar and Searwise for the kitchen</span>
+      </button>
+      {trial && (
+        <p className="max-w-xs text-xs text-muted sm:text-right" data-testid="trial-note">
+          {TRIAL_NOTE}
+        </p>
+      )}
+      <TermsNote className="max-w-xs text-xs text-muted sm:text-right" />
+    </div>
+  );
+
+  // The beta: Pro is free for everyone until it ends, and anyone can start their plan early.
+  const paidNow = Boolean(current && !current.failed && planFor(true, current.sub?.status) === 'pro');
+  if (!billingOn && (shared || !paidNow)) {
     return (
       <div className="flex flex-col items-start gap-1 sm:items-end">
-        <span className="rounded-full border border-brass/50 px-3 py-1 text-xs text-brass" data-testid="plan-badge">
-          Pro · free during the beta, until {BETA_ENDS_SHORT}
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="rounded-full border border-brass/50 px-3 py-1 text-xs text-brass" data-testid="plan-badge">
+            Pro · free during the beta, until {BETA_ENDS_SHORT}
+          </span>
+          {!shared && current && !current.failed && !confirming && (
+            <button
+              type="button"
+              onClick={() => setPlansOpen((o) => !o)}
+              aria-expanded={plansOpen}
+              className="min-h-11 text-sm text-brass hover:underline"
+              data-testid="start-pro"
+            >
+              {plansOpen ? 'Hide plans' : 'Start Pro now'}
+            </button>
+          )}
+        </div>
+        {plansOpen && !shared && (
+          <div className="mt-2 flex flex-col items-start gap-2 sm:items-end" data-testid="start-pro-panel">
+            <p className="max-w-xs text-xs text-muted sm:text-right">
+              Pro is free for everyone until {BETA_ENDS_SHORT}. Start your plan now to keep it after that.
+            </p>
+            {buyOptions}
+          </div>
+        )}
         {codeLine}
         <ProCode hidden={code.active} />
+        {noteLine}
       </div>
     );
   }
@@ -198,7 +271,6 @@ export default function PlanBadge() {
     );
   }
 
-  const current = loaded && loaded.key === key ? loaded : null;
   if (!current) return noteLine || null;
   if (current.failed) {
     return (
@@ -209,8 +281,6 @@ export default function PlanBadge() {
   }
   const plan = planFor(true, current.sub?.status);
   if (plan !== 'pro' && confirming) return noteLine;
-  // Never had a subscription: the button offers the free trial.
-  const trial = trialEligible(current.any ? { status: 'had' } : null, !current.failed);
 
   if (plan === 'pro') {
     const endsAt = current.sub ? planEndsAt(current.sub) : null;
@@ -243,24 +313,7 @@ export default function PlanBadge() {
 
   return (
     <div className="flex flex-col items-start gap-1 sm:items-end">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          track('upgrade_clicked', { trial });
-          goTo('/api/billing/checkout');
-        }}
-        className="rounded-md bg-brass px-4 py-1.5 text-sm font-medium text-ink disabled:opacity-60"
-        data-testid="upgrade-button"
-      >
-        {busy ? 'Opening checkout…' : `${upgradeLabel(trial)} · ${trial ? `then ${PRO_PRICE_LABEL}` : PRO_PRICE_LABEL}`}
-      </button>
-      {trial && (
-        <p className="max-w-xs text-xs text-muted sm:text-right" data-testid="trial-note">
-          {TRIAL_NOTE}
-        </p>
-      )}
-      <TermsNote className="max-w-xs text-xs text-muted sm:text-right" />
+      {buyOptions}
       <ProCode />
       {noteLine}
     </div>

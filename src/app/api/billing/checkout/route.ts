@@ -2,11 +2,16 @@ import { checkoutParams, coversShakewise, isProStatus } from '@/lib/billing';
 import { errorResponse, getAdminDb, getStripe, isMissingCustomer, NOT_SET_UP, siteOrigin, userFromRequest } from '@/lib/server/stripe';
 import { venueAccessFor } from '@/lib/server/venue';
 
-/** Starts a Stripe Checkout for Shakewise Pro, for the open venue, and returns its URL. */
+/**
+ * Starts a Stripe Checkout for the open venue and returns its URL: Shakewise Pro, or with
+ * { product: 'bundle' } Shakewise and Searwise Pro together.
+ */
 export async function POST(req: Request) {
   const stripe = getStripe();
   const db = getAdminDb();
-  const priceId = process.env.STRIPE_PRICE_ID;
+  const asked = ((await req.json().catch(() => null)) as { product?: unknown } | null)?.product;
+  const product = asked === 'bundle' ? 'bundle' : 'shakewise';
+  const priceId = product === 'bundle' ? process.env.STRIPE_BUNDLE_PRICE_ID : process.env.STRIPE_PRICE_ID;
   if (!stripe || !db || !priceId) return errorResponse(503, NOT_SET_UP);
 
   const user = await userFromRequest(req, db);
@@ -40,6 +45,7 @@ export async function POST(req: Request) {
         existingCustomerId,
         hadSubscription: subs.length > 0,
         origin,
+        product,
       });
     const saved = subs.find((s) => s.stripe_customer_id)?.stripe_customer_id;
     let session;
