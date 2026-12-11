@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { billingTurnedOn, coversShakewise, isProStatus, planFor, trialEligible, type Plan } from '@/lib/billing';
 import { getSupabase } from '@/lib/supabase';
+import { sharedVenuePlan } from '@/lib/team';
 import { useAuth } from './AuthProvider';
 import { useCodeGrant } from './useCodeGrant';
 import { useVenue } from './VenueProvider';
@@ -38,7 +39,10 @@ export function usePlan(): Plan | 'loading' | null {
 /** The plan, plus whether an Upgrade button should offer the free trial. */
 export function usePlanInfo(): PlanInfo {
   const { session } = useAuth();
-  const venueId = useVenue().venue?.id ?? null;
+  const openVenue = useVenue().venue;
+  const venueId = openVenue?.id ?? null;
+  // A venue you were invited into uses its owner's plan, which only the database can tell you.
+  const shared = Boolean(openVenue && openVenue.role !== 'owner');
   const userId = session?.user.id ?? null;
   const key = userId && venueId ? `${userId}:${venueId}` : null;
   // Billing on/off comes from the build and this browser's preview switch: only known in the browser.
@@ -50,6 +54,15 @@ export function usePlanInfo(): PlanInfo {
     const db = getSupabase();
     if (!billingOn || !db || !userId || !key) return;
     let cancelled = false;
+    if (shared) {
+      sharedVenuePlan(db, venueId!)
+        .then((plan) => !cancelled && setLoaded({ key, status: plan === 'pro' ? 'active' : null, hasRow: true, failed: false }))
+        // A failed check never locks anyone out: the database still guards saving.
+        .catch(() => !cancelled && setLoaded({ key, status: 'active', hasRow: true, failed: true }));
+      return () => {
+        cancelled = true;
+      };
+    }
     void db
       .from('subscriptions')
       .select('*')
@@ -63,7 +76,7 @@ export function usePlanInfo(): PlanInfo {
     return () => {
       cancelled = true;
     };
-  }, [billingOn, userId, venueId, key]);
+  }, [billingOn, userId, venueId, key, shared]);
 
   if (!userId) return { plan: null, trial: false };
   if (!billingOn) return { plan: 'beta', trial: false };

@@ -15,6 +15,7 @@ import { KEG_OPTIONS } from '@/lib/bottle-types';
 import { groupByType } from '@/lib/sample-bottles';
 import type { PriceItem } from '@/lib/price-list';
 import { usePriceList } from './usePriceList';
+import { useCanEdit } from './VenueProvider';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 import { amountProblem } from '@/lib/parse';
 
@@ -35,6 +36,8 @@ function kegKeyFor(sizeMl: number): KegKey {
 /** Draft beer by the keg, or bottles and cans by the case. Your saved beers too. */
 export default function BeerCalculator({ initialSaved }: { initialSaved?: PriceItem }) {
   const priceList = usePriceList();
+  // Staff see prices but can't change them (the database refuses it too).
+  const canEdit = useCanEdit();
   const myBeers = priceList.items.filter((i) => i.category === 'beer');
   const [selectedId, setSelectedId] = useState<string | null>(initialSaved?.id ?? null);
   const selectedBeer = myBeers.find((b) => b.id === selectedId) ?? null;
@@ -163,7 +166,7 @@ export default function BeerCalculator({ initialSaved }: { initialSaved?: PriceI
             </div>
           ))
         )}
-        {selectedBeer && (
+        {selectedBeer && canEdit && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-sm text-muted">
               Editing <span className="text-cream">{selectedBeer.name}</span>. Change the cost below, then

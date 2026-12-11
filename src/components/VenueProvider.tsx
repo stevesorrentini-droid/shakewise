@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { getSupabase } from '@/lib/supabase';
 import {
   addVenue,
+  canEditVenue,
   chooseVenue,
   deleteVenue,
   listVenues,
@@ -27,6 +28,8 @@ export interface VenueState {
   add: (name: string) => Promise<Venue>;
   rename: (id: string, name: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Takes a venue you've just left off the list (and closes it if it was open). */
+  forget: (id: string) => void;
   reload: () => void;
 }
 
@@ -40,11 +43,21 @@ const VenueContext = createContext<VenueState>({
   add: notReady,
   rename: notReady,
   remove: notReady,
+  forget: () => {},
   reload: () => {},
 });
 
 export function useVenue(): VenueState {
   return useContext(VenueContext);
+}
+
+/**
+ * Can you change prices, cocktails and batches in the open venue? Yes for owners and Managers (and
+ * signed out, on your own tab). Staff see everything and count, but change nothing else: the
+ * database refuses it anyway, so their screens hide what wouldn't save.
+ */
+export function useCanEdit(): boolean {
+  return canEditVenue(useContext(VenueContext).venue);
 }
 
 /** The signed-in account's venues, and which one is open in this browser. */
@@ -62,9 +75,9 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        let venues = await listVenues(db);
-        // Every account gets a venue when it's made; this covers one made before that.
-        if (venues.length === 0) venues = [await addVenue(db, 'My venue')];
+        let venues = await listVenues(db, userId);
+        // Every account gets a venue of its own when it's made; this covers one made before that.
+        if (!venues.some((v) => v.role === 'owner')) venues = [await addVenue(db, 'My venue'), ...venues];
         if (!cancelled) {
           setLoaded({ userId, venues });
           setError(null);
@@ -90,7 +103,10 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     const db = getSupabase();
     if (!db) throw new Error('Accounts are not available right now.');
     const venue = await addVenue(db, name);
-    setLoaded((prev) => (prev ? { ...prev, venues: [...prev.venues, venue] } : prev));
+    // Your own venues stay ahead of the ones you joined.
+    setLoaded((prev) =>
+      prev ? { ...prev, venues: [...prev.venues.filter((v) => v.role === 'owner'), venue, ...prev.venues.filter((v) => v.role !== 'owner')] } : prev,
+    );
     return venue;
   }, []);
 
@@ -109,6 +125,11 @@ export function VenueProvider({ children }: { children: ReactNode }) {
     setLoaded((prev) => (prev ? { ...prev, venues: prev.venues.filter((v) => v.id !== id) } : prev));
   }, []);
 
+  const forget = useCallback((id: string) => {
+    if (openVenueId() === id) setOpenVenueId(null);
+    setLoaded((prev) => (prev ? { ...prev, venues: prev.venues.filter((v) => v.id !== id) } : prev));
+  }, []);
+
   const reload = useCallback(() => setReloads((n) => n + 1), []);
 
   const value = useMemo<VenueState>(
@@ -121,9 +142,10 @@ export function VenueProvider({ children }: { children: ReactNode }) {
       add,
       rename,
       remove,
+      forget,
       reload,
     }),
-    [userId, error, venues, venueId, open, add, rename, remove, reload],
+    [userId, error, venues, venueId, open, add, rename, remove, forget, reload],
   );
   return <VenueContext.Provider value={value}>{children}</VenueContext.Provider>;
 }

@@ -40,6 +40,7 @@ export function toCount(row: Record<string, unknown>): InventoryCount {
     note: String(row.note ?? ''),
     lines: lines.map(cleanLine).filter((l): l is CountLine => l !== null),
     sales: sales.map(cleanSale).filter((s): s is SaleLine => s !== null),
+    ...(row.user_id ? { userId: String(row.user_id) } : {}),
   };
 }
 

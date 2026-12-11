@@ -27,6 +27,7 @@ import {
 import { SAMPLE_BOTTLES, hasExamplePrice } from '@/lib/sample-bottles';
 import { useCocktailStore, type Change } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
+import { useCanEdit } from './VenueProvider';
 import { SpecEditor, SpecSheetButtons } from './CocktailSpec';
 import { PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 import { amountProblem } from '@/lib/parse';
@@ -109,6 +110,7 @@ function rowCost(r: IngredientRow) {
 /** Cocktails: cost a spec ingredient by ingredient. Synced to the account when signed in. */
 export default function CocktailCalculator() {
   const store = useCocktailStore();
+  const canEdit = useCanEdit();
   const [fallback] = useState(exampleOldFashioned);
   // The starter example steps aside once you have a cocktail of your own.
   const cocktails = store.cocktails.length > 0 ? withoutExample(store.cocktails) : [fallback];
@@ -227,6 +229,8 @@ export default function CocktailCalculator() {
   return (
     <div className="grid gap-6 md:grid-cols-[240px_1fr]">
       <aside className="flex flex-col gap-2">
+        {canEdit && (
+        <>
         <button
           type="button"
           onClick={addCocktail}
@@ -244,6 +248,8 @@ export default function CocktailCalculator() {
           + New house-made
           <span className="block text-xs text-muted">Syrup, infusion or batch</span>
         </button>
+        </>
+        )}
         <ul className="flex flex-col gap-1">
           {cocktails.filter((c) => !isBatch(c)).map((c) => (
             <li key={c.id}>
@@ -288,6 +294,8 @@ export default function CocktailCalculator() {
 
       {/* min-w-0 lets the ingredient table scroll inside its box instead of widening the whole page on phones. */}
       <div className="flex min-w-0 flex-col gap-5">
+        {/* Staff read the spec; the fields are locked (the database refuses changes from Staff too). */}
+        <fieldset disabled={!canEdit} className="contents" data-testid="cocktail-editor">
         <div className="flex items-end gap-3">
           <label className="flex flex-1 flex-col gap-1.5 text-sm">
             <span className="text-muted">{selectedIsBatch ? 'House-made name (e.g. Demerara syrup)' : 'Cocktail name'}</span>
@@ -534,6 +542,7 @@ export default function CocktailCalculator() {
         )}
 
         <SpecEditor cocktail={selected} onChange={(spec) => update({ spec })} />
+        </fieldset>
         <SpecSheetButtons selected={selected} all={cocktails} />
       </div>
     </div>

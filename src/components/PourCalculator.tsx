@@ -23,6 +23,7 @@ import type { PriceItem } from '@/lib/price-list';
 import { Field, PricePanel, Stat, inputClass, parseNum, tryCost } from './ui';
 import { amountProblem } from '@/lib/parse';
 import { usePriceList } from './usePriceList';
+import { useCanEdit } from './VenueProvider';
 
 /** A bottle on screen: an example, or one from the venue's saved price list (savedId set). */
 type Bottle = SampleBottle & { savedId?: string };
@@ -57,6 +58,8 @@ export default function PourCalculator({ category, initialSaved }: { category: B
   const inCategory = bottlesIn(category);
   const copy = COPY[category];
   const priceList = usePriceList();
+  // Staff see prices but can't change them (the database refuses it too).
+  const canEdit = useCanEdit();
   const mine = priceList.items.filter((i) => i.category === category && i.format === 'bottle').map(fromSaved);
   // Once you have bottles of your own here (added, imported or scanned), the examples step aside.
   const hasMine = mine.length > 0;
@@ -310,6 +313,7 @@ export default function PourCalculator({ category, initialSaved }: { category: B
 
         {otherError && <p className="text-sm text-bad">{otherError}</p>}
 
+        {canEdit && (
         <section className="rounded-xl border border-line bg-panel p-4" data-testid="save-bottle">
           <div className="grid gap-3 sm:grid-cols-[1fr_180px_auto] sm:items-end">
             <Field label="Name on your list">
@@ -364,6 +368,7 @@ export default function PourCalculator({ category, initialSaved }: { category: B
             </p>
           )}
         </section>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Stat label="Cost per oz" value={perOz?.value != null ? formatMoney(perOz.value) : '—'} testId="cost-per-oz" />

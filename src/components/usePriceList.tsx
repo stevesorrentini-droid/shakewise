@@ -75,7 +75,10 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
   // Signed in, the list is one venue's. This provider is remade when the venue changes.
-  const venueId = useVenue().venue?.id ?? null;
+  const openVenue = useVenue().venue;
+  const venueId = openVenue?.id ?? null;
+  // Bottles from before signing in move only into a venue of your own, never one you joined.
+  const ownVenue = openVenue?.role === 'owner';
   // save/remove read who's signed in, and which venue, at the moment they run.
   const userIdRef = useRef(userId);
   const venueIdRef = useRef(venueId);
@@ -123,7 +126,7 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
         let rows = await listPriceItems(db, venueId);
         // Just signed in with bottles from before: signing in is what saves them.
         const waiting = unsavedRef.current;
-        if (waiting.length > 0) {
+        if (waiting.length > 0 && ownVenue) {
           // Claimed by this load, so a second load running alongside (React runs effects twice
           // in development; a venue opening mounts this fresh) doesn't move them again.
           unsavedRef.current = [];
@@ -155,6 +158,8 @@ export function PriceListProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
+    // ownVenue goes with venueId (the venue's role doesn't change while it's open).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, venueId, reload, keepUnsaved]);
 
   // The latest list, for the duplicate check (save itself never changes identity).

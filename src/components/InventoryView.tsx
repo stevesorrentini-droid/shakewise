@@ -20,7 +20,8 @@ import SignInForm from './SignInForm';
 import { useCocktailStore } from './useCocktailStore';
 import { usePlanInfo } from './usePlan';
 import { usePriceList } from './usePriceList';
-import { useVenue } from './VenueProvider';
+import { useCanEdit, useVenue } from './VenueProvider';
+import { firstOwnedVenueId } from '@/lib/venues';
 
 const WHAT_IT_DOES = [
   'Count the bar in tenths, bottle by bottle, on your phone',
@@ -164,7 +165,9 @@ function VenueWorkspace({ userId, openSales }: { userId: string; openSales: numb
 
 function Workspace({ userId, venueId, openSales }: { userId: string; venueId: string; openSales: number }) {
   // The count in progress is saved per person and venue (the first venue keeps the old key).
-  const draftKey = useVenue().venues[0]?.id === venueId ? userId : `${userId}:${venueId}`;
+  const draftKey = firstOwnedVenueId(useVenue().venues) === venueId ? userId : `${userId}:${venueId}`;
+  // Staff count and fix their own counts; a teammate's count is theirs to read.
+  const canEdit = useCanEdit();
   const priceList = usePriceList();
   const store = useCocktailStore();
   const [counts, setCounts] = useState<InventoryCount[] | null>(null);
@@ -363,6 +366,7 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
             onEdit={() => editCount(count)}
             onDelete={() => remove(count)}
             focusSales={mode.focusSales}
+            canChange={canEdit || !count.userId || count.userId === userId}
           />
         </div>
       );

@@ -1,9 +1,10 @@
 'use client';
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { clearPassAfterSignIn, hasReturnTo, wantsPassAfterSignIn } from '@/lib/return-to';
 import { markVenuePicked, venuePicked } from '@/lib/venues';
 import { useAuth } from './AuthProvider';
+import { VENUE_JOINED_EVENT } from './JoinInvite';
 import RoleChooser from './RoleChooser';
 import ThePass from './ThePass';
 import { useRole } from './useRole';
@@ -43,6 +44,16 @@ export default function VenueGate({ children }: { children: ReactNode }) {
       setPassOpen(true);
     }
   }
+
+  // Just joined a venue from an invite link: go straight into it.
+  useEffect(() => {
+    const joined = () => {
+      clearPassAfterSignIn();
+      setPassOpen(false);
+    };
+    window.addEventListener(VENUE_JOINED_EVENT, joined);
+    return () => window.removeEventListener(VENUE_JOINED_EVENT, joined);
+  }, []);
 
   // The page below keeps the same place in the tree signed out, while venues load and once
   // signed in, so signing in mid-task (a dialog open, a report waiting) doesn't start it over.

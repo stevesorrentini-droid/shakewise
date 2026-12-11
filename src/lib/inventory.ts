@@ -47,6 +47,8 @@ export interface InventoryCount {
   note: string;
   lines: CountLine[];
   sales: SaleLine[];
+  /** Who saved it. In a shared venue, Staff change only their own counts. */
+  userId?: string;
 }
 
 export const TENTHS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9] as const;

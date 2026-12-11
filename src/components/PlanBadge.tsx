@@ -23,6 +23,7 @@ import { venueHeaders } from '@/lib/venues';
 import TermsNote from './TermsNote';
 import ProCode from './ProCode';
 import { useCodeGrant } from './useCodeGrant';
+import { usePlan } from './usePlan';
 import { codeDay } from '@/lib/pro-codes';
 
 type Sub = { status: string; cancel_at_period_end: boolean; current_period_end: string | null; cancel_at: string | null; venue_id?: string | null; product?: string | null };
@@ -60,7 +61,11 @@ export default function PlanBadge() {
   const [confirming, setConfirming] = useState(checkoutResult === 'success');
 
   const userId = session?.user.id ?? null;
-  const venueId = useVenue().venue?.id ?? null;
+  const openVenue = useVenue().venue;
+  const venueId = openVenue?.id ?? null;
+  // A venue you were invited into: its owner's plan, and its owner's to change.
+  const shared = Boolean(openVenue && openVenue.role !== 'owner');
+  const sharedPlan = usePlan();
   const code = useCodeGrant();
   const key = userId && venueId ? `${userId}:${venueId}` : null;
   const token = session?.access_token ?? null;
@@ -78,7 +83,7 @@ export default function PlanBadge() {
   // to tell us, so keep checking briefly until Pro shows up.
   useEffect(() => {
     const db = getSupabase();
-    if (!billingOn || !db || !userId || !key) return;
+    if (!billingOn || !db || !userId || !key || shared) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let tries = checkoutResult === 'success' ? 8 : 1;
@@ -116,7 +121,7 @@ export default function PlanBadge() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [billingOn, userId, venueId, key, checkoutResult]);
+  }, [billingOn, userId, venueId, key, checkoutResult, shared]);
 
   async function goTo(endpoint: '/api/billing/checkout' | '/api/billing/portal') {
     if (!token) return;
@@ -157,6 +162,25 @@ export default function PlanBadge() {
         </span>
         {codeLine}
         <ProCode hidden={code.active} />
+      </div>
+    );
+  }
+
+  if (shared) {
+    if (sharedPlan === 'loading' || sharedPlan === null) return noteLine || null;
+    return (
+      <div className="flex flex-col items-start gap-1 sm:items-end">
+        <span
+          className={'rounded-full px-3 py-1 text-xs ' + (sharedPlan === 'pro' ? 'bg-brass font-medium text-ink' : 'border border-line text-muted')}
+          data-testid="plan-badge"
+        >
+          {sharedPlan === 'pro' ? `Pro · on ${openVenue!.name}'s plan` : 'Free plan'}
+        </span>
+        {sharedPlan !== 'pro' && (
+          <p className="max-w-xs text-xs text-muted sm:text-right" data-testid="shared-plan-note">
+            {openVenue!.name}&apos;s owner can upgrade it to Pro for the whole team.
+          </p>
+        )}
       </div>
     );
   }

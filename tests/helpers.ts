@@ -88,28 +88,39 @@ export async function signInAs(page: Page, email: string, opts: { role?: 'manage
 export async function mockEmptyTables(page: Page) {
   await mockVenues(page, [{ ...TEST_VENUE }]);
   await page.route(`https://${ref}.supabase.co/rest/v1/**`, (r) =>
-    r.request().url().includes('/rest/v1/venues') ? r.fallback() : r.fulfill({ json: [] }),
+    /\/rest\/v1\/venue(s|_members)/.test(r.request().url()) ? r.fallback() : r.fulfill({ json: [] }),
   );
 }
 
+/** The signed-in test account's id (signInAs). */
+export const TEST_USER_ID = '00000000-0000-0000-0000-000000000001';
+
 export const TEST_VENUE = {
   id: '99999999-9999-4999-8999-999999999999',
+  // The owner: the signed-in test account, unless a team test says otherwise.
+  user_id: TEST_USER_ID,
   name: 'Test Bar',
   last_view: null as string | null,
   last_active_at: null as string | null,
   created_at: '2026-01-01T00:00:00Z',
 };
 
-/** A fake venues table: GET returns `venues`; adding, renaming, deleting and "last open" are kept in it. */
-export async function mockVenues(page: Page, venues: (typeof TEST_VENUE)[]) {
+/**
+ * A fake venues table: GET returns `venues`; adding, renaming, deleting and "last open" are kept in it.
+ * `members` is the signed-in person's memberships in other people's venues (none by default).
+ */
+export async function mockVenues(page: Page, venues: (typeof TEST_VENUE)[], members: { venue_id: string; role: 'manager' | 'staff' }[] = []) {
   let next = 1;
+  await page.route(`https://${ref}.supabase.co/rest/v1/venue_members**`, (route: Route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: members.map((m) => ({ ...m, user_id: TEST_USER_ID })) }) : route.fulfill({ status: 204 }),
+  );
   await page.route(`https://${ref}.supabase.co/rest/v1/venues**`, async (route: Route) => {
     const req = route.request();
     const id = new URL(req.url()).searchParams.get('id')?.replace(/^eq\./, '');
     if (req.method() === 'GET') return route.fulfill({ json: venues });
     if (req.method() === 'POST') {
       const body = req.postDataJSON() as { name: string };
-      const venue = { ...TEST_VENUE, id: `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`, name: body.name, created_at: new Date().toISOString() };
+      const venue = { ...TEST_VENUE, user_id: TEST_USER_ID, id: `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`, name: body.name, created_at: new Date().toISOString() };
       venues.push(venue);
       return route.fulfill({ status: 201, json: venue });
     }

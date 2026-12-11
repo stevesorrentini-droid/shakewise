@@ -19,6 +19,7 @@ import { inputClass } from './ui';
 import { parseAmount } from '@/lib/parse';
 import { useCocktailStore } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
+import { useCanEdit } from './VenueProvider';
 import MenuReportButton from './MenuReportButton';
 import ExportButtons from './ExportButtons';
 import { menuReport } from '@/lib/export-report';
@@ -96,6 +97,8 @@ function Stat({ label, value, hint, tone, testId }: { label: string; value: stri
 export default function MenuCheck() {
   const priceList = usePriceList();
   const store = useCocktailStore();
+  // Staff read Menu check-up; only an owner or a Manager changes prices from it.
+  const canEdit = useCanEdit();
   const [fallback] = useState(exampleOldFashioned);
   const cocktails = useMemo(
     () => (store.cocktails.length > 0 ? withoutExample(store.cocktails) : [fallback]),
@@ -242,6 +245,8 @@ export default function MenuCheck() {
           {filter === 'over' ? 'Nothing over target. Nice work.' : 'Nothing here yet.'}
         </p>
       ) : (
+        // Staff see the prices; only an owner or a Manager changes them.
+        <fieldset disabled={!canEdit} className="contents">
         <ul className="flex flex-col gap-3">
           {shown.map((line) => {
             const badge = STATUS_BADGE[line.status];
@@ -356,6 +361,7 @@ export default function MenuCheck() {
             );
           })}
         </ul>
+        </fieldset>
       )}
     </section>
   );

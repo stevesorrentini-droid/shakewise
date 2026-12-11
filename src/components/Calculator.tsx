@@ -19,7 +19,7 @@ import BatchesView from './BatchesView';
 import MenuCheck from './MenuCheck';
 import PourCalculator from './PourCalculator';
 import { usePlan } from './usePlan';
-import { useVenue } from './VenueProvider';
+import { useCanEdit, useVenue } from './VenueProvider';
 import { getSupabase } from '@/lib/supabase';
 import { touchVenue } from '@/lib/venues';
 
@@ -51,6 +51,8 @@ const noSubscription = () => () => {};
 export default function Calculator() {
   // Signed in, a venue opens where you left it (this is remade for each venue).
   const venue = useVenue().venue;
+  // Staff: everything to look at and inventory to count; the tools that change prices are hidden.
+  const canEdit = useCanEdit();
   const [tab, setTab] = useState<TabKey>(() => TABS.find((t) => t.key === venue?.last_view)?.key ?? 'spirits');
   // Costing (the calculators) or Inventory (a Pro feature).
   const [view, setView] = useState<'costing' | 'inventory'>(() => (venue?.last_view === 'inventory' ? 'inventory' : 'costing'));
@@ -175,6 +177,12 @@ export default function Calculator() {
           </button>
         ))}
       </div>
+      {!canEdit && (
+        <p className="-mb-4 text-sm text-muted" data-testid="staff-note">
+          You&apos;re Staff at {venue?.name}: you can see prices, cocktails and batches, and count inventory. A manager changes prices.
+        </p>
+      )}
+      {canEdit && (
       <div className="-mb-4 flex flex-wrap justify-end gap-2">
         <button
           type="button"
@@ -234,6 +242,7 @@ export default function Calculator() {
           + Add a bottle
         </button>
       </div>
+      )}
       <PendingReportSender />
       {priceList.unsaved && priceList.items.length > 0 && <UnsavedBanner count={priceList.items.length} />}
       {view === 'costing' && (
@@ -298,9 +307,9 @@ export default function Calculator() {
       {view === 'costing' && tab === 'batches' && <BatchesView key={batchPlan ?? 'start'} openPlan={batchPlan} />}
       {view === 'costing' && tab === 'menu' && <MenuCheck />}
 
-      {scanning && <InvoiceScanner onClose={() => setScanning(false)} />}
-      {importing && <InvoiceScanner mode="import" onClose={() => setImporting(false)} />}
-      {adding && <AddBottleDialog initialCategory={CATEGORY_FOR[tab]} onClose={() => setAdding(false)} onSaved={added} />}
+      {scanning && canEdit && <InvoiceScanner onClose={() => setScanning(false)} />}
+      {importing && canEdit && <InvoiceScanner mode="import" onClose={() => setImporting(false)} />}
+      {adding && canEdit && <AddBottleDialog initialCategory={CATEGORY_FOR[tab]} onClose={() => setAdding(false)} onSaved={added} />}
     </div>
   );
 }

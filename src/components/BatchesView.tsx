@@ -33,6 +33,7 @@ import { inputClass } from './ui';
 import { useAuth } from './AuthProvider';
 import { useCocktailStore } from './useCocktailStore';
 import { usePriceList } from './usePriceList';
+import { useCanEdit } from './VenueProvider';
 
 const field = inputClass.replace('w-full ', '');
 
@@ -51,8 +52,12 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
   const store = useCocktailStore();
   const { session } = useAuth();
   const priceList = usePriceList();
+  // Staff can try a batch another way (a bigger container for an event) without saving it:
+  // their changes stay on this screen. Owners and Managers save as always.
+  const canEdit = useCanEdit();
+  const [tryOut, setTryOut] = useState<Record<string, BatchPlan>>({});
   const cocktails = store.cocktails.filter((c) => !isBatch(c));
-  const plans = cocktails.flatMap((c) => (c.batchPlans ?? []).map((plan) => ({ cocktail: c, plan })));
+  const plans = cocktails.flatMap((c) => (c.batchPlans ?? []).map((plan) => ({ cocktail: c, plan: tryOut[plan.id] ?? plan })));
   const [selectedId, setSelectedId] = useState<string | undefined>(openPlan);
   const current = plans.find((p) => p.plan.id === selectedId) ?? plans[0];
 
@@ -64,6 +69,10 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
   }
 
   function updatePlan(cocktail: SavedCocktail, plan: BatchPlan) {
+    if (!canEdit) {
+      setTryOut((t) => ({ ...t, [plan.id]: plan }));
+      return;
+    }
     saveCocktail({ ...cocktail, batchPlans: (cocktail.batchPlans ?? []).map((p) => (p.id === plan.id ? plan : p)) });
   }
 
@@ -109,8 +118,16 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
           Pick one of your cocktails and the bottle or container you&apos;re filling. Shakewise scales every ingredient, adds water
           for dilution if you want it, and tells you how many drinks it makes, what it costs, and what to pour per drink.
         </p>
-        {picker}
-        <p className="text-xs text-muted">Or open a cocktail on the Cocktails tab and press Batch.</p>
+        {canEdit ? (
+          <>
+            {picker}
+            <p className="text-xs text-muted">Or open a cocktail on the Cocktails tab and press Batch.</p>
+          </>
+        ) : (
+          <p className="text-xs text-muted" data-testid="batches-staff-empty">
+            No batches yet. A manager sets them up from a cocktail.
+          </p>
+        )}
       </div>
     );
   }
@@ -133,7 +150,13 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
   return (
     <div className="grid gap-6 md:grid-cols-[240px_1fr]" data-testid="batches-view">
       <aside className="flex flex-col gap-2">
-        {picker}
+        {canEdit ? (
+          picker
+        ) : (
+          <p className="px-1 text-xs text-muted" data-testid="batches-staff-note">
+            Try a batch another way here. Changes aren&apos;t saved: a manager sets the saved batches.
+          </p>
+        )}
         <ul className="flex flex-col gap-1">
           {plans.map(({ cocktail, plan }) => (
             <li key={plan.id}>
@@ -160,7 +183,7 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
         rows={rows}
         plan={current.plan}
         onChange={(p) => updatePlan(current.cocktail, p)}
-        onDelete={() => deletePlan(current.cocktail, current.plan.id)}
+        onDelete={canEdit ? () => deletePlan(current.cocktail, current.plan.id) : undefined}
         sheet={<BatchSheetButtons count={plans.length} cards={cards} />}
       />
     </div>
@@ -179,7 +202,8 @@ function PlanEditor({
   rows: SavedCocktail['rows'];
   plan: BatchPlan;
   onChange: (p: BatchPlan) => void;
-  onDelete: () => void;
+  /** Left out for Staff: they can't delete a saved batch. */
+  onDelete?: () => void;
   sheet: React.ReactNode;
 }) {
   const known = CONTAINERS.some((c) => Math.abs(c.ml - plan.containerMl) < 0.5);
@@ -208,9 +232,11 @@ function PlanEditor({
             {cocktail.name.trim() || 'Untitled'}
           </h3>
         </div>
-        <button type="button" onClick={onDelete} className="rounded-md border border-line px-3 py-2 text-sm text-muted hover:text-bad" data-testid="batch-delete">
-          Delete batch
-        </button>
+        {onDelete && (
+          <button type="button" onClick={onDelete} className="rounded-md border border-line px-3 py-2 text-sm text-muted hover:text-bad" data-testid="batch-delete">
+            Delete batch
+          </button>
+        )}
       </div>
 
       <section className="flex flex-col gap-3">

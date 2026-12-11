@@ -1,6 +1,6 @@
 import { checkoutParams, coversShakewise, isProStatus } from '@/lib/billing';
 import { errorResponse, getAdminDb, getStripe, NOT_SET_UP, siteOrigin, userFromRequest } from '@/lib/server/stripe';
-import { venueFor } from '@/lib/server/venue';
+import { venueAccessFor } from '@/lib/server/venue';
 
 /** Starts a Stripe Checkout for Shakewise Pro, for the open venue, and returns its URL. */
 export async function POST(req: Request) {
@@ -12,8 +12,11 @@ export async function POST(req: Request) {
   const user = await userFromRequest(req, db);
   if (!user) return errorResponse(401, 'Sign in first, then try again.');
 
-  const venueId = await venueFor(req, db, user.id);
-  if (!venueId) return errorResponse(400, 'Pick a venue first, then try again.');
+  const access = await venueAccessFor(req, db, user.id);
+  if (!access) return errorResponse(400, 'Pick a venue first, then try again.');
+  // The owner pays for a venue; the people they invited use its plan.
+  if (access.role !== 'owner') return errorResponse(403, "Only this venue's owner can upgrade it. Ask them to.");
+  const venueId = access.id;
 
   // Every subscription this person has had: Pro is per venue, the free trial is once per person,
   // and one Stripe customer pays for all their venues.

@@ -5,9 +5,16 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+/** Your place in a venue: you own it, or you were invited in as a Manager or Staff. */
+export type VenueRole = 'owner' | 'manager' | 'staff';
+
 export interface Venue {
   id: string;
   name: string;
+  /** The owner's account. */
+  user_id: string;
+  /** You in this venue (supabase/019_team_access.sql). */
+  role: VenueRole;
   /** What was open last ("spirits", "cocktails", "batches", "inventory"...), for The Pass. */
   last_view: string | null;
   last_active_at: string | null;
@@ -18,7 +25,7 @@ export const VENUE_HEADER = 'x-shakewise-venue';
 const OPEN_KEY = 'shakewise:venue';
 /** Set once a venue is picked on The Pass, for this browser tab's session. */
 const PICKED_KEY = 'shakewise:venue-picked';
-const COLUMNS = 'id, name, last_view, last_active_at, created_at';
+const COLUMNS = 'id, user_id, name, last_view, last_active_at, created_at';
 export const MAX_VENUE_NAME = 80;
 
 let open: string | null = null;
@@ -84,10 +91,40 @@ export function cleanVenueName(name: string): string {
   return name.replace(/\s+/g, ' ').trim().slice(0, MAX_VENUE_NAME);
 }
 
-export async function listVenues(db: SupabaseClient): Promise<Venue[]> {
-  const { data, error } = await db.from('venues').select(COLUMNS).order('created_at').order('id');
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Venue[];
+type VenueRow = Omit<Venue, 'role'>;
+
+/** Each venue with your role in it, your own venues first (oldest first), then the ones you joined. */
+export function withRoles(rows: VenueRow[], userId: string, memberships: { venue_id: string; role: string }[]): Venue[] {
+  const roleOf = new Map(memberships.map((m) => [m.venue_id, m.role]));
+  const venues = rows
+    .map((v): Venue | null => {
+      if (v.user_id === userId) return { ...v, role: 'owner' };
+      const role = roleOf.get(v.id);
+      return role === 'manager' || role === 'staff' ? { ...v, role } : null;
+    })
+    .filter((v): v is Venue => v !== null);
+  return [...venues.filter((v) => v.role === 'owner'), ...venues.filter((v) => v.role !== 'owner')];
+}
+
+/** Every venue you own or were invited into. */
+export async function listVenues(db: SupabaseClient, userId: string): Promise<Venue[]> {
+  const [venues, members] = await Promise.all([
+    db.from('venues').select(COLUMNS).order('created_at').order('id'),
+    db.from('venue_members').select('venue_id, role').eq('user_id', userId),
+  ]);
+  if (venues.error) throw new Error(venues.error.message);
+  // Before the team update reaches the database there's no members table: everything is yours.
+  return withRoles((venues.data ?? []) as VenueRow[], userId, members.error ? [] : ((members.data ?? []) as { venue_id: string; role: string }[]));
+}
+
+/** The first venue you own: where your own device's bottles and cocktails move on first sign-in. */
+export function firstOwnedVenueId(venues: Pick<Venue, 'id' | 'role'>[]): string | null {
+  return venues.find((v) => v.role === 'owner')?.id ?? null;
+}
+
+/** Can you change prices, cocktails and batches here? Owners and Managers can; Staff can't. */
+export function canEditVenue(venue: Pick<Venue, 'role'> | null | undefined): boolean {
+  return !venue || venue.role !== 'staff';
 }
 
 export async function addVenue(db: SupabaseClient, name: string): Promise<Venue> {
@@ -95,7 +132,7 @@ export async function addVenue(db: SupabaseClient, name: string): Promise<Venue>
   if (!clean) throw new Error('Give the venue a name.');
   const { data, error } = await db.from('venues').insert({ name: clean }).select(COLUMNS).single();
   if (error) throw new Error(error.message);
-  return data as Venue;
+  return { ...(data as VenueRow), role: 'owner' };
 }
 
 export async function renameVenue(db: SupabaseClient, id: string, name: string): Promise<void> {

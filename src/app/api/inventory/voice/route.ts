@@ -30,12 +30,13 @@ export async function POST(req: Request) {
   if (!transcript) return errorResponse(400, 'Say or type the count first.');
   if (transcript.length > MAX_TRANSCRIPT) return errorResponse(413, 'That count is too long for one go. Do the bar in sections.');
 
-  // The bottles come from the account itself, not the request: only the venue's own list can be matched.
-  if (!venueId) return errorResponse(400, 'Add bottles to your price list first, so the count has something to match.');
+  // The bottles come from the database, not the request: only the venue's own list can be matched.
+  // venueFor has already checked this person owns the venue or was invited into it, and anyone on
+  // its team counts against the whole list, whoever added each bottle.
+  if (!venueId) return errorResponse(400, "Couldn't tell which venue this count is for. Reload the page and pick your venue.");
   const { data: rows, error } = await db
     .from('price_items')
     .select('id, name, type, format, size_ml, units_per_case')
-    .eq('user_id', user.id)
     .eq('venue_id', venueId);
   if (error) return errorResponse(500, "Couldn't load your price list. Try again.");
   const items: VoiceItem[] = (rows ?? []).map((r) => ({

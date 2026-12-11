@@ -1,0 +1,285 @@
+-- Checks team access (019_team_access.sql) on a local Postgres: invite links, the three roles, and
+-- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
+-- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
+--   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
+-- Run from the repo root:
+--
+--   createdb swtest5 && psql -d swtest5 -f supabase/tests/team.sql
+--
+-- Every check prints a column whose value should be t. The last line counts any f: failures 0.
+
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
+end $$;
+create schema auth;
+create table auth.users (id uuid primary key, email text);
+create function auth.uid() returns uuid language sql stable
+  as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+grant usage on schema auth to authenticated, service_role, anon;
+grant execute on function auth.uid() to authenticated, service_role, anon;
+grant usage on schema public to authenticated, service_role, anon;
+insert into auth.users values
+  ('00000000-0000-0000-0000-000000000001', 'owner@x.com'),
+  ('00000000-0000-0000-0000-000000000002', 'manager@x.com'),
+  ('00000000-0000-0000-0000-000000000003', 'staff@x.com'),
+  ('00000000-0000-0000-0000-000000000004', 'outsider@x.com');
+
+\set ON_ERROR_STOP 1
+\ir ../001_price_items.sql
+\ir ../002_cocktails.sql
+\ir ../003_beer_and_formats.sql
+\ir ../004_subscriptions.sql
+\ir ../005_subscription_cancel_at.sql
+\ir ../006_menu_prices.sql
+\ir ../007_invoice_scans.sql
+\ir ../008_report_emails.sql
+\ir ../009_inventory.sql
+\ir ../010_deliveries.sql
+\ir ../011_cocktail_specs.sql
+\ir ../012_house_made.sql
+\ir ../013_batch_plans.sql
+\ir ../014_venues.sql
+\ir ../015_launch.sql
+\ir ../016_launch_grants.sql
+\ir ../017_products.sql
+\ir ../018_server_venue_grants.sql
+\ir ../019_team_access.sql
+-- Running it twice changes nothing.
+\ir ../019_team_access.sql
+
+-- Results, and a way to check "this is refused" without stopping the script.
+create table public.results (n serial, name text, ok boolean);
+grant select, insert on public.results to authenticated, anon;
+grant usage on sequence public.results_n_seq to authenticated, anon;
+create function public.refused(stmt text) returns boolean language plpgsql as $$
+begin
+  execute stmt;
+  return false;
+exception when others then
+  return true;
+end $$;
+grant execute on function public.refused(text) to authenticated, anon;
+create function public.as_user(n int) returns void language sql as $$
+  select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000' || n, false);
+$$;
+grant execute on function public.as_user(int) to authenticated, anon;
+
+-- Each account got its own first venue. Person 1's is renamed Main Bar and given a bottle,
+-- a cocktail and a count.
+update public.venues set name = 'Main Bar', id = '11111111-1111-4111-8111-111111111111'
+  where user_id = '00000000-0000-0000-0000-000000000001';
+insert into public.price_items (id, user_id, venue_id, name, category, size_ml, cost)
+  values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', 'Buffalo Trace', 'spirit', 750, 27.75);
+insert into public.cocktails (id, user_id, venue_id, name, ingredients)
+  values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', 'Old Fashioned', '[]');
+insert into public.inventory_counts (id, user_id, venue_id, lines)
+  values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', '[]');
+insert into public.results (name, ok) select 'grants for the server', has_table_privilege('service_role', 'public.venue_members', 'select, insert, update, delete')
+  and has_table_privilege('service_role', 'public.venue_invites', 'select, insert, delete');
+
+-- 1. Before any invite, person 4 sees nothing of Main Bar and can't write into it.
+set role authenticated;
+select public.as_user(4);
+insert into public.results (name, ok) values
+  ('outsider sees no venue', (select count(*) from public.venues where id = '11111111-1111-4111-8111-111111111111') = 0),
+  ('outsider sees no bottles', (select count(*) from public.price_items where venue_id = '11111111-1111-4111-8111-111111111111') = 0),
+  ('outsider sees no counts', (select count(*) from public.inventory_counts where venue_id = '11111111-1111-4111-8111-111111111111') = 0),
+  ('outsider role is null', public.venue_role('11111111-1111-4111-8111-111111111111') is null),
+  ('outsider cannot add a bottle', public.refused($$insert into public.price_items (name, category, size_ml, cost, venue_id) values ('Sneaky', 'spirit', 750, 1, '11111111-1111-4111-8111-111111111111')$$)),
+  ('outsider cannot make an invite', public.refused($$insert into public.venue_invites (venue_id, role) values ('11111111-1111-4111-8111-111111111111', 'manager')$$)),
+  ('outsider cannot join without a link', public.refused($$insert into public.venue_members (venue_id, user_id, role) values ('11111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000004', 'manager')$$));
+
+-- 2. The owner makes a Manager link and a Staff link.
+select public.as_user(1);
+insert into public.venue_invites (token, venue_id, role) values ('managerlink', '11111111-1111-4111-8111-111111111111', 'manager');
+insert into public.venue_invites (token, venue_id, role) values ('stafflink', '11111111-1111-4111-8111-111111111111', 'staff');
+insert into public.venue_invites (venue_id, role) values ('11111111-1111-4111-8111-111111111111', 'staff');
+insert into public.results (name, ok) values
+  ('owner role', public.venue_role('11111111-1111-4111-8111-111111111111') = 'owner'),
+  ('owner sees the three links', (select count(*) from public.venue_invites) = 3),
+  ('a new link gets a 32-character random token', exists (select 1 from public.venue_invites where token not in ('managerlink', 'stafflink') and token ~ '^[0-9a-f]{32}$'));
+
+-- 3. Signed out, a link shows only the venue's name and the role.
+reset role;
+set role anon;
+select set_config('request.jwt.claim.sub', '', false);
+insert into public.results (name, ok) values
+  ('preview signed out', (select venue_name = 'Main Bar' and role = 'staff' and not expired from public.invite_preview('stafflink'))),
+  ('preview of a bad link is empty', (select count(*) from public.invite_preview('nope')) = 0),
+  ('signed out cannot accept', public.refused($$select * from public.accept_venue_invite('stafflink')$$));
+reset role;
+set role authenticated;
+
+-- 4. Person 2 joins as Manager, person 3 as Staff. A made-up link does nothing.
+select public.as_user(2);
+insert into public.results (name, ok) values
+  ('manager joins', (select role = 'manager' and venue_name = 'Main Bar' from public.accept_venue_invite('managerlink'))),
+  ('bad link refused', public.refused($$select * from public.accept_venue_invite('nope')$$));
+select public.as_user(3);
+insert into public.results (name, ok) values ('staff joins', (select role = 'staff' from public.accept_venue_invite('stafflink')));
+-- Opening the Staff link again, or the owner opening their own link, changes nothing.
+insert into public.results (name, ok) values ('staff joins twice, still one row', (select role = 'staff' from public.accept_venue_invite('stafflink')));
+select public.as_user(1);
+insert into public.results (name, ok) values
+  ('owner opening own link stays owner', (select role = 'owner' from public.accept_venue_invite('managerlink'))),
+  ('team is owner, manager, staff', (select array_agg(role order by ord) = array['owner', 'manager', 'staff'] from (select role, row_number() over () as ord from public.venue_team('11111111-1111-4111-8111-111111111111')) t)),
+  ('team shows emails', (select email from public.venue_team('11111111-1111-4111-8111-111111111111') where role = 'staff') = 'staff@x.com');
+reset role;
+insert into public.results (name, ok) select 'two members', count(*) = 2 from public.venue_members;
+set role authenticated;
+
+-- 5. The Manager: sees everything, changes bottles and cocktails, invites Staff only, can't delete
+-- the venue, change its owner, or change roles.
+select public.as_user(2);
+insert into public.results (name, ok) values
+  ('manager sees Main Bar and their own venue', (select count(*) from public.venues) = 2),
+  ('manager sees the bottle', (select count(*) from public.price_items where venue_id = '11111111-1111-4111-8111-111111111111') = 1),
+  ('manager sees the count', (select count(*) from public.inventory_counts where venue_id = '11111111-1111-4111-8111-111111111111') = 1),
+  ('manager edits a price', not public.refused($$update public.price_items set cost = 28.50 where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'$$)),
+  ('manager adds a bottle', not public.refused($$insert into public.price_items (name, category, size_ml, cost, venue_id) values ('Campari', 'spirit', 1000, 31, '11111111-1111-4111-8111-111111111111')$$)),
+  ('manager adds a cocktail', not public.refused($$insert into public.cocktails (id, name, ingredients, venue_id) values ('ffffffff-ffff-4fff-8fff-ffffffffffff', 'Daiquiri', '[]', '11111111-1111-4111-8111-111111111111')$$)),
+  ('manager edits a cocktail', not public.refused($$update public.cocktails set name = 'Old Fashioned (house)' where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$)),
+  ('manager renames the venue', not public.refused($$update public.venues set name = 'Main Bar & Lounge' where id = '11111111-1111-4111-8111-111111111111'$$)),
+  ('manager invites staff', not public.refused($$insert into public.venue_invites (token, venue_id, role) values ('frommanager', '11111111-1111-4111-8111-111111111111', 'staff')$$)),
+  ('manager cannot invite a manager', public.refused($$insert into public.venue_invites (venue_id, role) values ('11111111-1111-4111-8111-111111111111', 'manager')$$)),
+  ('manager cannot take the venue', public.refused($$update public.venues set user_id = '00000000-0000-0000-0000-000000000002' where id = '11111111-1111-4111-8111-111111111111'$$));
+update public.venue_members set role = 'manager' where user_id = '00000000-0000-0000-0000-000000000003';
+delete from public.venues where id = '11111111-1111-4111-8111-111111111111';
+reset role;
+insert into public.results (name, ok) values
+  ('price changed by manager', (select cost from public.price_items where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') = 28.50),
+  ('owner still owns it', (select user_id from public.venues where id = '11111111-1111-4111-8111-111111111111') = '00000000-0000-0000-0000-000000000001'),
+  ('staff still staff after manager tried', (select role from public.venue_members where user_id = '00000000-0000-0000-0000-000000000003') = 'staff'),
+  ('manager could not delete the venue', (select count(*) from public.venues where id = '11111111-1111-4111-8111-111111111111') = 1);
+set role authenticated;
+
+-- 6. Staff: sees everything, counts, fixes their own count, and changes nothing else.
+select public.as_user(3);
+insert into public.results (name, ok) values
+  ('staff role', public.venue_role('11111111-1111-4111-8111-111111111111') = 'staff'),
+  ('staff sees the bottles', (select count(*) from public.price_items where venue_id = '11111111-1111-4111-8111-111111111111') = 2),
+  ('staff sees the cocktails', (select count(*) from public.cocktails where venue_id = '11111111-1111-4111-8111-111111111111') = 2),
+  ('staff cannot see invite links', (select count(*) from public.venue_invites) = 0),
+  ('staff counts', not public.refused($$insert into public.inventory_counts (id, venue_id, lines) values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', '11111111-1111-4111-8111-111111111111', '[]')$$)),
+  ('staff fixes their own count', not public.refused($$update public.inventory_counts set note = 'recount' where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'$$)),
+  ('staff cannot add a bottle', public.refused($$insert into public.price_items (name, category, size_ml, cost, venue_id) values ('Nope', 'spirit', 750, 1, '11111111-1111-4111-8111-111111111111')$$)),
+  ('staff cannot add a cocktail', public.refused($$insert into public.cocktails (id, name, ingredients, venue_id) values ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'Nope', '[]', '11111111-1111-4111-8111-111111111111')$$)),
+  ('staff cannot make an invite', public.refused($$insert into public.venue_invites (venue_id, role) values ('11111111-1111-4111-8111-111111111111', 'staff')$$)),
+  ('staff cannot add a delivery', public.refused($$insert into public.deliveries (price_item_id, units, venue_id) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, '11111111-1111-4111-8111-111111111111')$$));
+-- Refused by the rules without an error (no rows match): checked after, as the server.
+update public.price_items set cost = 1 where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+update public.cocktails set name = 'Changed by staff' where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+update public.inventory_counts set note = 'staff was here' where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+delete from public.inventory_counts where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+delete from public.price_items where venue_id = '11111111-1111-4111-8111-111111111111';
+delete from public.venue_members where user_id = '00000000-0000-0000-0000-000000000002';
+update public.venues set name = 'Staff Bar' where id = '11111111-1111-4111-8111-111111111111';
+reset role;
+insert into public.results (name, ok) values
+  ('price untouched by staff', (select cost from public.price_items where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') = 28.50),
+  ('cocktail untouched by staff', (select name from public.cocktails where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb') = 'Old Fashioned (house)'),
+  ('owner count untouched by staff', (select note from public.inventory_counts where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc') = ''),
+  ('bottles not deleted by staff', (select count(*) from public.price_items where venue_id = '11111111-1111-4111-8111-111111111111') = 2),
+  ('staff could not remove the manager', (select count(*) from public.venue_members) = 2),
+  ('staff could not rename', (select name from public.venues where id = '11111111-1111-4111-8111-111111111111') = 'Main Bar & Lounge'),
+  ('staff count saved as theirs', (select user_id from public.inventory_counts where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd') = '00000000-0000-0000-0000-000000000003');
+set role authenticated;
+
+-- 7. Pro belongs to the venue. With counting locked to Pro, a paid Main Bar lets its Staff count;
+-- the staff member's own venue stays free.
+reset role;
+update public.app_settings set inventory_requires_pro = true;
+insert into public.subscriptions (user_id, venue_id, stripe_customer_id, stripe_subscription_id, status)
+  values ('00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', 'cus_1', 'sub_1', 'active');
+set role authenticated;
+select public.as_user(3);
+insert into public.results (name, ok) values
+  ('staff counts on a Pro venue', public.inventory_allowed('11111111-1111-4111-8111-111111111111')),
+  ('staff own venue still free', not public.inventory_allowed(public.first_venue_of('00000000-0000-0000-0000-000000000003'))),
+  ('staff sees plan pro', public.venue_plan('11111111-1111-4111-8111-111111111111') = 'pro'),
+  ('staff own venue plan free', public.venue_plan(public.first_venue_of('00000000-0000-0000-0000-000000000003')) = 'free'),
+  ('staff cannot read the subscription itself', (select count(*) from public.subscriptions) = 0);
+select public.as_user(4);
+insert into public.results (name, ok) values ('outsider gets no plan', public.venue_plan('11111111-1111-4111-8111-111111111111') is null);
+-- A Searwise-only plan on the venue doesn't make it Shakewise Pro for the team; the bundle does.
+reset role; update public.subscriptions set product = 'searwise';
+set role authenticated;
+select public.as_user(3);
+insert into public.results (name, ok) values
+  ('searwise-only plan: staff cannot count', not public.inventory_allowed('11111111-1111-4111-8111-111111111111')),
+  ('searwise-only plan: plan free', public.venue_plan('11111111-1111-4111-8111-111111111111') = 'free');
+reset role; update public.subscriptions set product = 'bundle';
+set role authenticated;
+select public.as_user(3);
+insert into public.results (name, ok) values ('bundle plan: staff can count', public.inventory_allowed('11111111-1111-4111-8111-111111111111'));
+reset role;
+update public.app_settings set inventory_requires_pro = false;
+delete from public.subscriptions;
+-- A Pro code on the owner's account covers the venue for the team too.
+insert into public.pro_codes (code, days, redeemed_by, redeemed_at, pro_until)
+  values ('SW-TEST-CODE', 30, '00000000-0000-0000-0000-000000000001', now(), now() + interval '30 days');
+set role authenticated;
+select public.as_user(2);
+insert into public.results (name, ok) values ('owner code makes venue pro for manager', public.venue_plan('11111111-1111-4111-8111-111111111111') = 'pro');
+reset role;
+delete from public.pro_codes;
+set role authenticated;
+
+-- 8. Expired and deleted links stop working.
+reset role;
+update public.venue_invites set expires_at = now() - interval '1 minute' where token = 'frommanager';
+set role authenticated;
+select public.as_user(4);
+insert into public.results (name, ok) values
+  ('expired link refused', public.refused($$select * from public.accept_venue_invite('frommanager')$$)),
+  ('preview says expired', (select expired from public.invite_preview('frommanager')));
+select public.as_user(1);
+delete from public.venue_invites where token = 'managerlink';
+select public.as_user(4);
+insert into public.results (name, ok) values ('deleted link refused', public.refused($$select * from public.accept_venue_invite('managerlink')$$));
+
+-- 9. A Staff member opening a Manager link is promoted; a manager opening a Staff link stays manager.
+select public.as_user(1);
+insert into public.venue_invites (token, venue_id, role) values ('newmanager', '11111111-1111-4111-8111-111111111111', 'manager');
+select public.as_user(3);
+insert into public.results (name, ok) values ('staff to manager by link', (select role = 'manager' from public.accept_venue_invite('newmanager')));
+select public.as_user(2);
+insert into public.results (name, ok) values ('manager stays manager on staff link', (select role = 'manager' from public.accept_venue_invite('stafflink')));
+
+-- 10. The owner changes roles and removes people; anyone can leave; a manager removes Staff only.
+select public.as_user(1);
+update public.venue_members set role = 'staff' where user_id = '00000000-0000-0000-0000-000000000003';
+reset role;
+insert into public.results (name, ok) select 'owner set them back to staff', role = 'staff' from public.venue_members where user_id = '00000000-0000-0000-0000-000000000003';
+set role authenticated;
+select public.as_user(2);
+delete from public.venue_members where user_id = '00000000-0000-0000-0000-000000000003';
+reset role;
+insert into public.results (name, ok) values
+  ('manager removed staff', (select count(*) from public.venue_members where user_id = '00000000-0000-0000-0000-000000000003') = 0);
+set role authenticated;
+select public.as_user(2);
+delete from public.venue_members where user_id = '00000000-0000-0000-0000-000000000002';
+insert into public.results (name, ok) values
+  ('manager left', (select count(*) from public.venue_members) = 0),
+  ('after leaving, sees nothing', (select count(*) from public.price_items where venue_id = '11111111-1111-4111-8111-111111111111') = 0);
+
+-- 11. Deleting the venue removes its team and links.
+select public.as_user(1);
+delete from public.venues where id = '11111111-1111-4111-8111-111111111111';
+reset role;
+insert into public.results (name, ok) values
+  ('venue gone', (select count(*) from public.venues where id = '11111111-1111-4111-8111-111111111111') = 0),
+  ('links gone', (select count(*) from public.venue_invites) = 0);
+
+-- 12. The server (secret key) can read what it needs to work out a request's venue, bottles and team.
+insert into public.results (name, ok) values
+  ('server reads venues, bottles, members', has_table_privilege('service_role', 'public.venues', 'select')
+     and has_table_privilege('service_role', 'public.price_items', 'select')
+     and has_table_privilege('service_role', 'public.venue_members', 'select'));
+
+\pset footer off
+select n, name, ok from public.results order by n;
+select count(*) filter (where not ok or ok is null) as failures, count(*) as checks from public.results;

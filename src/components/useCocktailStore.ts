@@ -14,6 +14,7 @@ import {
 import { track } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
 import { useVenue } from './VenueProvider';
+import { firstOwnedVenueId } from '@/lib/venues';
 
 export type SyncStatus = 'device' | 'loading' | 'saving' | 'saved' | 'error';
 
@@ -36,7 +37,8 @@ export function useCocktailStore() {
   // Signed in with no venue yet (still loading): nothing to load or save.
   const userId = session && venueId ? session.user.id : null;
   const key = userId ? `${userId}:${venueId}` : null;
-  const firstVenue = venues[0]?.id === venueId;
+  // Only your own first venue takes this device's cocktails: never a venue you were invited into.
+  const firstVenue = firstOwnedVenueId(venues) === venueId;
   // Saves go to the venue they were made in, even if they land after a switch.
   const venueRef = useRef(venueId);
   useEffect(() => {

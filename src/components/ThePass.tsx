@@ -22,10 +22,12 @@ import {
 } from '@/lib/pass';
 import { toItem } from '@/lib/price-list';
 import { getSupabase } from '@/lib/supabase';
+import { ROLE_LABELS } from '@/lib/team';
 import { MAX_VENUE_NAME, type Venue } from '@/lib/venues';
 import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
 import { useVenue } from './VenueProvider';
+import VenueTeam from './VenueTeam';
 
 type Loaded = { data: Map<string, VenueData>; onPro: Set<string> };
 
@@ -147,7 +149,13 @@ export default function ThePass({ onOpen }: { onOpen: (id: string) => void }) {
         {venues.map((v) => (
           <li key={v.id} className="min-w-0">
             {editing === v.id ? (
-              <EditVenue venue={v} canDelete={venues.length > 1} onPro={Boolean(loaded?.onPro.has(v.id))} onDone={() => setEditing(null)} />
+              <EditVenue
+                venue={v}
+                // You always keep one venue of your own.
+                canDelete={v.role === 'owner' && venues.filter((x) => x.role === 'owner').length > 1}
+                onPro={Boolean(loaded?.onPro.has(v.id))}
+                onDone={() => setEditing(null)}
+              />
             ) : (
               <VenueCard
                 venue={v}
@@ -221,9 +229,14 @@ function VenueCard({
           <p className="text-xs text-muted" data-testid="venue-card-last">
             {where && when ? `Last on ${where}, ${when}` : 'Not opened yet'}
           </p>
+          {venue.role !== 'owner' && (
+            <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-brass" data-testid="venue-card-role">
+              Shared with you · {ROLE_LABELS[venue.role]}
+            </p>
+          )}
         </div>
         <button type="button" onClick={onEdit} className="relative z-10 -m-1 p-1 text-xs text-muted hover:text-cream" data-testid="venue-card-edit">
-          Edit
+          {venue.role === 'staff' ? 'Team' : 'Edit · Team'}
         </button>
       </div>
       <GlanceView glance={glance} />
@@ -415,7 +428,8 @@ function AddVenue({ onAdd }: { onAdd: (name: string) => Promise<Venue> }) {
 }
 
 function EditVenue({ venue, canDelete, onPro, onDone }: { venue: Venue; canDelete: boolean; onPro: boolean; onDone: () => void }) {
-  const { rename, remove } = useVenue();
+  const { rename, remove, forget } = useVenue();
+  const canRename = venue.role !== 'staff';
   const [name, setName] = useState(venue.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -442,23 +456,36 @@ function EditVenue({ venue, canDelete, onPro, onDone }: { venue: Venue; canDelet
       }}
       data-testid="venue-edit"
     >
-      <label className="flex flex-col gap-1.5 text-sm text-muted">
-        Venue name
-        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_VENUE_NAME} autoFocus data-testid="venue-edit-name" />
-      </label>
+      {canRename ? (
+        <label className="flex flex-col gap-1.5 text-sm text-muted">
+          Venue name
+          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_VENUE_NAME} autoFocus data-testid="venue-edit-name" />
+        </label>
+      ) : (
+        <h3 className="truncate font-serif text-2xl text-cream">{venue.name}</h3>
+      )}
       {error && (
         <p className="text-sm text-bad" role="alert">
           {error}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy || !name.trim()} className="rounded-md bg-brass px-4 py-2 font-medium text-ink disabled:opacity-50" data-testid="venue-edit-save">
-          Save
-        </button>
-        <button type="button" onClick={onDone} className="rounded-md px-3 py-2 text-sm text-muted hover:text-cream">
-          Cancel
+        {canRename && (
+          <button type="submit" disabled={busy || !name.trim()} className="rounded-md bg-brass px-4 py-2 font-medium text-ink disabled:opacity-50" data-testid="venue-edit-save">
+            Save
+          </button>
+        )}
+        <button type="button" onClick={onDone} className="rounded-md px-3 py-2 text-sm text-muted hover:text-cream" data-testid="venue-edit-close">
+          {canRename ? 'Cancel' : 'Close'}
         </button>
       </div>
+      <VenueTeam
+        venue={venue}
+        onLeft={() => {
+          forget(venue.id);
+          onDone();
+        }}
+      />
       {canDelete && (
         <div className="mt-auto border-t border-line pt-3 text-sm">
           {onPro ? (

@@ -4,6 +4,7 @@ import ArrivalHero from '@/components/ArrivalHero';
 import { AuthProvider } from '@/components/AuthProvider';
 import Calculator from '@/components/Calculator';
 import FeedbackButton from '@/components/FeedbackButton';
+import JoinInvite from '@/components/JoinInvite';
 import { PriceListProvider } from '@/components/usePriceList';
 import VenueGate from '@/components/VenueGate';
 import { VenueProvider } from '@/components/VenueProvider';
@@ -26,6 +27,7 @@ export default function Home() {
           </header>
 
           <div className="arrival-replaced">
+            <JoinInvite />
             <VenueGate>
               <PriceListProvider>
                 <Calculator />

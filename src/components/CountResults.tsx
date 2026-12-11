@@ -66,6 +66,7 @@ export default function CountResults({
   onEdit,
   onDelete,
   focusSales = false,
+  canChange = true,
 }: {
   count: InventoryCount;
   previous: InventoryCount | null;
@@ -76,6 +77,8 @@ export default function CountResults({
   onDelete: () => Promise<void>;
   /** Opened from an "Upload sales report" button: bring the sales card into view. */
   focusSales?: boolean;
+  /** False for Staff looking at someone else's count: they can read it, not change it. */
+  canChange?: boolean;
 }) {
   const value = countValue(count.lines);
   const parById = useMemo(() => new Map(items.map((i) => [i.id, i.par ?? null])), [items]);
@@ -124,6 +127,7 @@ export default function CountResults({
           </h3>
           {count.note && <p className="text-sm text-muted">{count.note}</p>}
         </div>
+        {canChange && (
         <div className="flex gap-3 text-sm">
           <button type="button" onClick={onEdit} className="-my-1 py-1 text-brass hover:underline" data-testid="count-edit">
             Edit count
@@ -144,6 +148,7 @@ export default function CountResults({
             </button>
           )}
         </div>
+        )}
       </div>
 
       {previous ? (
@@ -162,6 +167,8 @@ export default function CountResults({
             Upload the product mix or item sales report for {countDate(previous.countedAt)} to {countDate(count.countedAt)}.
             Shakewise matches each line to your drinks, and the variance below shows what your sales don&apos;t explain.
           </p>
+          {canChange ? (
+          <>
           <SalesUpload
             drinks={drinks}
             onApply={(fromReport) => {
@@ -198,6 +205,12 @@ export default function CountResults({
               ))}
             </div>
           </details>
+          </>
+          ) : (
+            <p className="text-xs text-muted" data-testid="sales-staff-note">
+              Sales go on the count by whoever saved it, or a manager.
+            </p>
+          )}
           {(typedAny || count.sales.length > 0) && (
             <div className="flex items-center gap-3">
               <button
