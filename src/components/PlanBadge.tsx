@@ -204,13 +204,17 @@ export default function PlanBadge() {
   );
 
   // The beta: Pro is free for everyone until it ends, and anyone can start their plan early.
+  // After it, Pro from a code (or a beta pass) works the same way: free until it runs out, with a
+  // plan to start any time to keep it after that.
   const paidNow = Boolean(current && !current.failed && planFor(true, current.sub?.status) === 'pro');
-  if (!billingOn && (shared || !paidNow)) {
+  const codeFree = billingOn && code.active && code.proUntil && !shared ? code.proUntil : null;
+  if ((!billingOn && (shared || !paidNow)) || (codeFree && !paidNow)) {
+    const until = codeFree ? codeDay(codeFree) : BETA_ENDS_SHORT;
     return (
       <div className="flex flex-col items-start gap-1 sm:items-end">
         <div className="flex flex-wrap items-center gap-3">
           <span className="rounded-full border border-brass/50 px-3 py-1 text-xs text-brass" data-testid="plan-badge">
-            Pro · free during the beta, until {BETA_ENDS_SHORT}
+            {codeFree ? `Pro · free until ${until}` : `Pro · free during the beta, until ${until}`}
           </span>
           {!shared && current && !current.failed && !confirming && (
             <button
@@ -227,12 +231,12 @@ export default function PlanBadge() {
         {plansOpen && !shared && (
           <div className="mt-2 flex flex-col items-start gap-2 sm:items-end" data-testid="start-pro-panel">
             <p className="max-w-xs text-xs text-muted sm:text-right">
-              Pro is free for everyone until {BETA_ENDS_SHORT}. Start your plan now to keep it after that.
+              {codeFree ? `Your Pro is free until ${until}.` : `Pro is free for everyone until ${until}.`} Start your plan now to keep it after that.
             </p>
             {buyOptions}
           </div>
         )}
-        {codeLine}
+        {!codeFree && codeLine}
         <ProCode hidden={code.active} />
         {noteLine}
       </div>

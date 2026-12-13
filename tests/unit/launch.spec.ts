@@ -9,8 +9,8 @@ const FEB_1 = Date.parse('2027-02-01T15:00:00Z');
 const DAY = 24 * 60 * 60 * 1000;
 
 test.describe('The end of the beta', () => {
-  test('the beta ends at midnight Eastern on January 1, 2027', () => {
-    expect(new Date(BETA_ENDS_AT).toLocaleString('en-US', { timeZone: 'America/New_York' })).toBe('1/1/2027, 12:00:00 AM');
+  test('the beta ends at midnight Eastern on December 14, 2026', () => {
+    expect(new Date(BETA_ENDS_AT).toLocaleString('en-US', { timeZone: 'America/New_York' })).toBe('12/14/2026, 12:00:00 AM');
   });
 
   test('billing switches on by itself only once its start time has passed', () => {
@@ -41,7 +41,7 @@ test.describe('Pro codes', () => {
 
   test('used during the beta, the 30 days start when the beta ends', () => {
     expect(codeStartsAt(DEC_10, null)).toBe(BETA_END);
-    expect(codeProUntil(DEC_10, 30, null).toISOString()).toBe('2027-01-31T05:00:00.000Z');
+    expect(codeProUntil(DEC_10, 30, null).toISOString()).toBe('2027-01-13T05:00:00.000Z');
   });
 
   test('used after the beta, the 30 days start that day', () => {
@@ -61,17 +61,17 @@ test.describe('Pro codes', () => {
 });
 
 test.describe('Emails', () => {
-  test('the welcome email says the beta runs until January 1, then how Pro works', () => {
+  test('the welcome email says the beta runs until December 14, then how Pro works', () => {
     const e = renderWelcomeEmail('https://www.shakewise.app', DEC_10);
     expect(e.subject).toBe('Welcome to Shakewise');
-    expect(e.text).toContain('free during the beta, until January 1, 2027');
+    expect(e.text).toContain('free during the beta, until December 14, 2026');
     expect(e.text).toContain('$29/month per venue with a 30-day free trial');
     expect(e.text).toContain('Open Shakewise: https://www.shakewise.app');
     expect(e.html).toContain('href="https://www.shakewise.app"');
   });
 
   test('after the beta, the welcome email talks about the trial instead', () => {
-    const e = renderWelcomeEmail('https://www.shakewise.app', FEB_1);
+    const e = renderWelcomeEmail('https://www.shakewise.app', Date.parse('2026-12-15T15:00:00Z'));
     expect(e.text).not.toContain('beta');
     expect(e.text).toContain('starts with a 30-day free trial');
   });

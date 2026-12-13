@@ -12,11 +12,13 @@ export const BUNDLE_PRICE_LABEL = '$69/month per venue';
 /** Days of Pro free before the first charge. A card is taken at the start; cancel anytime before. */
 export const PRO_TRIAL_DAYS = 30;
 
-/** The free beta ends, and billing starts, at midnight Eastern on January 1, 2027. */
-export const BETA_ENDS_AT = '2027-01-01T05:00:00Z';
+/** The free beta ends, and billing starts, at midnight Eastern on December 14, 2026 (moved up from January 1). */
+export const BETA_ENDS_AT = '2026-12-14T05:00:00Z';
 /** How the end of the beta is written for people. */
-export const BETA_ENDS_LABEL = 'January 1, 2027';
-export const BETA_ENDS_SHORT = 'Jan 1';
+export const BETA_ENDS_LABEL = 'December 14, 2026';
+export const BETA_ENDS_SHORT = 'Dec 14';
+/** Accounts from the beta were promised Pro free until January 1, so each has a pass (a Pro code row) to then. */
+export const BETA_PASS_UNTIL_LABEL = 'January 1, 2027';
 
 /**
  * The free trial is for accounts that have never had a subscription (any status, even one that
