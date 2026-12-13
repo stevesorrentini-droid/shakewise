@@ -47,9 +47,23 @@ test.describe('Shakewise Pro (signed in)', () => {
     await mockSubscription(page, { status: null });
     await openApp(page);
 
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free during the beta, until Jan 1');
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free during the beta, until Dec 14');
     await expect(page.getByTestId('upgrade-button')).toHaveCount(0);
     await expect(page.getByTestId('start-pro')).toBeVisible();
+  });
+
+  test('after the beta, a beta pass gives Pro free until Jan 1, and the plans are still there to start early', async ({ page }) => {
+    await turnOnBillingPreview(page);
+    await signInAs(page, 'owner@testbar.com');
+    await mockSubscription(page, { status: null });
+    await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [{ pro_until: '2027-01-01T05:00:00Z' }] }));
+    await openApp(page);
+
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free until Jan 1, 2027');
+    await page.getByTestId('start-pro').click();
+    await expect(page.getByTestId('start-pro-panel')).toContainText('Your Pro is free until Jan 1, 2027. Start your plan now to keep it after that.');
+    await expect(page.getByTestId('upgrade-button')).toContainText('Start 30-day free trial');
+    await expect(page.getByTestId('upgrade-bundle')).toBeVisible();
   });
 
   test('during the beta anyone can start Shakewise Pro or both apps early, with the trial', async ({ page }) => {
@@ -64,7 +78,7 @@ test.describe('Shakewise Pro (signed in)', () => {
 
     await page.getByTestId('start-pro').click();
     const panel = page.getByTestId('start-pro-panel');
-    await expect(panel).toContainText('Pro is free for everyone until Jan 1. Start your plan now to keep it after that.');
+    await expect(panel).toContainText('Pro is free for everyone until Dec 14. Start your plan now to keep it after that.');
     await expect(panel.getByTestId('upgrade-button')).toHaveText('Start 30-day free trial · then $29/month per venue');
     await expect(panel.getByTestId('upgrade-bundle')).toContainText('Shakewise + Searwise Pro · free for 30 days, then $69/month per venue');
     await expect(panel.getByTestId('trial-note')).toBeVisible();

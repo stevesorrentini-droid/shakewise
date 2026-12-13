@@ -31,7 +31,7 @@ test.describe('Pro codes', () => {
     await mockEmptyTables(page);
     const sent = await mockCodes(page, 'SW-MIKE-4F7Q');
     await openApp(page);
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free during the beta, until Jan 1');
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free during the beta, until Dec 14');
 
     await page.getByTestId('pro-code-open').click();
     await page.getByTestId('pro-code-input').fill('wrong-code');
@@ -79,15 +79,16 @@ test.describe('Pro codes', () => {
     expect(await page.evaluate(() => window.localStorage.getItem('shakewise:pro-code'))).toBeNull();
   });
 
-  test('once billing is on, a code means Pro with nothing to pay or manage', async ({ page }) => {
+  test('once billing is on, a code means Pro free until it ends, with nothing to manage and a plan to start any time', async ({ page }) => {
     await page.addInitScript(() => window.localStorage.setItem('shakewise.billing-preview', '1'));
     await signInAs(page, 'mike@bar.com');
     await mockEmptyTables(page);
     await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [{ pro_until: UNTIL }] }));
     await openApp(page);
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free with your code until Jan 31, 2027');
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free until Jan 31, 2027');
     await expect(page.getByTestId('upgrade-button')).toHaveCount(0);
     await expect(page.getByTestId('manage-billing')).toHaveCount(0);
+    await expect(page.getByTestId('start-pro')).toBeVisible();
     // Pro features are open.
     await page.getByTestId('view-inventory').click();
     await expect(page.getByTestId('inventory-plan')).toHaveText('Pro');
