@@ -40,6 +40,8 @@ import { usePriceList } from './usePriceList';
 import { useVenue } from './VenueProvider';
 import { venueHeaders } from '@/lib/venues';
 import { sampleFor, sampleSummaryText, type Sample, type SampleLine } from '@/lib/sample-invoice';
+import { MAX_UPLOAD_BYTES } from '@/lib/uploads';
+import { uploadBigFile } from '@/lib/upload-client';
 
 type Mode = 'invoice' | 'import';
 
@@ -48,7 +50,7 @@ type ReadExtras = { skippedRows?: number; unreadParts?: number };
 
 type Step =
   | { kind: 'pick'; error?: string; needsPro?: boolean }
-  | { kind: 'reading'; spreadsheet?: boolean }
+  | { kind: 'reading'; spreadsheet?: boolean; uploading?: boolean }
   | { kind: 'review'; invoice: InvoiceRead; label: string; extras: ReadExtras }
   | {
       kind: 'done';
@@ -138,11 +140,13 @@ const field = inputClass.replace('w-full ', '') + ' w-full min-w-0 py-1.5 text-s
 /** Photos are shrunk in the browser (max 2400 px, JPEG) so they upload fast and fit the 4 MB limit. */
 async function prepareFile(file: File, mode: Mode): Promise<{ blob: Blob; name: string } | { error: string }> {
   if (file.type === 'application/pdf') {
+    // Up to 4 MB goes with the request; bigger ones (up to 20 MB) go through Storage first (read()).
+    const limit = MAX_UPLOAD_BYTES / 1024 / 1024;
     const tooBig =
       mode === 'import'
-        ? 'That PDF is over 4 MB. Upload the Excel or CSV version instead.'
-        : 'That PDF is over 4 MB. Try a smaller one, or a photo of each page.';
-    return file.size > MAX_INVOICE_BYTES ? { error: tooBig } : { blob: file, name: file.name };
+        ? `That PDF is over ${limit} MB. Upload the Excel or CSV version instead.`
+        : `That PDF is over ${limit} MB. Try fewer pages, or a photo of each page.`;
+    return file.size > MAX_UPLOAD_BYTES ? { error: tooBig } : { blob: file, name: file.name };
   }
   if (!file.type.startsWith('image/')) return { error: 'Use a photo (JPG or PNG) or a PDF.' };
   try {
@@ -265,7 +269,18 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
           setStep({ kind: 'pick', error: prepared.error });
           return;
         }
-        form.append('file', prepared.blob, prepared.name);
+        if (prepared.blob.size > MAX_INVOICE_BYTES) {
+          // Too big to send with the request (Vercel takes about 4.5 MB): straight to Storage instead.
+          setStep({ kind: 'reading', uploading: true });
+          try {
+            form.append('upload', await uploadBigFile(prepared.blob, session?.user.id ?? ''));
+          } catch (e) {
+            setStep({ kind: 'pick', error: e instanceof Error ? e.message : copy.failed });
+            return;
+          }
+        } else {
+          form.append('file', prepared.blob, prepared.name);
+        }
       }
     }
     setStep({ kind: 'reading' });
@@ -558,7 +573,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
                 ) : (
                   <>
                     <span className="block text-lg font-medium">Take a photo or choose a file</span>
-                    <span className="mt-1 block text-sm text-muted">JPG, PNG or PDF up to 4 MB. Lay the invoice flat, in good light.</span>
+                    <span className="mt-1 block text-sm text-muted">JPG, PNG or PDF up to 20 MB. Lay the invoice flat, in good light.</span>
                   </>
                 )}
               </button>
@@ -607,7 +622,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
           {step.kind === 'reading' && (
             <div className="flex flex-col items-center gap-3 py-12 text-center" data-testid={t('reading')}>
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-brass border-t-transparent" />
-              <p className="text-cream">{step.spreadsheet ? 'Opening your spreadsheet…' : copy.reading}</p>
+              <p className="text-cream">{step.spreadsheet ? 'Opening your spreadsheet…' : step.uploading ? 'Uploading your file…' : copy.reading}</p>
               {!step.spreadsheet && <p className="text-sm text-muted">{copy.readingTime}</p>}
             </div>
           )}

@@ -197,11 +197,58 @@ test.describe('Scan an invoice', () => {
     expect(sent[0].body?.toString('latin1')).toContain('Content-Type: image/jpeg');
   });
 
-  test('a PDF over 4 MB is stopped before upload', async ({ page }) => {
+  test('a PDF over 4 MB goes straight to Storage (Vercel takes 4.5 MB per request), then is read as usual', async ({ page }) => {
     const sent = await setup(page, myList());
-    await page.getByTestId('invoice-file').setInputFiles({ ...PDF, buffer: Buffer.alloc(4 * 1024 * 1024 + 1, 1) });
+    const stored: { path: string; bytes: number; type: string }[] = [];
+    await page.route(`https://${ref}.supabase.co/storage/v1/object/uploads/**`, (route) => {
+      const req = route.request();
+      stored.push({
+        path: decodeURIComponent(new URL(req.url()).pathname.replace('/storage/v1/object/uploads/', '')),
+        bytes: req.postDataBuffer()?.length ?? 0,
+        type: req.headers()['content-type'] ?? '',
+      });
+      return route.fulfill({ json: { Key: 'uploads/x', Id: 'x' } });
+    });
+    await page.getByTestId('invoice-file').setInputFiles({ ...PDF, buffer: Buffer.alloc(6 * 1024 * 1024, 1) });
 
-    await expect(page.getByTestId('invoice-error')).toHaveText('That PDF is over 4 MB. Try a smaller one, or a photo of each page.');
+    await expect(page.getByTestId('invoice-review')).toContainText('Southern Glazer’s');
+    expect(stored).toHaveLength(1);
+    expect(stored[0].path).toMatch(/^00000000-0000-0000-0000-000000000001\/[0-9a-f-]{36}\.pdf$/);
+    expect(stored[0].bytes).toBeGreaterThan(6 * 1024 * 1024 - 1);
+    // The read request carries only where the file is, not the file.
+    const body = sent[0].body?.toString('latin1') ?? '';
+    expect(body).toContain('name="upload"');
+    expect(body).toContain(stored[0].path);
+    expect(body).not.toContain('name="file"');
+    expect(sent[0].body!.length).toBeLessThan(10_000);
+  });
+
+  test('a PDF under 4 MB still goes with the request, no Storage', async ({ page }) => {
+    const sent = await setup(page, myList());
+    let storage = 0;
+    await page.route(`https://${ref}.supabase.co/storage/**`, (route) => {
+      storage++;
+      return route.fulfill({ json: {} });
+    });
+    await page.getByTestId('invoice-file').setInputFiles({ ...PDF, buffer: Buffer.alloc(3 * 1024 * 1024, 1) });
+    await expect(page.getByTestId('invoice-review')).toBeVisible();
+    expect(sent[0].body?.toString('latin1')).toContain('name="file"');
+    expect(storage).toBe(0);
+  });
+
+  test('a PDF over 20 MB is stopped before upload', async ({ page }) => {
+    const sent = await setup(page, myList());
+    await page.getByTestId('invoice-file').setInputFiles({ ...PDF, buffer: Buffer.alloc(20 * 1024 * 1024 + 1, 1) });
+
+    await expect(page.getByTestId('invoice-error')).toHaveText('That PDF is over 20 MB. Try fewer pages, or a photo of each page.');
+    expect(sent).toHaveLength(0);
+  });
+
+  test("if the big file can't be uploaded, it says so and nothing is read", async ({ page }) => {
+    const sent = await setup(page, myList());
+    await page.route(`https://${ref}.supabase.co/storage/v1/object/uploads/**`, (route) => route.abort('internetdisconnected'));
+    await page.getByTestId('invoice-file').setInputFiles({ ...PDF, buffer: Buffer.alloc(5 * 1024 * 1024, 1) });
+    await expect(page.getByTestId('invoice-error')).toHaveText("Couldn't upload that file. Check your connection and try again.");
     expect(sent).toHaveLength(0);
   });
 

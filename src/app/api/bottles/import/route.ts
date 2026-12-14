@@ -18,6 +18,7 @@ import { getAnthropic, readBottleListWithAI } from '@/lib/server/invoice-ai';
 import { hasProAccess } from '@/lib/server/pro';
 import { venueFor } from '@/lib/server/venue';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
+import { takeUpload } from '@/lib/server/uploads';
 
 // A long spreadsheet is read in parts side by side; a long PDF in one go. Hobby allows up to 300 s.
 export const maxDuration = 300;
@@ -52,6 +53,7 @@ export async function POST(req: Request) {
   const file = form?.get('file');
   const text = form?.get('text');
   const url = form?.get('url');
+  const upload = form?.get('upload');
   const name = String(form?.get('name') ?? '').slice(0, 120);
 
   let source: Source;
@@ -67,6 +69,11 @@ export async function POST(req: Request) {
       bytes: file.size,
       label: file.type === 'application/pdf' ? 'pdf' : 'photo',
     };
+  } else if (typeof upload === 'string' && upload) {
+    // A PDF or photo over 4 MB, put in Storage by the browser first (lib/uploads.ts).
+    const taken = await takeUpload(req, user.id, upload);
+    if ('error' in taken) return errorResponse(taken.status, taken.error);
+    source = { kind: 'file', ...taken, label: taken.mediaType === 'application/pdf' ? 'pdf' : 'photo' };
   } else if (typeof text === 'string' && text.trim()) {
     if (text.length > MAX_IMPORT_TEXT) return errorResponse(413, 'That spreadsheet is too big. Delete tabs or columns you don’t need and try again.');
     source = { kind: 'text', text, label: name.toLowerCase().endsWith('.csv') ? 'csv' : 'xlsx' };
