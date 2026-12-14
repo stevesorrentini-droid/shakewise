@@ -9,7 +9,9 @@ import {
   groupUploads,
   HISTORY_GRAINS,
   listUploads,
+  invoiceDateLabel,
   uploadDates,
+  uploadedLabel,
   uploadName,
   type HistoryGrain,
   type UploadKind,
@@ -193,9 +195,25 @@ export default function UploadsHistory({ userId, venueId, reload = 0 }: { userId
                             <span className="block truncate text-sm text-cream" data-testid="uploads-doc-name">
                               {uploadName(u)}
                             </span>
+                            <span className="block text-xs text-muted" data-testid="uploads-doc-dates">
+                              {u.kind === 'invoice' ? (
+                                <>
+                                  Invoice date <span className="text-cream" data-testid="uploads-doc-invoice-date">{invoiceDateLabel(u)}</span>
+                                </>
+                              ) : (
+                                <>
+                                  Covers <span className="text-cream">{uploadDates(u)}</span>
+                                </>
+                              )}
+                              {' · '}
+                              {u.source === 'upload' ? 'Uploaded' : 'Saved'}{' '}
+                              <span className="text-cream" data-testid="uploads-doc-uploaded">
+                                {uploadedLabel(u.createdAt)}
+                              </span>
+                            </span>
                             <span className="block truncate text-xs text-muted">
-                              {uploadDates(u)}
-                              {u.fileName ? ` · ${u.fileName}` : ''} · {u.lines.length} line{u.lines.length === 1 ? '' : 's'}
+                              {u.fileName ? `${u.fileName} · ` : ''}
+                              {u.lines.length} line{u.lines.length === 1 ? '' : 's'}
                               {u.source !== 'upload' && ' · from before this tab'}
                             </span>
                           </span>
@@ -235,9 +253,14 @@ export default function UploadsHistory({ userId, venueId, reload = 0 }: { userId
                                 </tr>
                               </tfoot>
                             </table>
+                            {u.kind === 'invoice' && u.source === 'upload' && !u.invoiceDate && (
+                              <p className="text-xs text-muted" data-testid="uploads-no-date-note">
+                                No date was read on this invoice, so it&apos;s filed under the day it was uploaded.
+                              </p>
+                            )}
                             {u.source === 'deliveries' && (
                               <p className="text-xs text-muted" data-testid="uploads-earlier-note">
-                                Saved before this tab existed: read from what the invoice logged as received, priced at each bottle&apos;s cost now.
+                                Saved before this tab existed: read from what the invoice logged as received, priced at each bottle&apos;s cost now. The date printed on it wasn&apos;t kept then.
                               </p>
                             )}
                             {u.source === 'count' && (

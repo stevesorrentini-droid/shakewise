@@ -29,8 +29,10 @@ export interface UploadLine {
 export interface UploadRecord {
   id: string;
   kind: UploadKind;
-  /** yyyy-mm-dd: the invoice's date, or the last day the sales report covers. */
+  /** yyyy-mm-dd: the day it's filed under: the invoice's printed date (else its upload day), or the last day a sales report covers. */
   docDate: string;
+  /** yyyy-mm-dd: the date printed on an invoice, or null when none was read (or it wasn't kept). */
+  invoiceDate: string | null;
   /** yyyy-mm-dd: a sales report's first day, or null. */
   dateFrom: string | null;
   vendor: string;
@@ -38,6 +40,7 @@ export interface UploadRecord {
   total: number;
   quantity: number;
   lines: UploadLine[];
+  /** When it was uploaded (saved). */
   createdAt: string;
   userId: string | null;
   /**
@@ -98,9 +101,11 @@ export function invoiceUpload(
     // No quantity on the line: its price is kept, but it adds nothing to the total.
     return { name: l.name.slice(0, 200), quantity, price, amount: price === null || quantity === 0 ? null : round2(quantity * price) };
   });
+  const printed = invoiceDay(invoice.invoiceDate, today) || null;
   return {
     kind: 'invoice',
-    docDate: invoiceDay(invoice.invoiceDate, today) || dayOf(today),
+    docDate: printed ?? dayOf(today),
+    invoiceDate: printed,
     dateFrom: null,
     vendor: invoice.vendor.slice(0, 120),
     fileName: fileName.slice(0, 200),
@@ -132,6 +137,7 @@ export function salesUpload(
   return {
     kind: 'sales',
     docDate: to,
+    invoiceDate: null,
     dateFrom: from,
     vendor: '',
     fileName: fileName.slice(0, 200),
@@ -194,6 +200,25 @@ export function groupUploads(uploads: UploadRecord[], grain: HistoryGrain): Hist
   return [...map.values()].sort((a, b) => b.key.replace(/^W/, '').localeCompare(a.key.replace(/^W/, '')));
 }
 
+/** "Nov 28, 2026" for a yyyy-mm-dd day. */
+export function dayLabel(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+/** When it was uploaded, in this browser's time zone: "Dec 14, 2026, 2:58 PM". */
+export function uploadedLabel(createdAt: string): string {
+  const at = new Date(createdAt);
+  if (Number.isNaN(at.getTime())) return '';
+  return at.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+/** The date printed on an invoice, or why there isn't one. */
+export function invoiceDateLabel(u: Pick<UploadRecord, 'invoiceDate' | 'source'>): string {
+  if (u.invoiceDate) return dayLabel(u.invoiceDate);
+  return u.source === 'deliveries' ? 'not kept' : 'none read';
+}
+
 /** "Nov 15 – 30, 2026" or "Nov 30, 2026" */
 export function uploadDates(u: Pick<UploadRecord, 'docDate' | 'dateFrom'>): string {
   const fmt = (day: string, year: boolean) => {
@@ -226,6 +251,7 @@ function fromRow(r: Record<string, unknown>): UploadRecord {
     id: String(r.id),
     kind: r.kind === 'sales' ? 'sales' : 'invoice',
     docDate: String(r.doc_date),
+    invoiceDate: r.invoice_date ? String(r.invoice_date) : null,
     dateFrom: r.date_from ? String(r.date_from) : null,
     vendor: String(r.vendor ?? ''),
     fileName: String(r.file_name ?? ''),
@@ -241,7 +267,7 @@ function fromRow(r: Record<string, unknown>): UploadRecord {
 export async function listUploads(db: SupabaseClient, venueId: string): Promise<UploadRecord[]> {
   const { data, error } = await db
     .from('upload_history')
-    .select('id, kind, doc_date, date_from, vendor, file_name, total, quantity, lines, created_at, user_id, source_key')
+    .select('id, kind, doc_date, invoice_date, date_from, vendor, file_name, total, quantity, lines, created_at, user_id, source_key')
     .eq('venue_id', venueId)
     .order('doc_date', { ascending: false })
     .limit(2000);
@@ -254,6 +280,7 @@ export async function logUpload(db: SupabaseClient, venueId: string, u: NewUploa
     venue_id: venueId,
     kind: u.kind,
     doc_date: u.docDate,
+    invoice_date: u.invoiceDate,
     date_from: u.dateFrom,
     vendor: u.vendor,
     file_name: u.fileName,

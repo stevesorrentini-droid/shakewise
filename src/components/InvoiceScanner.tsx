@@ -16,7 +16,7 @@ import { listAccountCocktails, withoutExample, type SavedCocktail } from '@/lib/
 import { applyUpdates, priceRiseReport, type PriceAlertReport } from '@/lib/price-alerts';
 import { getSupabase } from '@/lib/supabase';
 import { recordDeliveries } from '@/lib/deliveries';
-import { invoiceUpload, logUpload } from '@/lib/upload-history';
+import { dayLabel, dayOf, invoiceDay, invoiceUpload, logUpload } from '@/lib/upload-history';
 import { spreadsheetText } from '@/lib/spreadsheet-text';
 import { formatMoney } from '@/lib/costing';
 import {
@@ -454,6 +454,11 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     }
   }
 
+  /** The date printed on the invoice, as read or as fixed here (yyyy-mm-dd, or '' to clear it). */
+  function setInvoiceDate(day: string) {
+    setStep((prev) => (prev.kind === 'review' ? { ...prev, invoice: { ...prev.invoice, invoiceDate: day } } : prev));
+  }
+
   /** Files the whole invoice under its date on the Invoices & sales tab. A failure never undoes the save. */
   async function logInvoice(invoice: InvoiceRead, label: string) {
     const db = getSupabase();
@@ -667,8 +672,31 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
               <p className="text-sm text-muted" data-testid={t('review-summary')}>
                 {mode === 'import'
                   ? `${step.label} · ${lines.length} bottle${lines.length === 1 ? '' : 's'}. Check each one and fix anything that's wrong. Untick anything you don't want saved.`
-                  : `${[step.invoice.vendor, step.invoice.invoiceDate].filter(Boolean).join(' · ') || 'Invoice'} · ${lines.length} line${lines.length === 1 ? '' : 's'}. Untick anything you don't want saved.`}
+                  : `${[step.invoice.vendor, sample ? step.invoice.invoiceDate : ''].filter(Boolean).join(' · ') || 'Invoice'} · ${lines.length} line${lines.length === 1 ? '' : 's'}. Untick anything you don't want saved.`}
               </p>
+              {mode === 'invoice' && !sample && (
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" data-testid={t('dates')}>
+                  <label className="flex items-center gap-2 text-muted">
+                    Invoice date
+                    <input
+                      type="date"
+                      value={invoiceDay(step.invoice.invoiceDate)}
+                      max={dayOf()}
+                      onChange={(e) => setInvoiceDate(e.target.value)}
+                      className="rounded-md border border-line bg-ink px-2 py-1 text-cream"
+                      data-testid={t('invoice-date')}
+                    />
+                  </label>
+                  <span className="text-muted">
+                    Uploaded <span className="text-cream" data-testid={t('uploaded-date')}>{dayLabel(dayOf())}</span>
+                  </span>
+                  {!invoiceDay(step.invoice.invoiceDate) && (
+                    <span className="w-full text-xs text-warn" data-testid={t('no-date')}>
+                      No date was read on this invoice. Add it, or it&apos;s filed under today on Invoices &amp; sales.
+                    </span>
+                  )}
+                </div>
+              )}
               {(step.extras.skippedRows ?? 0) > 0 && (
                 <p className="text-sm text-warn" data-testid={t('skipped')}>
                   Only the first {MAX_IMPORT_ROWS.toLocaleString()} rows were read ({step.extras.skippedRows} more not read). Save these, then import the rest as a second file.

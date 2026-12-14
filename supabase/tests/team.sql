@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -296,6 +296,22 @@ insert into public.results (name, ok) values
 set role authenticated;
 select public.as_user(3);
 insert into public.results (name, ok) values ('the team sees the earlier ones', (select count(*) from public.upload_history) = 4);
+reset role;
+-- 025: the date printed on an invoice, kept apart from the day it's filed under. Invoices the app
+-- filed before the column: dated before their upload day means the date was printed on them.
+insert into public.upload_history (venue_id, user_id, kind, doc_date, vendor, created_at) values
+  ('11111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000001', 'invoice', '2026-11-28', 'Dated', '2026-12-14 19:00:00+00'),
+  ('11111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000001', 'invoice', '2026-12-14', 'No date read', '2026-12-14 19:00:00+00');
+\ir ../025_invoice_date.sql
+\ir ../025_invoice_date.sql
+insert into public.results (name, ok) values
+  ('a dated invoice keeps its printed date', (select invoice_date = '2026-11-28' from public.upload_history where vendor = 'Dated')),
+  ('one filed under its upload day has no printed date', (select invoice_date is null from public.upload_history where vendor = 'No date read')),
+  ('earlier ones read from deliveries have no printed date', (select bool_and(invoice_date is null) from public.upload_history where source_key like 'deliveries:%'));
+set role authenticated;
+select public.as_user(1);
+insert into public.upload_history (venue_id, kind, doc_date, invoice_date, vendor) values ('11111111-1111-4111-8111-111111111111', 'invoice', '2026-12-01', '2026-12-01', 'From the app');
+insert into public.results (name, ok) values ('the app files the printed date', (select invoice_date = '2026-12-01' from public.upload_history where vendor = 'From the app'));
 reset role;
 delete from public.upload_history;
 delete from public.deliveries;

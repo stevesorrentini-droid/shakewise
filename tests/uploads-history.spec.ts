@@ -110,7 +110,7 @@ test.describe('Invoices & sales', () => {
     const book = await readExcelFile(await file.path());
     expect(book.map((s) => s.sheet)).toEqual(['Summary', 'By year', 'Invoices', 'Sales reports', 'Invoice lines']);
     const lines = book[4].data;
-    expect(lines.at(-1)).toEqual(['Total', null, null, null, null, 350]);
+    expect(lines.at(-1)).toEqual(['Total', null, null, null, null, null, 350]);
   });
 
   test('earlier invoices and sales, from before the tab, are there and say where they came from', async ({ page }) => {
@@ -128,6 +128,56 @@ test.describe('Invoices & sales', () => {
     await sold.getByTestId('uploads-doc-toggle').click();
     await expect(sold.getByTestId('uploads-earlier-note')).toContainText('the drinks sold on your count');
     await expect(sold.getByTestId('uploads-doc-total')).toHaveText('$320.00');
+  });
+
+  test('each invoice shows the date on it and when it was uploaded', async ({ page }) => {
+    const rows = [
+      upload({ vendor: 'RNDC', doc_date: '2026-11-28', invoice_date: '2026-11-28', created_at: '2026-12-14T19:58:00Z' }),
+      upload({ vendor: 'Breakthru', doc_date: '2026-12-14', invoice_date: null, created_at: '2026-12-14T17:00:00Z' }),
+      upload({ vendor: 'Winebow', doc_date: '2026-12-09', invoice_date: null, created_at: '2026-12-09T18:00:00Z', source_key: 'deliveries:v:1' }),
+    ];
+    await signIn(page);
+    await mockUploadHistory(page, rows);
+    await openApp(page);
+    await openTab(page);
+    const doc = (vendor: string) => page.getByTestId('uploads-doc').filter({ hasText: vendor });
+    await expect(doc('RNDC').getByTestId('uploads-doc-invoice-date')).toHaveText('Nov 28, 2026');
+    await expect(doc('RNDC').getByTestId('uploads-doc-dates')).toContainText('Uploaded');
+    await expect(doc('RNDC').getByTestId('uploads-doc-uploaded')).toHaveText(/^Dec 14, 2026, \d{1,2}:58 (AM|PM)$/);
+    // None read: says so, and that it's filed under the upload day.
+    await expect(doc('Breakthru').getByTestId('uploads-doc-invoice-date')).toHaveText('none read');
+    await doc('Breakthru').getByTestId('uploads-doc-toggle').click();
+    await expect(doc('Breakthru').getByTestId('uploads-no-date-note')).toBeVisible();
+    // From before the tab: the printed date wasn't kept; "Saved" rather than "Uploaded".
+    await expect(doc('Winebow').getByTestId('uploads-doc-invoice-date')).toHaveText('not kept');
+    await expect(doc('Winebow').getByTestId('uploads-doc-dates')).toContainText('Saved');
+  });
+
+  test('no date read on an invoice: the review says so, and a date put in is the one kept', async ({ page }) => {
+    await signInAs(page, 'owner@testbar.com');
+    await mockPriceItems(page, bar());
+    await mockDeliveries(page, []);
+    const posted = await mockUploadHistory(page, []);
+    await page.route(`https://${ref}.supabase.co/rest/v1/{cocktails,subscriptions}**`, (r) => r.fulfill({ json: [] }));
+    await page.route('**/api/invoices/read', (route) =>
+      route.fulfill({
+        json: {
+          vendor: 'RNDC',
+          invoiceDate: '',
+          lines: [{ id: 'l1', name: 'Buffalo Trace', category: 'spirit', type: 'Bourbon', format: 'bottle', size_ml: 750, units_per_case: null, cost: 27, quantity: 2, note: '', include: true }],
+        },
+      }),
+    );
+    await openApp(page);
+    await page.getByTestId('invoice-open').click();
+    await page.getByTestId('invoice-file').setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
+    await expect(page.getByTestId('invoice-no-date')).toBeVisible();
+    await expect(page.getByTestId('invoice-invoice-date')).toHaveValue('');
+    await page.getByTestId('invoice-invoice-date').fill('2026-12-01');
+    await expect(page.getByTestId('invoice-no-date')).toHaveCount(0);
+    await page.getByTestId('invoice-save').click();
+    await expect.poll(() => posted.length).toBe(1);
+    expect(posted[0]).toMatchObject({ doc_date: '2026-12-01', invoice_date: '2026-12-01', vendor: 'RNDC', total: 54 });
   });
 
   test('removing one takes it off the list only', async ({ page }) => {
@@ -201,6 +251,10 @@ test.describe('Invoices & sales', () => {
     await openApp(page);
     await page.getByTestId('invoice-open').click();
     await page.getByTestId('invoice-file').setInputFiles({ name: 'inv.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
+    // The review shows the date on the invoice and the day it's being uploaded.
+    await expect(page.getByTestId('invoice-invoice-date')).toHaveValue('2026-11-28');
+    await expect(page.getByTestId('invoice-uploaded-date')).toHaveText(new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
+    await expect(page.getByTestId('invoice-no-date')).toHaveCount(0);
     await page.getByTestId('invoice-save').click();
     await expect(page.getByTestId('invoice-summary')).toBeVisible();
 
@@ -208,6 +262,7 @@ test.describe('Invoices & sales', () => {
     expect(posted[0]).toMatchObject({
       kind: 'invoice',
       doc_date: '2026-11-28',
+      invoice_date: '2026-11-28',
       vendor: 'Southern Glazer’s',
       file_name: 'inv.pdf',
       total: 228.5, // 6 × $27.75 + 2 × $31

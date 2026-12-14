@@ -56,7 +56,9 @@ test.describe('Scan an invoice', () => {
     await setup(page, rows);
     await page.getByTestId('invoice-file').setInputFiles(PDF);
 
-    await expect(page.getByTestId('invoice-review')).toContainText('Southern Glazer’s · 11/28/2026 · 5 lines');
+    await expect(page.getByTestId('invoice-review')).toContainText('Southern Glazer’s · 5 lines');
+    // The date on the invoice has its own field (to fix if misread), beside the day it's uploaded.
+    await expect(page.getByTestId('invoice-invoice-date')).toHaveValue('2026-11-28');
     await expect(line(page, 'Buffalo Trace Bourbon').getByTestId('invoice-line-match')).toHaveText(
       'Updates your Buffalo Trace: $26.50 → $27.75',
     );
