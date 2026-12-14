@@ -5,7 +5,7 @@ import { venueFor } from '@/lib/server/venue';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
 import { takeUpload } from '@/lib/server/uploads';
 import { inBatches, splitIntoParts } from '@/lib/bottle-import';
-import { cleanCountSheetDate, COUNT_IMPORT_LOG, MAX_COUNT_SHEET_TEXT, mergeCountReads } from '@/lib/count-import';
+import { cleanCountSheetDate, COUNT_IMPORT_LOG, countSheetLabel, MAX_COUNT_SHEET_TEXT, mergeCountReads } from '@/lib/count-import';
 import { cleanVoiceRead, DAILY_VOICE_LIMIT, itemsForPrompt, VOICE_LOG_PREFIX, type VoiceItem } from '@/lib/voice-count';
 
 // A long count is read in parts, a few at a time; Vercel Pro allows up to 300 seconds.
@@ -98,7 +98,7 @@ export async function POST(req: Request) {
     } else {
       raw = await readCountSheetWithAI(ai, input, list);
     }
-    const lines = cleanVoiceRead(raw, items);
+    const lines = cleanVoiceRead(raw, items).map((l) => ({ ...l, heard: countSheetLabel(l.heard) }));
     if (lines.length === 0) return errorResponse(422, "No bottles with amounts found in that file. Check it's a count (bottles and how many), or try the Excel version.");
     await db.from('invoice_scans').insert({ user_id: user.id, media_type: `${COUNT_IMPORT_LOG}${kind}`, bytes: input.kind === 'text' ? input.text.length : input.base64.length, line_count: lines.length });
     return Response.json({ lines, date: cleanCountSheetDate(raw) });

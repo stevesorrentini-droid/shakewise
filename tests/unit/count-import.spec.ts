@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { splitIntoParts } from '../../src/lib/bottle-import';
-import { mergeCountReads } from '../../src/lib/count-import';
+import { countSheetLabel, mergeCountReads } from '../../src/lib/count-import';
 
 test.describe('uploading a long count', () => {
   test('a 400-bottle count is split into parts that each keep the headings', () => {
@@ -23,5 +23,20 @@ test.describe('uploading a long count', () => {
     ]);
     expect(merged.date).toBe('2026-12-12');
     expect(merged.lines.map((l) => (l as { heard: string }).heard)).toEqual(['A', 'B', 'C', 'D']);
+  });
+});
+
+test.describe('bottle names on the upload review list', () => {
+  test('a whole spreadsheet row shows as the bottle, not the row', () => {
+    expect(countSheetLabel("Tito's Handmade Vodka,1L,2.5")).toBe("Tito's Handmade Vodka · 1L");
+    expect(countSheetLabel('Main bar,Buffalo Trace,750ml,1,0.6')).toBe('Main bar · Buffalo Trace · 750ml');
+    expect(countSheetLabel('Casamigos Blanco Tequila,750ml,,.7')).toBe('Casamigos Blanco Tequila · 750ml');
+  });
+
+  test('vintages, quoted commas and plain names are kept', () => {
+    expect(countSheetLabel('Caymus Cabernet,2019,750ml,3')).toBe('Caymus Cabernet · 2019 · 750ml');
+    expect(countSheetLabel('"Château Margaux, Pavillon Rouge",750ml,2')).toBe('Château Margaux, Pavillon Rouge · 750ml');
+    expect(countSheetLabel('Titos 1L')).toBe('Titos 1L');
+    expect(countSheetLabel('  BUFFALO TRACE 750 - 3.5 ')).toBe('BUFFALO TRACE 750 - 3.5');
   });
 });

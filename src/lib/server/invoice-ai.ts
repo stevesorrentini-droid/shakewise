@@ -261,7 +261,7 @@ const COUNT_SHEET_SYSTEM = `You read a bar's existing inventory count: a spreads
 
 Rules:
 - One entry per row that has a bottle and an amount on hand. Skip headers, category and grand totals, prices, values in dollars, par levels and order quantities.
-- heard: the bottle as written on the sheet, with its amount (e.g. "Titos 1L - 3.5"). Fix nothing.
+- heard: the bottle's name as written on the sheet, with its size if one is given (e.g. "Titos 1L"). Just the name and size: no amounts, locations, prices or other columns, and no commas from the spreadsheet. Don't correct the spelling.
 - match: the id of the price-list bottle it clearly is. Abbreviations and short names count ("BT" is Buffalo Trace, "Titos" is Tito's Handmade Vodka); a size on the sheet must not contradict the list. Use an empty string when it isn't on the list or two bottles could match; never invent an id.
 - full and open: the amount on hand. A decimal like 3.5 or 3.50 bottles means full 3, open 0.5. Separate "full" and "partial" or "open" columns go to full and open. Partials written in tenths (".4", "4/10") or percent ("40%") mean open 0.4. For a case counted as cases + loose units, open is the number of loose cans or bottles. If the sheet only gives a weight or ml left in the open bottle, use full bottles only and say so in note.
 - If the sheet counts the same bottle in two places (well and back stock), give two entries; they are added up later.

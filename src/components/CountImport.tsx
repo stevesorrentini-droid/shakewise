@@ -136,7 +136,7 @@ export default function CountImport({
           <button type="button" onClick={() => setStep({ kind: 'idle' })} className="-my-1 py-1 text-sm text-muted hover:text-cream">
             Back
           </button>
-          <p className="text-xs text-muted">Nothing is saved until you tap Save count on the sheet.</p>
+          <p className="text-xs text-muted">Nothing is added to your counts until you tap Save count on the sheet.</p>
         </div>
       </div>
     );
