@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { track } from '@/lib/analytics';
 import { startCheckout } from '@/lib/checkout';
 import { BETA_ENDS_SHORT, billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_NOTE, upgradeLabel } from '@/lib/billing';
-import { formatMoney } from '@/lib/costing';
+import { formatMoney, formatPct } from '@/lib/costing';
+import { countMonths, monthLabel, monthOf, monthSummary, type MonthSummary } from '@/lib/monthly';
 import TermsNote from './TermsNote';
 import { countValue, onHand, type InventoryCount, type SaleLine } from '@/lib/inventory';
 import { DEMO_ITEMS, demoCounted, forgetDemoCount, moveDemoEntries, readDemoCount, recallDemoCount, rememberDemoCount, type DemoCount } from '@/lib/inventory-demo';
@@ -16,6 +17,8 @@ import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
 import CountResults, { countDate, sellables } from './CountResults';
 import PendingSales from './PendingSales';
+import CountImport from './CountImport';
+import type { VoiceItem, VoiceTotal } from '@/lib/voice-count';
 import CountSheet, { draftLines, emptyEntry, type AutosaveState, type CountDraft } from './CountSheet';
 import { deleteAccountDraft, loadAccountDraft, newerDraft, saveAccountDraft } from '@/lib/count-drafts';
 import SignInForm from './SignInForm';
@@ -176,6 +179,10 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraftState] = useState<CountDraft | null>(() => loadDraft(draftKey));
   const [mode, setMode] = useState<Mode>({ kind: 'home' });
+  // The month shown on the counts list and its beverage cost (the newest month with counts until picked).
+  const [pickedMonth, setPickedMonth] = useState<string | null>(null);
+  // "Upload an existing count" open on the page.
+  const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // A count from the signed-out demo, if this browser just did one (offered while the bar is empty).
@@ -322,6 +329,16 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
     if (draft) setDraft({ ...draft, sales });
     else setDraft({ date: today(), note: '', entries: {}, sales });
     track('inventory_sales_pending', { drinks: sales.length });
+  }
+
+  /** An uploaded count, checked: it opens on the count sheet under its date, to review and save. */
+  function applyImported(totals: VoiceTotal[], date: string) {
+    const entries: CountDraft['entries'] = Object.fromEntries(
+      totals.map((t) => [t.itemId, { ...emptyEntry(), full: String(t.full), partial: t.partial }]),
+    );
+    setDraft({ date, note: 'Uploaded count', entries, ...(draft?.sales?.length ? { sales: draft.sales } : {}) });
+    setImporting(false);
+    setMode({ kind: 'counting' });
   }
 
   async function startCount() {
@@ -487,18 +504,34 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
   }
 
   const latest = byDate[byDate.length - 1];
+  const months = countMonths(byDate);
+  const shownMonth = pickedMonth && months.includes(pickedMonth) ? pickedMonth : (months[0] ?? null);
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => void startCount()} className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink" data-testid="inventory-start">
           {draft && counting ? (draft.editingId ? 'Continue editing a count' : 'Continue your count') : 'Start a count'}
         </button>
+        {!counting && (
+          <button
+            type="button"
+            onClick={() => setImporting(true)}
+            className="rounded-md border border-brass px-4 py-2 text-sm text-brass hover:bg-brass/10"
+            data-testid="inventory-import-count"
+          >
+            Upload an existing count
+          </button>
+        )}
         {draft && counting && (
           <span className="text-sm text-muted" data-testid="inventory-draft-note">
             {Object.keys(draft.entries).length} bottles entered so far, {autosave.kind === 'saved' ? 'saved to your account' : 'kept on this device'}.
           </span>
         )}
       </div>
+
+      {importing && !counting && (
+        <CountImport items={voiceItemsFor(items)} today={today()} onApply={applyImported} onClose={() => setImporting(false)} />
+      )}
 
       {byDate.length >= 2 ? (
         <SalesShortcut counts={byDate} onOpen={(id) => setMode({ kind: 'view', id, focusSales: true })} />
@@ -519,28 +552,120 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
           No counts yet. {items.length} bottles are on your list, ready to count.
         </p>
       ) : (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-lg text-cream">Counts</h3>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h3 className="text-lg text-cream">Counts</h3>
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              Month
+              <select
+                className="rounded-md border border-line bg-raised px-3 py-1.5 text-sm text-cream focus:border-brass focus:outline-none"
+                value={shownMonth ?? ''}
+                onChange={(e) => {
+                  setPickedMonth(e.target.value);
+                  track('inventory_month_picked', { months: months.length });
+                }}
+                data-testid="inventory-month"
+              >
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {shownMonth && <MonthCard summary={monthSummary(byDate, shownMonth, store.cocktails, items)} />}
           <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
-            {[...byDate].reverse().map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => setMode({ kind: 'view', id: c.id })}
-                  className="flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left hover:bg-raised"
-                  data-testid="count-history-row"
-                >
-                  <span className="text-cream">
-                    {countDate(c.countedAt)}
-                    {c === latest && <span className="ml-2 text-xs text-brass">latest</span>}
-                    {c.note && <span className="block text-xs text-muted">{c.note}</span>}
-                  </span>
-                  <span className="shrink-0 tabular-nums text-cream">{formatMoney(countValue(c.lines).total)}</span>
-                </button>
-              </li>
-            ))}
+            {[...byDate]
+              .reverse()
+              .filter((c) => monthOf(c.countedAt) === shownMonth)
+              .map((c) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() => setMode({ kind: 'view', id: c.id })}
+                    className="flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left hover:bg-raised"
+                    data-testid="count-history-row"
+                  >
+                    <span className="text-cream">
+                      {countDate(c.countedAt)}
+                      {c === latest && <span className="ml-2 text-xs text-brass">latest</span>}
+                      {c.note && <span className="block text-xs text-muted">{c.note}</span>}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-cream">{formatMoney(countValue(c.lines).total)}</span>
+                  </button>
+                </li>
+              ))}
           </ul>
         </div>
+      )}
+    </div>
+  );
+}
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+function voiceItemsFor(items: PriceItem[]): VoiceItem[] {
+  return items.map((i) => ({
+    id: i.id,
+    name: i.name,
+    type: i.type,
+    format: (i.format ?? 'bottle') as VoiceItem['format'],
+    sizeMl: i.size_ml,
+    unitsPerCase: i.units_per_case ?? null,
+  }));
+}
+
+/** A month at a glance: its beverage cost %, what went out, what sold, and stock at either end. */
+function MonthCard({ summary: m }: { summary: MonthSummary }) {
+  const name = monthLabel(m.month);
+  let note: string | null = null;
+  if (m.periods === 0) note = 'Count again to see what was used. The % needs two counts and the sales in between.';
+  else if (m.sales === 0) note = 'Add POS sales to the counts this month (with sell prices on your drinks) to see the %.';
+  else if (m.periodsWithoutSales > 0)
+    note = `${m.periodsWithoutSales} of ${m.periods} count periods this month have no sales yet, so they're left out of the %.`;
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4" data-testid="month-card">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-cream">{name} beverage cost</p>
+        <p className="font-serif text-3xl tabular-nums text-cream" data-testid="month-pct">
+          {m.pct === null ? '—' : formatPct(m.pct)}
+        </p>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+        <div>
+          <dt className="text-xs text-muted">Used, at cost</dt>
+          <dd className="tabular-nums text-cream" data-testid="month-used">
+            {formatMoney(m.used)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Sales</dt>
+          <dd className="tabular-nums text-cream" data-testid="month-sales">
+            {formatMoney(m.sales)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Opening stock{m.opening ? ` (${shortDate(m.opening.at)})` : ''}</dt>
+          <dd className="tabular-nums text-cream" data-testid="month-opening">
+            {m.opening ? formatMoney(m.opening.value) : '—'}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Closing stock{m.closing ? ` (${shortDate(m.closing.at)})` : ''}</dt>
+          <dd className="tabular-nums text-cream" data-testid="month-closing">
+            {m.closing ? formatMoney(m.closing.value) : '—'}
+          </dd>
+        </div>
+      </dl>
+      <p className="text-xs text-muted" data-testid="month-counts">
+        {m.counts.length} {m.counts.length === 1 ? 'count' : 'counts'} in {name}
+        {m.periods > 0 ? `, ${m.periods} ${m.periods === 1 ? 'period' : 'periods'} ending this month` : ''}.
+      </p>
+      {note && (
+        <p className="text-xs text-muted" data-testid="month-note">
+          {note}
+        </p>
       )}
     </div>
   );

@@ -60,7 +60,7 @@ export function viewLabel(view: string | null): string | null {
 }
 
 /** What a drink sold for: a cocktail's sell price, or a bottle's menu price. Null when not set. */
-function priceOf(key: string, cocktails: Map<string, SavedCocktail>, items: Map<string, PriceItem>): number | null {
+export function priceOf(key: string, cocktails: Map<string, SavedCocktail>, items: Map<string, PriceItem>): number | null {
   const [kind, id] = key.split(':');
   if (kind === 'cocktail') return parseAmount(cocktails.get(id)?.sellPrice ?? '');
   if (kind === 'item') return items.get(id)?.menu_price ?? null;

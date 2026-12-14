@@ -138,7 +138,7 @@ const COST_LABEL: Record<PriceFormat, string> = { bottle: 'Price per bottle', ca
 const field = inputClass.replace('w-full ', '') + ' w-full min-w-0 py-1.5 text-sm';
 
 /** Photos are shrunk in the browser (max 2400 px, JPEG) so they upload fast and fit the 4 MB limit. */
-async function prepareFile(file: File, mode: Mode): Promise<{ blob: Blob; name: string } | { error: string }> {
+export async function prepareFile(file: File, mode: Mode): Promise<{ blob: Blob; name: string } | { error: string }> {
   if (file.type === 'application/pdf') {
     // Up to 4 MB goes with the request; bigger ones (up to 20 MB) go through Storage first (read()).
     const limit = MAX_UPLOAD_BYTES / 1024 / 1024;

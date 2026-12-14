@@ -253,3 +253,47 @@ export async function readInvoiceWithAI(
   });
   return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);
 }
+
+const COUNT_SHEET_SYSTEM = `You read a bar's existing inventory count: a spreadsheet, a PDF or a photo of a count sheet (from another app, a clipboard or an Excel file). List how much of each bottle is on hand, and match each one to the bar's price list below.
+
+Rules:
+- One entry per row that has a bottle and an amount on hand. Skip headers, category and grand totals, prices, values in dollars, par levels and order quantities.
+- heard: the bottle as written on the sheet, with its amount (e.g. "Titos 1L - 3.5"). Fix nothing.
+- match: the id of the price-list bottle it clearly is. Abbreviations and short names count ("BT" is Buffalo Trace, "Titos" is Tito's Handmade Vodka); a size on the sheet must not contradict the list. Use an empty string when it isn't on the list or two bottles could match; never invent an id.
+- full and open: the amount on hand. A decimal like 3.5 or 3.50 bottles means full 3, open 0.5. Separate "full" and "partial" or "open" columns go to full and open. Partials written in tenths (".4", "4/10") or percent ("40%") mean open 0.4. For a case counted as cases + loose units, open is the number of loose cans or bottles. If the sheet only gives a weight or ml left in the open bottle, use full bottles only and say so in note.
+- If the sheet counts the same bottle in two places (well and back stock), give two entries; they are added up later.
+- date: the date the count was taken, as YYYY-MM-DD, when the sheet shows one. Empty string otherwise.
+- note: a few plain words when something is unclear (e.g. "amount hard to read", "two bottles could match"). Empty otherwise.`;
+
+const COUNT_SHEET_SCHEMA = {
+  type: 'object',
+  properties: {
+    date: { type: 'string' },
+    lines: VOICE_SCHEMA.properties.lines,
+  },
+  required: ['date', 'lines'],
+  additionalProperties: false,
+} as const;
+
+/** Reads an existing inventory count (spreadsheet text, PDF or photo) and matches each bottle to the price list. */
+export async function readCountSheetWithAI(ai: Anthropic, input: BottleListInput, itemList: string): Promise<unknown> {
+  const list = { type: 'text' as const, text: `The bar's price list (id | name | type | size | how it's counted):\n${itemList || '(none yet)'}` };
+  const content =
+    input.kind === 'text'
+      ? [list, { type: 'text' as const, text: `The inventory count, as spreadsheet text (CSV, one row per line):\n\n${input.text}` }]
+      : [
+          input.mediaType === 'application/pdf'
+            ? ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: input.base64 } } as const)
+            : ({ type: 'image', source: { type: 'base64', media_type: input.mediaType, data: input.base64 } } as const),
+          list,
+          { type: 'text' as const, text: 'Read this inventory count.' },
+        ];
+  const message = await ai.messages.create({
+    model: process.env.INVOICE_AI_MODEL || DEFAULT_INVOICE_MODEL,
+    max_tokens: 16000,
+    system: COUNT_SHEET_SYSTEM,
+    output_config: { format: { type: 'json_schema', schema: COUNT_SHEET_SCHEMA } },
+    messages: [{ role: 'user', content }],
+  });
+  return invoiceFromResponse(message as unknown as Parameters<typeof invoiceFromResponse>[0]);
+}
