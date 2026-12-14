@@ -245,12 +245,37 @@ test.describe('Finding the POS sales upload', () => {
     await expect(page.getByLabel('Buffalo Trace sold')).toHaveValue('25');
   });
 
-  test('with one count, it says a sales report comes after the next count', async ({ page }) => {
+  test('with no count yet, the sales card is there; sales typed now go on the next count', async ({ page }) => {
+    const counts: CountRow[] = [];
+    await openInventory(page, bar(), counts);
+    await expect(page.getByTestId('pending-sales')).toContainText('Sales from your POS');
+    await expect(page.getByTestId('pending-sales-status')).toHaveText('Not added yet');
+    await expect(page.getByTestId('sales-upload')).toBeVisible();
+
+    await page.getByTestId('pending-sales-manual-toggle').click();
+    await page.getByLabel('Buffalo Trace sold').fill('25');
+    await page.getByLabel('Campari sold').focus(); // tapping off the box keeps it
+    await expect(page.getByTestId('pending-sales-status')).toHaveText('1 drink kept for your next count');
+    await expect(page.getByTestId('inventory-start')).toHaveText('Start a count');
+
+    // Discarding a count keeps the sales waiting; saving one puts them on it.
+    await page.getByTestId('inventory-start').click();
+    await expect(page.getByTestId('count-sales-note')).toContainText('1 drink from your POS sales go on this count');
+    await page.getByTestId('count-cancel').click();
+    await expect(page.getByTestId('pending-sales-status')).toHaveText('1 drink kept for your next count');
+    await page.getByTestId('inventory-start').click();
+    await row(page, 'Buffalo Trace').getByTestId('count-full').fill('2');
+    await page.getByTestId('count-save').click();
+    await expect(page.getByTestId('count-results')).toBeVisible();
+    expect(counts[0].sales).toEqual([{ key: 'item:bt', name: 'Buffalo Trace', sold: 25 }]);
+  });
+
+  test('with one count, the sales card is there for the period since it, and the toolbar button brings it into view', async ({ page }) => {
     await openInventory(page, bar(), [count('a', '24')]);
-    await expect(page.getByTestId('sales-shortcut')).toContainText('After your next count, upload your POS sales report');
+    await expect(page.getByTestId('pending-sales')).toContainText('Nov 24');
     await page.getByTestId('view-costing').click();
     await page.getByTestId('sales-open').click();
-    await expect(page.getByTestId('sales-shortcut')).toBeVisible();
+    await expect(page.getByTestId('pending-sales')).toBeInViewport();
   });
 
   test('signed out, the toolbar button opens a sales card with the sign-in, in view (it used to only switch screens, which looked like nothing happened)', async ({ page }) => {

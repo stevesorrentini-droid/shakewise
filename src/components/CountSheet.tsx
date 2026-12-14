@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { formatMoney } from '@/lib/costing';
 import {
+  type SaleLine,
   countsLooseUnits,
   INVENTORY_CATEGORY_LABEL,
   lineFor,
@@ -36,6 +37,8 @@ export interface CountDraft {
   invoicedSince?: string;
   /** When it was last changed (ms), so this device's copy and the account's can be told apart. */
   changedAt?: number;
+  /** POS sales added before this count was saved: they go on it when it's saved. */
+  sales?: SaleLine[];
 }
 
 /** Where a count in progress stands in the account (autosave), for the line under the sheet. */
@@ -213,6 +216,11 @@ export default function CountSheet({
           ? 'Your count saves to your account as you go, so you can close the page or pick it up on another phone. Tap Save count when you’re done to add it to your counts.'
           : 'Your count is kept on this device until you save it.'}
       </p>
+      {(draft.sales?.length ?? 0) > 0 && (
+        <p className="rounded-lg border border-line px-3 py-2 text-sm text-cream" data-testid="count-sales-note">
+          {draft.sales!.length} {draft.sales!.length === 1 ? 'drink' : 'drinks'} from your POS sales go on this count when you save it.
+        </p>
+      )}
       {draft.invoicedSince && Object.values(draft.entries).some((e) => e.invoiced) && (
         <p className="rounded-lg border border-line px-3 py-2 text-sm text-cream" data-testid="count-invoiced-note">
           Received is filled in from the invoices you scanned since your last count (

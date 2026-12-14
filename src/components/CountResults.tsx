@@ -43,13 +43,14 @@ function Stat({ label, value, hint, tone, testId }: { label: string; value: stri
 }
 
 /** A drink that can be sold: a cocktail with linked bottles, or a bottle poured on its own. */
-interface Sellable {
+export interface Sellable {
   key: string;
   name: string;
   detail: string;
 }
 
-function sellables(cocktails: SavedCocktail[], items: PriceItem[]): Sellable[] {
+/** What can be sold, for the sales report: cocktails with linked bottles, and each bottle on its own. */
+export function sellables(cocktails: SavedCocktail[], items: PriceItem[]): Sellable[] {
   return [
     ...cocktails
       .filter((c) => !c.batch && c.rows.some((r) => r.priceItemId || r.batchId))
@@ -264,7 +265,8 @@ export default function CountResults({
         </div>
       ) : (
         <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted" data-testid="sales-card-first-count">
-          After your next count, upload your POS sales report here to see what your sales explain and what went missing.
+          Your first count. Add your POS sales on the Inventory page any time: they&apos;re kept for your next count, and when you
+          save it, variance shows here what your sales explain and what went missing.
         </p>
       )}
 

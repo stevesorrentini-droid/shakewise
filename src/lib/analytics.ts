@@ -42,6 +42,8 @@ type Events = {
   deliveries_logged: { items: number };
   inventory_count_saved: { items: number; edited: boolean };
   inventory_sales_saved: { drinks: number };
+  /** POS sales added before the count that closes the period (kept for the next count). */
+  inventory_sales_pending: { drinks: number };
   menu_report_sent: { lines: number; queued: boolean };
   add_bottle_opened: { from_tab: string };
   cocktail_bottle_added: { source: 'price_list' | 'example' | 'house_made'; category: string };

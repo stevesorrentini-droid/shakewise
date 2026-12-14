@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CountDraft } from '@/components/CountSheet';
+import type { SaleLine } from './inventory';
 
 /**
  * A count in progress, kept in the account as it's typed (count_drafts, 021_count_drafts.sql):
@@ -30,7 +31,15 @@ export function cleanDraft(raw: unknown): CountDraft | null {
     ...(typeof d.editingId === 'string' ? { editingId: d.editingId } : {}),
     ...(typeof d.invoicedSince === 'string' ? { invoicedSince: d.invoicedSince } : {}),
     ...(typeof d.changedAt === 'number' ? { changedAt: d.changedAt } : {}),
+    ...(Array.isArray(d.sales) ? { sales: cleanSales(d.sales) } : {}),
   };
+}
+
+function cleanSales(raw: unknown[]): SaleLine[] {
+  return raw
+    .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object' && typeof (s as Record<string, unknown>).key === 'string')
+    .map((s) => ({ key: String(s.key), name: typeof s.name === 'string' ? s.name : '', sold: Math.max(0, Math.floor(Number(s.sold) || 0)) }))
+    .filter((s) => s.sold > 0);
 }
 
 /** The newer of two drafts of the same count (this device's and the account's). */

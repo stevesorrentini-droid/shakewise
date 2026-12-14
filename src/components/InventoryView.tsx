@@ -14,7 +14,8 @@ import { listDeliveriesSince, receivedByItem, unitsText } from '@/lib/deliveries
 import type { PriceItem } from '@/lib/price-list';
 import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
-import CountResults, { countDate } from './CountResults';
+import CountResults, { countDate, sellables } from './CountResults';
+import PendingSales from './PendingSales';
 import CountSheet, { draftLines, emptyEntry, type AutosaveState, type CountDraft } from './CountSheet';
 import { deleteAccountDraft, loadAccountDraft, newerDraft, saveAccountDraft } from '@/lib/count-drafts';
 import SignInForm from './SignInForm';
@@ -185,6 +186,8 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
   // Autosave: the count in progress also goes to the account (count_drafts), a moment after each
   // change and as soon as a box is left, so it survives a closed tab or a switch to another phone.
   const [autosave, setAutosave] = useState<AutosaveState>({ kind: 'idle' });
+  // Goes up when the account's copy replaces this phone's, so boxes showing it start over from it.
+  const [draftLoads, setDraftLoads] = useState(0);
   const toSync = useRef<CountDraft | null | undefined>(undefined); // undefined: nothing waiting
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncing = useRef(false);
@@ -253,6 +256,7 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
         if (best && best === saved && best !== local) {
           setDraftState(saved);
           storeDraft(draftKey, saved);
+          setDraftLoads((n) => n + 1);
           setAutosave({ kind: 'saved', at: saved.changedAt ?? Date.now() });
         } else if (local && best === local && local !== saved) {
           toSync.current = local;
@@ -300,15 +304,29 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
 
   // "Upload sales report" from the toolbar: open the latest count at its sales card, once the counts are in.
   const [handledSales, setHandledSales] = useState(0);
+  // With fewer than two counts it opens the sales card on this page, brought into view.
+  const [focusSales, setFocusSales] = useState(0);
   if (openSales > handledSales && counts !== null && mode.kind !== 'counting') {
     setHandledSales(openSales);
+    setFocusSales((n) => n + 1);
     const latestCount = byDate[byDate.length - 1];
     setMode(byDate.length >= 2 && latestCount ? { kind: 'view', id: latestCount.id, focusSales: true } : { kind: 'home' });
   }
 
+  // A count started (bottles entered, or a saved count being corrected), as opposed to POS sales
+  // waiting for the next count with nothing counted yet.
+  const counting = Boolean(draft && (draft.editingId || Object.keys(draft.entries).length > 0));
+
+  /** POS sales added before the count that closes the period: kept in the count in progress (autosaved). */
+  function setPendingSales(sales: SaleLine[]) {
+    if (draft) setDraft({ ...draft, sales });
+    else setDraft({ date: today(), note: '', entries: {}, sales });
+    track('inventory_sales_pending', { drinks: sales.length });
+  }
+
   async function startCount() {
     setSaveError(null);
-    if (draft) {
+    if (draft && counting) {
       setMode({ kind: 'counting' });
       track('inventory_count_started', { items: items.length, resumed: true });
       return;
@@ -329,7 +347,8 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
       }
     }
     const invoiced = Object.keys(entries).length;
-    setDraft({ date: today(), note: '', entries, ...(invoiced ? { invoicedSince: since as string } : {}) });
+    const waitingSales = draft?.sales?.length ? { sales: draft.sales } : {};
+    setDraft({ date: today(), note: draft?.note ?? '', entries, ...(invoiced ? { invoicedSince: since as string } : {}), ...waitingSales });
     setMode({ kind: 'counting' });
     track('inventory_count_started', { items: items.length, resumed: false, invoiced });
   }
@@ -359,7 +378,8 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
         countedAt: dateToIso(draft.date),
         note: draft.note.trim(),
         lines: draftLines(items, draft),
-        sales: existing?.sales ?? [],
+        // A correction keeps the count's sales; a new count takes any POS sales added before it.
+        sales: existing ? existing.sales : (draft.sales ?? []),
       }, venueId);
       setCounts((prev) => [saved, ...(prev ?? []).filter((c) => c.id !== saved.id)]);
       setDraft(null);
@@ -428,7 +448,8 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
         onSavePar={savePar}
         onSave={() => void save()}
         onCancel={() => {
-          setDraft(null);
+          // Discarding the bottles keeps any POS sales waiting for the next count.
+          setDraft(!draft.editingId && draft.sales?.length ? { date: today(), note: '', entries: {}, sales: draft.sales } : null);
           setMode(draft.editingId ? { kind: 'view', id: draft.editingId } : { kind: 'home' });
         }}
         saving={saving}
@@ -470,19 +491,28 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => void startCount()} className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink" data-testid="inventory-start">
-          {draft ? (draft.editingId ? 'Continue editing a count' : 'Continue your count') : 'Start a count'}
+          {draft && counting ? (draft.editingId ? 'Continue editing a count' : 'Continue your count') : 'Start a count'}
         </button>
-        {draft && (
+        {draft && counting && (
           <span className="text-sm text-muted" data-testid="inventory-draft-note">
             {Object.keys(draft.entries).length} bottles entered so far, {autosave.kind === 'saved' ? 'saved to your account' : 'kept on this device'}.
           </span>
         )}
       </div>
 
-      <SalesShortcut
-        counts={byDate}
-        onOpen={(id) => setMode({ kind: 'view', id, focusSales: true })}
-      />
+      {byDate.length >= 2 ? (
+        <SalesShortcut counts={byDate} onOpen={(id) => setMode({ kind: 'view', id, focusSales: true })} />
+      ) : (
+        <PendingSales
+          key={draftLoads}
+          drinks={sellables(store.cocktails, items)}
+          sales={draft?.sales ?? []}
+          onChange={setPendingSales}
+          lastCountDate={latest ? countDate(latest.countedAt) : null}
+          focusKey={focusSales}
+          canChange={canEdit || !latest || !latest.userId || latest.userId === userId}
+        />
+      )}
 
       {counts.length === 0 ? (
         <p className="text-sm text-muted" data-testid="inventory-no-counts">
@@ -516,24 +546,11 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
   );
 }
 
-/** Front and centre on the Inventory page: the way to bring in POS sales for the latest count. */
+/** Front and centre on the Inventory page once there are two counts: the way to bring in POS sales for the latest one. */
 function SalesShortcut({ counts, onOpen }: { counts: InventoryCount[]; onOpen: (id: string) => void }) {
   const latest = counts[counts.length - 1];
   const previous = counts[counts.length - 2];
-  if (!latest) {
-    return (
-      <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted" data-testid="sales-shortcut">
-        Count twice (say, a week apart), then upload your POS sales report to see where pours go missing.
-      </p>
-    );
-  }
-  if (!previous) {
-    return (
-      <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted" data-testid="sales-shortcut">
-        One count saved. After your next count, upload your POS sales report to see what your sales explain.
-      </p>
-    );
-  }
+  if (!latest || !previous) return null;
   const entered = latest.sales.length;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brass/60 bg-panel p-4" data-testid="sales-shortcut">
