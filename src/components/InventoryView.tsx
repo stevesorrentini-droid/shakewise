@@ -18,6 +18,7 @@ import { useAuth } from './AuthProvider';
 import CountResults, { countDate, sellables } from './CountResults';
 import PendingSales from './PendingSales';
 import SalesByPeriod from './SalesByPeriod';
+import CompareCost from './CompareCost';
 import { salesPeriods } from '@/lib/sales-periods';
 import CountImport from './CountImport';
 import type { VoiceItem, VoiceTotal } from '@/lib/voice-count';
@@ -618,6 +619,8 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
           </ul>
         </div>
       )}
+
+      {byDate.length >= 2 && <CompareCost counts={byDate} cocktails={store.cocktails} items={items} />}
     </div>
   );
 }

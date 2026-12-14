@@ -55,6 +55,30 @@ test.describe('Inventory by the month', () => {
     await expect(page.getByTestId('month-card')).toContainText('November 2026 beverage cost');
   });
 
+  test('compare: cost % by month, quarter or year, for one category, with where the money went', async ({ page }) => {
+    await openInventory(page, history());
+    const compare = page.getByTestId('compare');
+    await expect(compare.getByTestId('compare-bar')).toHaveCount(2); // November, December
+    await expect(compare.getByTestId('compare-pct')).toHaveText('20.0%'); // the newest, picked
+    await compare.locator('[data-testid="compare-bar"][data-key="2026-11"]').click();
+    await expect(compare.getByTestId('compare-pct')).toHaveText('30.0%');
+    await expect(compare.getByTestId('compare-share')).toHaveText([/Spirits\s*100% · \$135\.00/]);
+
+    // A quarter adds its periods up: 6 bottles ($162) on 65 × $9 = $585.
+    await compare.getByTestId('compare-grain-quarter').click();
+    await expect(compare.getByTestId('compare-bar')).toHaveCount(1);
+    await expect(compare.getByTestId('compare-pct')).toHaveText('27.7%');
+    await expect(compare.getByTestId('compare-detail')).toContainText('Q4 2026 · All drinks');
+
+    await compare.getByTestId('compare-category').selectOption('spirit');
+    await expect(compare.getByTestId('compare-detail')).toContainText('Q4 2026 · Spirits');
+    await expect(compare.getByTestId('compare-pct')).toHaveText('27.7%');
+
+    await compare.getByTestId('compare-grain-year').click();
+    await compare.getByTestId('compare-table-toggle').click();
+    await expect(compare.getByTestId('compare-row')).toHaveText([/2026\s*\$162\.00\s*\$585\.00\s*27\.7%/]);
+  });
+
   test('a month whose counts have no sales yet says what to add', async ({ page }) => {
     await openInventory(page, [count('a', '2026-12-01', 6), count('b', '2026-12-08', 4)]);
     await expect(page.getByTestId('month-pct')).toHaveText('—');
