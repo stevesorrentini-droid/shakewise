@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql, 026_edit_invoice_date.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -313,6 +313,36 @@ select public.as_user(1);
 insert into public.upload_history (venue_id, kind, doc_date, invoice_date, vendor) values ('11111111-1111-4111-8111-111111111111', 'invoice', '2026-12-01', '2026-12-01', 'From the app');
 insert into public.results (name, ok) values ('the app files the printed date', (select invoice_date = '2026-12-01' from public.upload_history where vendor = 'From the app'));
 reset role;
+-- 026: fixing the date on a filed invoice. It's refiled under the new date; cleared, under its upload day.
+\ir ../026_edit_invoice_date.sql
+\ir ../026_edit_invoice_date.sql
+set role authenticated;
+select public.as_user(1);
+update public.upload_history set invoice_date = '2026-11-20' where vendor = 'No date read';
+insert into public.results (name, ok) values
+  ('owner fixes an invoice date, and it''s refiled under it', (select invoice_date = '2026-11-20' and doc_date = '2026-11-20' from public.upload_history where vendor = 'No date read'));
+update public.upload_history set invoice_date = null where vendor = 'No date read';
+insert into public.results (name, ok) values
+  ('cleared: filed under its upload day (Eastern)', (select invoice_date is null and doc_date = '2026-12-14' from public.upload_history where vendor = 'No date read')),
+  ('a date in the future is refused', public.refused($$update public.upload_history set invoice_date = current_date + 30 where vendor = 'Dated'$$)),
+  ('only the date can change', public.refused($$update public.upload_history set total = 1 where vendor = 'Dated'$$)),
+  ('the filing day can''t be set on its own', public.refused($$update public.upload_history set doc_date = '2026-01-01' where vendor = 'Dated'$$));
+update public.upload_history set invoice_date = '2026-12-10' where source_key like 'deliveries:%' and vendor = 'RNDC';
+insert into public.results (name, ok) values
+  ('an earlier invoice (from deliveries) can be given its date', (select invoice_date = '2026-12-10' and doc_date = '2026-12-10' from public.upload_history where source_key like 'deliveries:%' and vendor = 'RNDC'));
+select public.as_user(3);
+update public.upload_history set invoice_date = '2026-11-01' where vendor = 'Dated';
+insert into public.results (name, ok) values ('staff can''t change a teammate''s invoice', (select invoice_date = '2026-11-28' from public.upload_history where vendor = 'Dated'));
+insert into public.upload_history (venue_id, kind, doc_date, vendor) values ('11111111-1111-4111-8111-111111111111', 'invoice', '2026-12-14', 'Staff upload');
+update public.upload_history set invoice_date = '2026-12-12' where vendor = 'Staff upload';
+insert into public.results (name, ok) values ('staff fixes the date on their own upload', (select invoice_date = '2026-12-12' and doc_date = '2026-12-12' from public.upload_history where vendor = 'Staff upload'));
+select public.as_user(4);
+update public.upload_history set invoice_date = '2026-11-01';
+reset role;
+insert into public.results (name, ok) values
+  ('an outsider changes nothing', (select invoice_date = '2026-11-28' from public.upload_history where vendor = 'Dated')),
+  ('sales reports have no invoice date to change', (select bool_and(invoice_date is null) from public.upload_history where kind = 'sales'));
+
 delete from public.upload_history;
 delete from public.deliveries;
 update public.inventory_counts set sales = '[]';

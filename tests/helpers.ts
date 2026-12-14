@@ -338,7 +338,7 @@ export type UploadRow = {
 
 /**
  * A tiny fake of the upload_history table (Invoices & sales): GET lists `rows`, POST files one
- * (kept in `rows` and in the returned list), DELETE ?id=eq.<id> removes one.
+ * (kept in `rows` and in the returned list), PATCH ?id=eq.<id> fixes an invoice date, DELETE ?id=eq.<id> removes one.
  */
 export async function mockUploadHistory(page: Page, rows: UploadRow[] = []): Promise<Record<string, unknown>[]> {
   const posted: Record<string, unknown>[] = [];
@@ -351,6 +351,16 @@ export async function mockUploadHistory(page: Page, rows: UploadRow[] = []): Pro
       posted.push(body);
       rows.push({ id: `upload-${next++}`, created_at: new Date().toISOString(), user_id: TEST_USER_ID, date_from: null, vendor: '', file_name: '', ...(body as object) } as UploadRow);
       return route.fulfill({ status: 201, body: '' });
+    }
+    if (req.method() === 'PATCH') {
+      // Fixing an invoice date: refiled under it, or its upload day when cleared (as the database does).
+      const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
+      const row = rows.find((r) => r.id === id);
+      if (!row) return route.fulfill({ json: [] });
+      const { invoice_date } = req.postDataJSON() as { invoice_date: string | null };
+      row.invoice_date = invoice_date;
+      row.doc_date = invoice_date ?? row.created_at.slice(0, 10);
+      return route.fulfill({ json: [{ doc_date: row.doc_date, invoice_date: row.invoice_date }] });
     }
     if (req.method() === 'DELETE') {
       const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');

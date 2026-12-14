@@ -180,6 +180,54 @@ test.describe('Invoices & sales', () => {
     expect(posted[0]).toMatchObject({ doc_date: '2026-12-01', invoice_date: '2026-12-01', vendor: 'RNDC', total: 54 });
   });
 
+  test('the date on a past invoice can be fixed; it moves to that month', async ({ page }) => {
+    const rows = [
+      upload({ id: 'sg', vendor: 'Southern Glazer’s', doc_date: '2026-12-14', invoice_date: null, created_at: '2026-12-14T19:58:00Z', source_key: 'deliveries:v:1', total: 700 }),
+      upload({ id: 'rndc', vendor: 'RNDC', doc_date: '2026-12-02', invoice_date: '2026-12-02', total: 100 }),
+    ];
+    await signIn(page);
+    await mockUploadHistory(page, rows);
+    await openApp(page);
+    await openTab(page);
+    await expect(page.getByTestId('uploads-period-label')).toHaveText(['Dec 2026']);
+
+    const sg = page.getByTestId('uploads-doc').filter({ hasText: 'Southern Glazer’s' });
+    await sg.getByTestId('uploads-doc-toggle').click();
+    await expect(sg.getByTestId('uploads-date-editor')).toContainText('Add the invoice date');
+    await sg.getByTestId('uploads-date-input').fill('2026-11-28');
+    await sg.getByTestId('uploads-date-save').click();
+
+    // Refiled under November, with its new date, still open.
+    await expect(page.getByTestId('uploads-period-label')).toHaveText(['Dec 2026', 'Nov 2026']);
+    await expect(period(page, 'Nov 2026').getByTestId('uploads-doc-invoice-date')).toHaveText('Nov 28, 2026');
+    await expect(period(page, 'Nov 2026').getByTestId('uploads-period-invoices')).toContainText('$700.00');
+    expect(rows.find((r) => r.id === 'sg')).toMatchObject({ invoice_date: '2026-11-28', doc_date: '2026-11-28' });
+    await expect(sg.getByTestId('uploads-date-editor')).toContainText('Change the invoice date');
+    await expect(sg.getByTestId('uploads-date-save')).toHaveCount(0);
+
+    // Cleared: back under the day it was uploaded.
+    await sg.getByTestId('uploads-date-input').fill('');
+    await sg.getByTestId('uploads-date-save').click();
+    await expect(page.getByTestId('uploads-period-label')).toHaveText(['Dec 2026']);
+    await expect(sg.getByTestId('uploads-doc-invoice-date')).toHaveText('not kept');
+  });
+
+  test('a date the database refuses says why', async ({ page }) => {
+    await signIn(page);
+    await mockUploadHistory(page, [upload({ id: 'x', vendor: 'RNDC' })]);
+    await page.route(`https://${ref}.supabase.co/rest/v1/upload_history?id=*`, (route) =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({ status: 400, json: { message: "That date can't be right: pick the date printed on the invoice." } })
+        : route.fallback(),
+    );
+    await openApp(page);
+    await openTab(page);
+    await page.getByTestId('uploads-doc-toggle').click();
+    await page.getByTestId('uploads-date-input').fill('2026-01-02');
+    await page.getByTestId('uploads-date-save').click();
+    await expect(page.getByTestId('uploads-date-error')).toContainText('pick the date printed on the invoice');
+  });
+
   test('removing one takes it off the list only', async ({ page }) => {
     const rows = [upload({ vendor: 'RNDC' }), upload({ vendor: 'Breakthru', doc_date: '2026-11-20' })];
     await signIn(page);

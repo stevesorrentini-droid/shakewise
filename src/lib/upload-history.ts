@@ -291,6 +291,18 @@ export async function logUpload(db: SupabaseClient, venueId: string, u: NewUploa
   if (error) throw new Error(friendlyDbError(error.message));
 }
 
+/**
+ * Fixes the date printed on a filed invoice (yyyy-mm-dd, or null to clear it). The database refiles
+ * it under that date, or its upload day when cleared, and sends back both.
+ */
+export async function setInvoiceDate(db: SupabaseClient, id: string, day: string | null): Promise<{ docDate: string; invoiceDate: string | null }> {
+  const { data, error } = await db.from('upload_history').update({ invoice_date: day }).eq('id', id).select('doc_date, invoice_date');
+  if (error) throw new Error(friendlyDbError(error.message));
+  const row = (data ?? [])[0] as { doc_date: string; invoice_date: string | null } | undefined;
+  if (!row) throw new Error('Only a manager, or whoever uploaded it, can change this date.');
+  return { docDate: String(row.doc_date), invoiceDate: row.invoice_date ? String(row.invoice_date) : null };
+}
+
 export async function deleteUpload(db: SupabaseClient, id: string): Promise<void> {
   const { error } = await db.from('upload_history').delete().eq('id', id);
   if (error) throw new Error(friendlyDbError(error.message));

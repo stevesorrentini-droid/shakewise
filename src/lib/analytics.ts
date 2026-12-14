@@ -54,6 +54,7 @@ type Events = {
   uploads_opened: { uploads: number };
   uploads_view_changed: { grain: string; show: string };
   upload_deleted: { kind: string };
+  invoice_date_fixed: { cleared: boolean; earlier: boolean };
   inventory_count_imported: { lines: number; matched: number; kind: string };
   menu_report_sent: { lines: number; queued: boolean };
   add_bottle_opened: { from_tab: string };
