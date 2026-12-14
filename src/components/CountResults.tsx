@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SavedCocktail } from '@/lib/cocktails';
 import SalesUpload from './SalesUpload';
+import { periodForReport, periodLabel, reportLabel, salesFromSold, type SalesPeriod } from '@/lib/sales-periods';
 import { formatMoney, formatPct } from '@/lib/costing';
 import {
   countValue,
@@ -73,6 +74,8 @@ export default function CountResults({
   onDelete,
   focusSales = false,
   canChange = true,
+  periods,
+  onMoveSales,
 }: {
   count: InventoryCount;
   previous: InventoryCount | null;
@@ -85,6 +88,10 @@ export default function CountResults({
   focusSales?: boolean;
   /** False for Staff looking at someone else's count: they can read it, not change it. */
   canChange?: boolean;
+  /** Every period, to spot a report that belongs on a different count. */
+  periods?: SalesPeriod[];
+  /** Puts a report's sales on the count that closes its dates instead. */
+  onMoveSales?: (countId: string, sales: SaleLine[]) => Promise<void>;
 }) {
   const value = countValue(count.lines);
   const parById = useMemo(() => new Map(items.map((i) => [i.id, i.par ?? null])), [items]);
@@ -97,6 +104,9 @@ export default function CountResults({
   );
   const [salesState, setSalesState] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string }>({ kind: 'idle' });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // A report whose dates belong to another period: offered there instead.
+  const [misplaced, setMisplaced] = useState<{ period: SalesPeriod; sales: SaleLine[]; from: string; to: string } | null>(null);
+  const [moving, setMoving] = useState(false);
   const typedAny = Object.values(sold).some((v) => v && v !== '0');
   const [showManual, setShowManual] = useState(typedAny);
   const salesCard = useRef<HTMLDivElement>(null);
@@ -203,12 +213,44 @@ export default function CountResults({
           <>
           <SalesUpload
             drinks={drinks}
-            onApply={(fromReport) => {
+            onApply={(fromReport, dates) => {
               setSold(Object.fromEntries(Object.entries(fromReport).map(([key, n]) => [key, String(n)])));
               setSalesState({ kind: 'idle', text: undefined });
               setShowManual(true);
+              const match = periods ? periodForReport(periods, dates.from, dates.to) : null;
+              setMisplaced(match && match.countId !== count.id ? { period: match, sales: salesFromSold(fromReport, drinks), ...dates } : null);
             }}
           />
+          {misplaced && onMoveSales && (
+            <div className="flex flex-col gap-2 rounded-lg border border-warn/50 p-3 text-sm" data-testid="sales-misplaced">
+              <p className="text-cream">
+                This report covers {reportLabel(misplaced.from, misplaced.to)}. That&apos;s your {periodLabel(misplaced.period)} period, not this
+                one ({previous ? periodLabel({ from: previous.countedAt, to: count.countedAt }) : countDate(count.countedAt)}).
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  disabled={moving}
+                  onClick={async () => {
+                    setMoving(true);
+                    try {
+                      await onMoveSales(misplaced.period.countId, misplaced.sales);
+                    } catch (e) {
+                      setSalesState({ kind: 'error', text: e instanceof Error ? e.message : 'Could not save. Try again.' });
+                      setMoving(false);
+                    }
+                  }}
+                  className="rounded-md bg-brass px-3 py-1.5 text-sm font-medium text-ink disabled:opacity-60"
+                  data-testid="sales-misplaced-move"
+                >
+                  {moving ? 'Saving…' : `Put it on ${periodLabel(misplaced.period)}`}
+                </button>
+                <button type="button" onClick={() => setMisplaced(null)} className="text-sm text-muted hover:text-cream" data-testid="sales-misplaced-keep">
+                  Keep it here
+                </button>
+              </div>
+            </div>
+          )}
           <details
             className="rounded-lg border border-line p-3"
             open={showManual}

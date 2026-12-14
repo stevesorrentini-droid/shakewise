@@ -17,6 +17,8 @@ import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
 import CountResults, { countDate, sellables } from './CountResults';
 import PendingSales from './PendingSales';
+import SalesByPeriod from './SalesByPeriod';
+import { salesPeriods } from '@/lib/sales-periods';
 import CountImport from './CountImport';
 import type { VoiceItem, VoiceTotal } from '@/lib/voice-count';
 import CountSheet, { draftLines, emptyEntry, type AutosaveState, type CountDraft } from './CountSheet';
@@ -497,6 +499,14 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
             onDelete={() => remove(count)}
             focusSales={mode.focusSales}
             canChange={canEdit || !count.userId || count.userId === userId}
+            periods={salesPeriods(byDate)}
+            onMoveSales={async (id, sales) => {
+              const target = byDate.find((c) => c.id === id);
+              if (!target) return;
+              await saveSales(target, sales);
+              track('sales_report_moved', { drinks: sales.length });
+              setMode({ kind: 'view', id, focusSales: true });
+            }}
           />
         </div>
       );
@@ -534,7 +544,16 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
       )}
 
       {byDate.length >= 2 ? (
-        <SalesShortcut counts={byDate} onOpen={(id) => setMode({ kind: 'view', id, focusSales: true })} />
+        <SalesByPeriod
+          counts={byDate}
+          drinks={sellables(store.cocktails, items)}
+          onSave={async (id, sales) => {
+            const target = byDate.find((c) => c.id === id);
+            if (target) await saveSales(target, sales);
+          }}
+          onOpen={(id) => setMode({ kind: 'view', id, focusSales: true })}
+          canUpload={canEdit}
+        />
       ) : (
         <PendingSales
           key={draftLoads}
@@ -671,36 +690,6 @@ function MonthCard({ summary: m }: { summary: MonthSummary }) {
   );
 }
 
-/** Front and centre on the Inventory page once there are two counts: the way to bring in POS sales for the latest one. */
-function SalesShortcut({ counts, onOpen }: { counts: InventoryCount[]; onOpen: (id: string) => void }) {
-  const latest = counts[counts.length - 1];
-  const previous = counts[counts.length - 2];
-  if (!latest || !previous) return null;
-  const entered = latest.sales.length;
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brass/60 bg-panel p-4" data-testid="sales-shortcut">
-      <div>
-        <p className="text-cream">POS sales report</p>
-        <p className="text-sm text-muted">
-          {countDate(previous.countedAt)} to {countDate(latest.countedAt)}
-          {entered > 0 ? ` · ${entered} ${entered === 1 ? 'drink' : 'drinks'} entered` : ' · not added yet'}
-        </p>
-      </div>
-      <button
-        type="button"
-        onClick={() => onOpen(latest.id)}
-        className={
-          entered > 0
-            ? 'rounded-md border border-brass px-4 py-2 text-sm font-medium text-brass hover:bg-brass/10'
-            : 'rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink'
-        }
-        data-testid="sales-shortcut-open"
-      >
-        {entered > 0 ? 'See or replace sales' : 'Upload sales report'}
-      </button>
-    </div>
-  );
-}
 
 /**
  * Signed out: count an example bar right away (by voice too), and only asked for an email at Save.

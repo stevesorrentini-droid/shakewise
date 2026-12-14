@@ -4,6 +4,7 @@ import { cleanDrinks, cleanSalesRead, DAILY_SALES_LIMIT, drinksForPrompt, SALES_
 import { getAnthropic, readSalesWithAI } from '@/lib/server/invoice-ai';
 import { hasProAccess } from '@/lib/server/pro';
 import { venueFor } from '@/lib/server/venue';
+import { cleanPastDate } from '@/lib/count-import';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
 
 // Long reports are read in parts side by side; a PDF in one go. Hobby allows up to 300 s.
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
   const list = drinksForPrompt(drinks);
   try {
     let raw: unknown;
+    let partsRead: unknown[] = [];
     if (input.kind === 'file') {
       raw = await readSalesWithAI(ai, input, list, 16000);
     } else {
@@ -76,16 +78,19 @@ export async function POST(req: Request) {
       );
       const read = results.filter((r) => !(r && typeof r === 'object' && 'failed' in r));
       if (read.length === 0) throw (results[0] as { failed: unknown }).failed;
+      partsRead = read;
       raw = mergeReads(read);
     }
     const lines = cleanSalesRead(raw, drinks);
+    const { from, to } = reportDates(input.kind === 'file' ? [raw] : partsRead);
     await db.from('invoice_scans').insert({
       user_id: user.id,
       media_type: `${SALES_LOG_PREFIX}${input.kind === 'file' ? input.mediaType : 'sheet'}`.slice(0, 60),
       bytes: input.kind === 'file' ? input.bytes : input.text.length,
       line_count: lines.length,
     });
-    return Response.json({ lines });
+    // The dates it covers, so the report can go on the count that closes that period.
+    return Response.json({ lines, from, to });
   } catch (err) {
     console.error('Sales report read failed', err);
     const status = (err as { status?: number })?.status;
@@ -95,4 +100,16 @@ export async function POST(req: Request) {
     }
     return errorResponse(502, "Couldn't read that report. Try the Excel or CSV export, or type the drinks sold in.");
   }
+}
+
+/** The report's dates: from the first read (or part) that has them, kept only if real and in order. */
+function reportDates(reads: unknown[]): { from: string; to: string } {
+  for (const r of reads) {
+    const x = r && typeof r === 'object' ? (r as { from?: unknown; to?: unknown }) : {};
+    const from = cleanPastDate(x.from);
+    const to = cleanPastDate(x.to) || from;
+    if (from && to >= from) return { from, to };
+    if (to && !from) return { from: to, to };
+  }
+  return { from: '', to: '' };
 }

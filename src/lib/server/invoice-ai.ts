@@ -133,11 +133,14 @@ Rules:
 - Modifiers that are a whole drink choice (e.g. "Tito's" under "Vodka Soda") are their own item only when the report counts them separately.
 - name: the item exactly as printed on the report.
 - match: the key of the bar's drink this item clearly is, from the list below. Abbreviations and short names count ("OF" or "Old Fash" is the Old Fashioned; "Tito's" or "Titos Soda" is the Tito's pour when it's listed "on its own"). Use an empty string when it's not on the list or you're not sure. Never invent a key.
-- note: a few plain words when something is unclear (e.g. "two drinks could match", "quantity hard to read"). Empty otherwise.`;
+- note: a few plain words when something is unclear (e.g. "two drinks could match", "quantity hard to read"). Empty otherwise.
+- from and to: the dates the report covers, as YYYY-MM-DD, when they're printed on it (a header like "11/15/2026 - 11/30/2026", "Date range" or "Business dates"). A one-day report has the same from and to. Empty strings when no dates are shown; never guess them from anything else.`;
 
 const SALES_SCHEMA = {
   type: 'object',
   properties: {
+    from: { type: 'string' },
+    to: { type: 'string' },
     lines: {
       type: 'array',
       items: {
@@ -153,7 +156,7 @@ const SALES_SCHEMA = {
       },
     },
   },
-  required: ['lines'],
+  required: ['from', 'to', 'lines'],
   additionalProperties: false,
 } as const;
 

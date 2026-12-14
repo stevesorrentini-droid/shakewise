@@ -13,7 +13,11 @@ export const MAX_COUNT_SHEET_TEXT = 200_000;
 
 /** The count's date from the sheet, as yyyy-mm-dd, if it's a real date and not in the future; else ''. */
 export function cleanCountSheetDate(raw: unknown, today: Date = new Date()): string {
-  const d = raw && typeof raw === 'object' ? (raw as { date?: unknown }).date : '';
+  return cleanPastDate(raw && typeof raw === 'object' ? (raw as { date?: unknown }).date : '', today);
+}
+
+/** A yyyy-mm-dd date the AI read, if it's a real one and not in the future; else ''. */
+export function cleanPastDate(d: unknown, today: Date = new Date()): string {
   if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return '';
   const [y, m, day] = d.split('-').map(Number);
   const date = new Date(y, m - 1, day);
