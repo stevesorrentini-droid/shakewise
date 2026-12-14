@@ -196,7 +196,8 @@ test.describe('Inventory', () => {
     await page.getByTestId('sales-manual-toggle').click();
     await page.getByLabel('Buffalo Trace sold').fill('25');
     await page.getByTestId('sales-save').click();
-    await expect(page.getByTestId('sales-status')).toHaveText('Saved. Variance below is updated.');
+    // Leaving the box for the button already saves it (autosave); either way it's saved.
+    await expect(page.getByTestId('sales-status')).toContainText('Variance below is updated.');
 
     await expect(page.getByTestId('variance-used')).toHaveText('$81.00');
     await expect(page.getByTestId('variance-expected')).toHaveText('$39.92');

@@ -143,8 +143,9 @@ grant execute on function public.venue_plan(uuid) to authenticated;
 -- 5. Venues: members can see them; the owner and managers can rename them; only the owner deletes.
 drop policy if exists "Read own venues" on public.venues;
 drop policy if exists "Read venues I'm in" on public.venues;
+-- The owner check comes first so a brand-new venue can be read back as it's added (see 020).
 create policy "Read venues I'm in" on public.venues
-  for select to authenticated using (public.can_view_venue(id));
+  for select to authenticated using ((select auth.uid()) = user_id or public.can_view_venue(id));
 drop policy if exists "Edit own venues" on public.venues;
 drop policy if exists "Edit venues I run" on public.venues;
 create policy "Edit venues I run" on public.venues

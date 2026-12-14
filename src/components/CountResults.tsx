@@ -133,14 +133,17 @@ export default function CountResults({
   const totals = summarizeVariance(rows, costById);
   const formatById = new Map(count.lines.map((l) => [l.itemId, l.format]));
 
-  async function saveSales() {
+  /** `auto`: a sales box was just left. Saves only when something changed, and says so quietly. */
+  async function saveSales(auto = false) {
     const sales: SaleLine[] = drinks
       .map((d) => ({ key: d.key, name: d.name, sold: Math.max(0, Math.floor(parseAmount(sold[d.key] ?? '') ?? 0)) }))
       .filter((s) => s.sold > 0);
+    const asSaved = (list: SaleLine[]) => JSON.stringify(list.map((l) => [l.key, l.sold]).sort());
+    if (auto && (salesState.kind === 'saving' || asSaved(sales) === asSaved(count.sales))) return;
     setSalesState({ kind: 'saving' });
     try {
       await onSaveSales(sales);
-      setSalesState({ kind: 'saved', text: 'Saved. Variance below is updated.' });
+      setSalesState({ kind: 'saved', text: auto ? 'Saved automatically. Variance below is updated.' : 'Saved. Variance below is updated.' });
     } catch (e) {
       setSalesState({ kind: 'error', text: e instanceof Error ? e.message : 'Could not save. Try again.' });
     }
@@ -226,6 +229,7 @@ export default function CountResults({
                     placeholder="0"
                     value={sold[d.key] ?? ''}
                     onChange={(e) => setSold((s) => ({ ...s, [d.key]: e.target.value.replace(/[^\d]/g, '') }))}
+                    onBlur={() => void saveSales(true)}
                     aria-label={`${d.name} sold`}
                     data-testid="sales-input"
                   />

@@ -166,6 +166,29 @@ async function prepareFile(file: File, mode: Mode): Promise<{ blob: Blob; name: 
  * (Excel, CSV, PDF, photo or a Google Sheets/Docs link). Either way you review every line
  * before anything is saved to the price list. Importing is a Pro feature.
  */
+/** A scan being checked, kept on this device so closing the box (or tapping outside it) loses nothing. */
+type KeptReview = { invoice: InvoiceRead; label: string; extras: ReadExtras; lines: InvoiceLine[] };
+const reviewKey = (mode: Mode, venueId: string | null) => `shakewise.scanReview.v1:${mode}:${venueId ?? 'none'}`;
+
+function loadReview(mode: Mode, venueId: string | null): KeptReview | null {
+  try {
+    const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(reviewKey(mode, venueId));
+    const kept = raw ? (JSON.parse(raw) as KeptReview) : null;
+    return kept && Array.isArray(kept.lines) && kept.lines.length > 0 && kept.invoice ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+function keepReview(mode: Mode, venueId: string | null, kept: KeptReview | null) {
+  try {
+    if (kept) window.localStorage.setItem(reviewKey(mode, venueId), JSON.stringify(kept));
+    else window.localStorage.removeItem(reviewKey(mode, venueId));
+  } catch {
+    // Storage blocked: the review still works until the box closes.
+  }
+}
+
 export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose: () => void; mode?: Mode }) {
   const { session, enabled } = useAuth();
   const venueId = useVenue().venue?.id ?? null;
@@ -173,19 +196,31 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   const { plan, trial } = usePlanInfo();
   const copy = COPY[mode];
   const t = (id: string) => `${mode}-${id}`;
-  const [step, setStep] = useState<Step>({ kind: 'pick' });
+  // A scan that was being checked when the box last closed opens right where it was.
+  const [kept] = useState(() => (session ? loadReview(mode, venueId) : null));
+  const [step, setStep] = useState<Step>(() =>
+    kept ? { kind: 'review', invoice: kept.invoice, label: kept.label, extras: kept.extras } : { kind: 'pick' },
+  );
+  const [resumed, setResumed] = useState(Boolean(kept));
   const [link, setLink] = useState('');
   const [upgrading, setUpgrading] = useState(false);
   const locked = mode === 'import' && plan === 'free';
   // Signed out, the dialog still opens (a tap that seems to do nothing loses people): it asks for an email first.
   const signedOut = !session;
-  const [lines, setLines] = useState<InvoiceLine[]>([]);
+  const [lines, setLines] = useState<InvoiceLine[]>(() => kept?.lines ?? []);
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   // Trying the built-in sample: lines match against the sample bar, and nothing is saved.
   const [sample, setSample] = useState<Sample | null>(null);
   const matchList = sample ? sample.before : priceList.items;
   const fileInput = useRef<HTMLInputElement>(null);
+
+  // Every change while checking is kept on this device (never for the sample), so nothing is lost.
+  useEffect(() => {
+    if (sample) return;
+    if (step.kind === 'review') keepReview(mode, venueId, { invoice: step.invoice, label: step.label, extras: step.extras, lines });
+    else if (step.kind === 'done') keepReview(mode, venueId, null);
+  }, [step, lines, sample, mode, venueId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !saving && onClose();
@@ -282,7 +317,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   }
 
   function backToPick() {
+    if (step.kind === 'review' && !sample) keepReview(mode, venueId, null);
     setSample(null);
+    setResumed(false);
     setStep({ kind: 'pick' });
   }
 
@@ -408,7 +445,12 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   const chosenCount = lines.filter((l) => l.include).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/80 p-2 sm:items-center sm:p-4" onClick={() => !saving && onClose()}>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/80 p-2 sm:items-center sm:p-4"
+      // A tap outside the box closes it only when there's nothing in it to lose (not while reading or checking lines).
+      onClick={() => !saving && (step.kind === 'pick' || step.kind === 'done') && onClose()}
+      data-testid={t('backdrop')}
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -572,6 +614,11 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
 
           {step.kind === 'review' && (
             <div className="flex flex-col gap-4" data-testid={t('review')}>
+              {resumed && !sample && (
+                <p className="rounded-lg border border-line px-3 py-2 text-sm text-cream" data-testid={t('resumed')}>
+                  Picked up where you left off. Nothing goes on your price list until you tap Save.
+                </p>
+              )}
               {sample && (
                 <p className="rounded-lg border border-brass/40 bg-brass/5 px-3 py-2 text-sm text-cream" data-testid={t('sample-banner')}>
                   <span className="mr-2 text-[10px] uppercase tracking-wider text-brass">Sample</span>

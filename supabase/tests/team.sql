@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) and counts in progress (021_count_drafts.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -49,6 +49,10 @@ insert into auth.users values
 -- Running it twice changes nothing.
 \ir ../019_team_access.sql
 \ir ../020_new_venue_fix.sql
+-- Running 019 again after 020 must not undo the fix (it did once, on the live database).
+\ir ../019_team_access.sql
+\ir ../021_count_drafts.sql
+\ir ../021_count_drafts.sql
 
 -- Results, and a way to check "this is refused" without stopping the script.
 create table public.results (n serial, name text, ok boolean);
@@ -189,6 +193,30 @@ insert into public.results (name, ok) values
   ('staff could not rename', (select name from public.venues where id = '11111111-1111-4111-8111-111111111111') = 'Main Bar & Lounge'),
   ('staff count saved as theirs', (select user_id from public.inventory_counts where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd') = '00000000-0000-0000-0000-000000000003');
 set role authenticated;
+
+-- 6b. A count in progress (021_count_drafts.sql): each person's own, in a venue they're in; nobody else sees it.
+set role authenticated;
+select public.as_user(3);
+insert into public.count_drafts (user_id, venue_id, draft)
+  values ('00000000-0000-0000-0000-000000000003', '11111111-1111-4111-8111-111111111111', '{"date": "2026-12-14", "entries": {}}');
+-- Autosave writes again and again: the same row is updated, as the app's upsert does.
+insert into public.count_drafts (user_id, venue_id, draft)
+  values ('00000000-0000-0000-0000-000000000003', '11111111-1111-4111-8111-111111111111', '{"date": "2026-12-14", "entries": {"x": {"full": "2"}}}')
+  on conflict (user_id, venue_id) do update set draft = excluded.draft, updated_at = now();
+insert into public.results (name, ok) values
+  ('staff keeps a count in progress', (select draft->'entries'->'x'->>'full' = '2' from public.count_drafts where venue_id = '11111111-1111-4111-8111-111111111111')),
+  ('staff cannot keep one as someone else', public.refused($$insert into public.count_drafts (user_id, venue_id, draft) values ('00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', '{"date": "2026-12-14", "entries": {}}')$$)),
+  ('a draft must be an object', public.refused($$update public.count_drafts set draft = '[]' where user_id = '00000000-0000-0000-0000-000000000003'$$));
+select public.as_user(1);
+insert into public.results (name, ok) values
+  ('owner does not see staff''s count in progress', (select count(*) from public.count_drafts) = 0);
+select public.as_user(4);
+insert into public.results (name, ok) values
+  ('outsider cannot keep a count in Main Bar', public.refused($$insert into public.count_drafts (venue_id, draft) values ('11111111-1111-4111-8111-111111111111', '{"date": "2026-12-14", "entries": {}}')$$));
+select public.as_user(3);
+delete from public.count_drafts where venue_id = '11111111-1111-4111-8111-111111111111';
+insert into public.results (name, ok) values ('saved or discarded, it is gone', (select count(*) from public.count_drafts) = 0);
+reset role;
 
 -- 7. Pro belongs to the venue. With counting locked to Pro, a paid Main Bar lets its Staff count;
 -- the staff member's own venue stays free.

@@ -236,6 +236,9 @@ export type CountRow = { id: string; counted_at: string; note: string; lines: un
  */
 export async function mockInventory(page: Page, rows: CountRow[], opts: { refuse?: boolean } = {}) {
   let next = 1;
+  // A count in progress autosaves to the account: an empty fake keeps every test off the real database.
+  // A test that cares calls mockCountDrafts afterwards, which takes over.
+  await mockCountDrafts(page);
   await page.route(`https://${ref}.supabase.co/rest/v1/inventory_counts**`, async (route: Route) => {
     const req = route.request();
     const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
@@ -280,4 +283,33 @@ export async function mockUserUpdate(page: Page, email = 'owner@testbar.com', st
     });
   });
   return sent;
+}
+
+/** What the count_drafts fake was asked to do: each saved draft, and each delete. */
+export type DraftCalls = { saved: Record<string, unknown>[]; deleted: number };
+
+/**
+ * A tiny fake of count_drafts (a count in progress, autosaved to the account): one row for the
+ * test account and venue. `start` is a draft already in the account, as if typed on another phone.
+ */
+export async function mockCountDrafts(page: Page, start: Record<string, unknown> | null = null): Promise<DraftCalls> {
+  let row = start;
+  const calls: DraftCalls = { saved: [], deleted: 0 };
+  await page.route(`https://${ref}.supabase.co/rest/v1/count_drafts**`, async (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: row ? [{ draft: row }] : [] });
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as { draft: Record<string, unknown> };
+      row = body.draft;
+      calls.saved.push(body.draft);
+      return route.fulfill({ status: 201, body: '' });
+    }
+    if (req.method() === 'DELETE') {
+      row = null;
+      calls.deleted += 1;
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 204 });
+  });
+  return calls;
 }

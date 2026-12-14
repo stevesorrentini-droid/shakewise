@@ -15,7 +15,8 @@ import type { PriceItem } from '@/lib/price-list';
 import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
 import CountResults, { countDate } from './CountResults';
-import CountSheet, { draftLines, emptyEntry, type CountDraft } from './CountSheet';
+import CountSheet, { draftLines, emptyEntry, type AutosaveState, type CountDraft } from './CountSheet';
+import { deleteAccountDraft, loadAccountDraft, newerDraft, saveAccountDraft } from '@/lib/count-drafts';
 import SignInForm from './SignInForm';
 import { useCocktailStore } from './useCocktailStore';
 import { usePlanInfo } from './usePlan';
@@ -181,13 +182,102 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
   const [seeding, setSeeding] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
 
+  // Autosave: the count in progress also goes to the account (count_drafts), a moment after each
+  // change and as soon as a box is left, so it survives a closed tab or a switch to another phone.
+  const [autosave, setAutosave] = useState<AutosaveState>({ kind: 'idle' });
+  const toSync = useRef<CountDraft | null | undefined>(undefined); // undefined: nothing waiting
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncing = useRef(false);
+
+  const retry = useRef<() => void>(() => {});
+
+  const sync = useCallback(async () => {
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    syncTimer.current = null;
+    const db = getSupabase();
+    if (!db || syncing.current) return;
+    syncing.current = true;
+    let failed = false;
+    try {
+      // Changes made while one save is on its way go up right after it, newest last.
+      while (toSync.current !== undefined) {
+        const next = toSync.current;
+        toSync.current = undefined;
+        if (next) setAutosave({ kind: 'saving' });
+        try {
+          if (next) await saveAccountDraft(db, userId, venueId, next);
+          else await deleteAccountDraft(db, userId, venueId);
+          if (next) setAutosave({ kind: 'saved', at: Date.now() });
+        } catch {
+          // Kept on this phone meanwhile; the newest change is tried again shortly.
+          if (toSync.current === undefined) toSync.current = next;
+          if (next) setAutosave({ kind: 'offline' });
+          failed = true;
+          break;
+        }
+      }
+    } finally {
+      syncing.current = false;
+    }
+    if (failed) syncTimer.current = setTimeout(() => retry.current(), 10000);
+  }, [userId, venueId]);
+  useEffect(() => {
+    retry.current = () => void sync();
+  }, [sync]);
+
   const setDraft = useCallback(
     (next: CountDraft | null) => {
-      setDraftState(next);
-      storeDraft(draftKey, next);
+      const stamped = next ? { ...next, changedAt: Date.now() } : null;
+      setDraftState(stamped);
+      storeDraft(draftKey, stamped);
+      toSync.current = stamped;
+      if (syncTimer.current) clearTimeout(syncTimer.current);
+      // Finished or thrown away: clear it from the account straight away. Otherwise wait for a pause.
+      syncTimer.current = setTimeout(() => void sync(), stamped ? 1500 : 0);
     },
-    [draftKey],
+    [draftKey, sync],
   );
+
+  // A count started on another phone (or before this tab was closed) carries on here; one typed
+  // here while offline goes up to the account.
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db) return;
+    let cancelled = false;
+    loadAccountDraft(db, userId, venueId)
+      .then((saved) => {
+        if (cancelled) return;
+        // This phone's copy as it is now (typing may have carried on while the account answered).
+        const local = loadDraft(draftKey);
+        const best = newerDraft(local, saved);
+        if (best && best === saved && best !== local) {
+          setDraftState(saved);
+          storeDraft(draftKey, saved);
+          setAutosave({ kind: 'saved', at: saved.changedAt ?? Date.now() });
+        } else if (local && best === local && local !== saved) {
+          toSync.current = local;
+          void sync();
+        }
+      })
+      .catch(() => {
+        // No account copy reachable: this phone's copy carries on, and saves once it's back.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, venueId, draftKey, sync]);
+
+  // Leaving the page or switching apps saves what's waiting.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void sync();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      void sync();
+    };
+  }, [sync]);
 
   useEffect(() => {
     const db = getSupabase();
@@ -343,6 +433,8 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
         }}
         saving={saving}
         error={saveError}
+        autosave={autosave}
+        onLeaveField={() => void sync()}
       />
     );
   }
@@ -382,7 +474,7 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
         </button>
         {draft && (
           <span className="text-sm text-muted" data-testid="inventory-draft-note">
-            {Object.keys(draft.entries).length} bottles entered so far, kept on this device.
+            {Object.keys(draft.entries).length} bottles entered so far, {autosave.kind === 'saved' ? 'saved to your account' : 'kept on this device'}.
           </span>
         )}
       </div>

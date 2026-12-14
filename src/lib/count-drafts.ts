@@ -1,0 +1,59 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { CountDraft } from '@/components/CountSheet';
+
+/**
+ * A count in progress, kept in the account as it's typed (count_drafts, 021_count_drafts.sql):
+ * one per person per venue, so it survives a closed tab or a switch to another phone. It's never
+ * a real count until Save count, so it never shows in the counts list, cost % or reports.
+ */
+
+/** A draft as stored: only what a count in progress holds, so an odd row never breaks the sheet. */
+export function cleanDraft(raw: unknown): CountDraft | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  if (typeof d.date !== 'string' || !d.entries || typeof d.entries !== 'object' || Array.isArray(d.entries)) return null;
+  const entries: CountDraft['entries'] = {};
+  for (const [id, e] of Object.entries(d.entries as Record<string, unknown>)) {
+    if (!e || typeof e !== 'object') continue;
+    const x = e as Record<string, unknown>;
+    entries[id] = {
+      full: typeof x.full === 'string' ? x.full : '',
+      partial: typeof x.partial === 'number' && Number.isFinite(x.partial) ? x.partial : 0,
+      received: typeof x.received === 'string' ? x.received : '',
+      ...(typeof x.invoiced === 'number' ? { invoiced: x.invoiced } : {}),
+    };
+  }
+  return {
+    date: d.date,
+    note: typeof d.note === 'string' ? d.note : '',
+    entries,
+    ...(typeof d.editingId === 'string' ? { editingId: d.editingId } : {}),
+    ...(typeof d.invoicedSince === 'string' ? { invoicedSince: d.invoicedSince } : {}),
+    ...(typeof d.changedAt === 'number' ? { changedAt: d.changedAt } : {}),
+  };
+}
+
+/** The newer of two drafts of the same count (this device's and the account's). */
+export function newerDraft(local: CountDraft | null, saved: CountDraft | null): CountDraft | null {
+  if (!saved) return local;
+  if (!local) return saved;
+  return (saved.changedAt ?? 0) > (local.changedAt ?? 0) ? saved : local;
+}
+
+export async function loadAccountDraft(db: SupabaseClient, userId: string, venueId: string): Promise<CountDraft | null> {
+  const { data, error } = await db.from('count_drafts').select('draft').eq('user_id', userId).eq('venue_id', venueId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return cleanDraft((data as { draft?: unknown } | null)?.draft);
+}
+
+export async function saveAccountDraft(db: SupabaseClient, userId: string, venueId: string, draft: CountDraft): Promise<void> {
+  const { error } = await db
+    .from('count_drafts')
+    .upsert({ user_id: userId, venue_id: venueId, draft, updated_at: new Date().toISOString() }, { onConflict: 'user_id,venue_id' });
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteAccountDraft(db: SupabaseClient, userId: string, venueId: string): Promise<void> {
+  const { error } = await db.from('count_drafts').delete().eq('user_id', userId).eq('venue_id', venueId);
+  if (error) throw new Error(error.message);
+}

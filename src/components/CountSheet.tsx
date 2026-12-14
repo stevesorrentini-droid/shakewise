@@ -34,6 +34,24 @@ export interface CountDraft {
   editingId?: string;
   /** Received was filled in from invoices scanned after this (the last count's save). */
   invoicedSince?: string;
+  /** When it was last changed (ms), so this device's copy and the account's can be told apart. */
+  changedAt?: number;
+}
+
+/** Where a count in progress stands in the account (autosave), for the line under the sheet. */
+export type AutosaveState = { kind: 'saving' } | { kind: 'saved'; at: number } | { kind: 'offline' } | { kind: 'idle' };
+
+function autosaveText(state: AutosaveState): string {
+  switch (state.kind) {
+    case 'saving':
+      return 'Saving to your account…';
+    case 'saved':
+      return `Saved to your account at ${new Date(state.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`;
+    case 'offline':
+      return "Couldn't reach your account, so it's kept on this phone for now and saves when you're back online.";
+    default:
+      return 'Saves to your account as you go.';
+  }
 }
 
 export const emptyEntry = (): DraftEntry => ({ full: '', partial: 0, received: '' });
@@ -74,6 +92,8 @@ export default function CountSheet({
   error,
   voiceReader,
   saveLabel,
+  autosave,
+  onLeaveField,
 }: {
   items: PriceItem[];
   draft: CountDraft;
@@ -87,6 +107,10 @@ export default function CountSheet({
   voiceReader?: (transcript: string) => VoiceLine[];
   /** In the demo, Save asks for an email first. */
   saveLabel?: string;
+  /** Signed in: the count saves to the account as it's typed. Absent (the demo): kept on this device. */
+  autosave?: AutosaveState;
+  /** A box was left (tapped or clicked away from): the moment to save. */
+  onLeaveField?: () => void;
 }) {
   const [search, setSearch] = useState('');
   const [parErrors, setParErrors] = useState<Record<string, string>>({});
@@ -148,7 +172,14 @@ export default function CountSheet({
   }
 
   return (
-    <section className="flex flex-col gap-5" data-testid="count-sheet">
+    <section
+      className="flex flex-col gap-5"
+      data-testid="count-sheet"
+      onBlur={(e) => {
+        // Leaving one box for another inside the sheet saves too, so nothing waits on the Save button.
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) onLeaveField?.();
+      }}
+    >
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-xs text-muted">
           Count date
@@ -177,8 +208,10 @@ export default function CountSheet({
       <VoiceCount items={voiceItems} onApply={applyVoice} readLocally={voiceReader} />
 
       <p className="text-sm text-muted">
-        Full bottles (or kegs, or cases), then how much of the open one is left. Uncounted bottles save as zero. Your count
-        is kept on this device until you save it.
+        Full bottles (or kegs, or cases), then how much of the open one is left. Uncounted bottles save as zero.{' '}
+        {autosave
+          ? 'Your count saves to your account as you go, so you can close the page or pick it up on another phone. Tap Save count when you’re done to add it to your counts.'
+          : 'Your count is kept on this device until you save it.'}
       </p>
       {draft.invoicedSince && Object.values(draft.entries).some((e) => e.invoiced) && (
         <p className="rounded-lg border border-line px-3 py-2 text-sm text-cream" data-testid="count-invoiced-note">
@@ -317,9 +350,16 @@ export default function CountSheet({
       </label>
 
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-ink/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
-        <p className="text-sm text-muted">
-          {counted} of {items.length} counted · <span className="text-cream" data-testid="count-total">{formatMoney(total)}</span> on hand
-        </p>
+        <div className="flex flex-col">
+          <p className="text-sm text-muted">
+            {counted} of {items.length} counted · <span className="text-cream" data-testid="count-total">{formatMoney(total)}</span> on hand
+          </p>
+          {autosave && (
+            <p className={'text-xs ' + (autosave.kind === 'offline' ? 'text-warn' : 'text-muted')} data-testid="count-autosave" aria-live="polite">
+              {autosaveText(autosave)}
+            </p>
+          )}
+        </div>
         <div className="flex gap-2">
           <button type="button" onClick={onCancel} className="px-3 py-2 text-sm text-muted hover:text-cream" data-testid="count-cancel">
             {draft.editingId ? 'Cancel' : 'Discard'}
