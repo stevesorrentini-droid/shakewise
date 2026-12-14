@@ -219,7 +219,9 @@ export interface VarianceLine {
   name: string;
   used: number;
   expected: number;
-  /** used − expected, in buy units. Positive: more went out than was sold (pour heavy, comps, spills, theft). */
+  /** Logged on the Waste log in this period (to the kitchen, spilled, broken…), in buy units. */
+  wasted: number;
+  /** used − expected − wasted, in buy units. Positive: more went out than sales and the waste log explain (pour heavy, unlogged comps or spills, theft). */
   gap: number;
   /** gap × cost. */
   gapValue: number;
@@ -227,13 +229,14 @@ export interface VarianceLine {
   gapPct: number | null;
 }
 
-/** Where the money went: actual use vs what sales explain, biggest dollar gap first. */
-export function variance(usage: Usage[], expected: Map<string, number>): VarianceLine[] {
+/** Where the money went: actual use vs what sales and logged waste explain, biggest dollar gap first. */
+export function variance(usage: Usage[], expected: Map<string, number>, wasted: Map<string, number> = new Map()): VarianceLine[] {
   return usage
     .map((u) => {
       const exp = expected.get(u.itemId) ?? 0;
-      const gap = round4(u.used - exp);
-      return { itemId: u.itemId, name: u.name, used: u.used, expected: exp, gap, gapValue: gap * u.cost, gapPct: exp > 0 ? gap / exp : null };
+      const waste = wasted.get(u.itemId) ?? 0;
+      const gap = round4(u.used - exp - waste);
+      return { itemId: u.itemId, name: u.name, used: u.used, expected: exp, wasted: waste, gap, gapValue: gap * u.cost, gapPct: exp > 0 ? gap / exp : null };
     })
     .sort((a, b) => b.gapValue - a.gapValue || a.name.localeCompare(b.name));
 }
@@ -241,13 +244,16 @@ export function variance(usage: Usage[], expected: Map<string, number>): Varianc
 export interface VarianceSummary {
   usedValue: number;
   expectedValue: number;
+  /** Logged waste, at the count's cost. */
+  wastedValue: number;
   gapValue: number;
 }
 
 export function summarizeVariance(lines: VarianceLine[], costById: Map<string, number>): VarianceSummary {
   const usedValue = lines.reduce((s, l) => s + l.used * (costById.get(l.itemId) ?? 0), 0);
   const expectedValue = lines.reduce((s, l) => s + l.expected * (costById.get(l.itemId) ?? 0), 0);
-  return { usedValue, expectedValue, gapValue: usedValue - expectedValue };
+  const wastedValue = lines.reduce((s, l) => s + (l.wasted ?? 0) * (costById.get(l.itemId) ?? 0), 0);
+  return { usedValue, expectedValue, wastedValue, gapValue: usedValue - expectedValue - wastedValue };
 }
 
 /** "3.4 bottles", "1 keg", "2.25 cases". */

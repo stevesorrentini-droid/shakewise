@@ -30,6 +30,7 @@ import { usePlanInfo } from './usePlan';
 import { usePriceList } from './usePriceList';
 import { useCanEdit, useVenue } from './VenueProvider';
 import UploadsHistory from './UploadsHistory';
+import WasteLog from './WasteLog';
 import { firstOwnedVenueId } from '@/lib/venues';
 
 const WHAT_IT_DOES = [
@@ -168,7 +169,9 @@ type Mode = { kind: 'home' } | { kind: 'counting' } | { kind: 'view'; id: string
 /** The open venue's counts. A count in progress is kept per venue. */
 function VenueWorkspace({ userId, openSales }: { userId: string; openSales: number }) {
   const venueId = useVenue().venue?.id;
-  const [tab, setTab] = useState<'counts' | 'uploads'>('counts');
+  const [tab, setTab] = useState<'counts' | 'uploads' | 'waste'>('counts');
+  // Goes up when the Waste log changes, so the counts' variance loads it again.
+  const [wasteVersion, setWasteVersion] = useState(0);
   // "Upload sales report" from elsewhere opens the counts, where the report goes.
   const [seenSales, setSeenSales] = useState(openSales);
   if (openSales !== seenSales) {
@@ -179,17 +182,18 @@ function VenueWorkspace({ userId, openSales }: { userId: string; openSales: numb
   const tabs = [
     ['counts', 'Counts'],
     ['uploads', 'Invoices & sales'],
+    ['waste', 'Waste log'],
   ] as const;
   return (
     <div className="flex flex-col gap-6">
-      <nav className="flex gap-6 border-b border-line" role="tablist" aria-label="Inventory">
+      <nav className="flex gap-5 overflow-x-auto border-b border-line sm:gap-6" role="tablist" aria-label="Inventory">
         {tabs.map(([key, label]) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={tab === key}
-            className={'-mb-px border-b-2 pb-2 text-sm ' + (tab === key ? 'border-brass text-cream' : 'border-transparent text-muted hover:text-cream')}
+            className={'-mb-px shrink-0 border-b-2 pb-2 text-sm ' + (tab === key ? 'border-brass text-cream' : 'border-transparent text-muted hover:text-cream')}
             onClick={() => setTab(key)}
             data-testid={`inventory-tab-${key}`}
           >
@@ -199,14 +203,15 @@ function VenueWorkspace({ userId, openSales }: { userId: string; openSales: numb
       </nav>
       {/* The counts stay mounted, so a count in progress is just as it was when you come back. */}
       <div hidden={tab !== 'counts'}>
-        <Workspace key={venueId} userId={userId} venueId={venueId} openSales={openSales} />
+        <Workspace key={venueId} userId={userId} venueId={venueId} openSales={openSales} wasteVersion={wasteVersion} />
       </div>
       {tab === 'uploads' && <UploadsHistory key={venueId} userId={userId} venueId={venueId} />}
+      {tab === 'waste' && <WasteLog key={venueId} userId={userId} venueId={venueId} onChanged={() => setWasteVersion((n) => n + 1)} />}
     </div>
   );
 }
 
-function Workspace({ userId, venueId, openSales }: { userId: string; venueId: string; openSales: number }) {
+function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: string; venueId: string; openSales: number; wasteVersion?: number }) {
   // The count in progress is saved per person and venue (the first venue keeps the old key).
   const draftKey = firstOwnedVenueId(useVenue().venues) === venueId ? userId : `${userId}:${venueId}`;
   // Staff count and fix their own counts; a teammate's count is theirs to read.
@@ -536,6 +541,7 @@ function Workspace({ userId, venueId, openSales }: { userId: string; venueId: st
             focusSales={mode.focusSales}
             canChange={canEdit || !count.userId || count.userId === userId}
             periods={salesPeriods(byDate)}
+            wasteVersion={wasteVersion}
             onMoveSales={async (id, sales) => {
               const target = byDate.find((c) => c.id === id);
               if (!target) return;

@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql, 026_edit_invoice_date.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql, 026_edit_invoice_date.sql) and the Waste log (027_waste_log.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -346,6 +346,53 @@ insert into public.results (name, ok) values
 delete from public.upload_history;
 delete from public.deliveries;
 update public.inventory_counts set sales = '[]';
+
+-- 6e. The Waste log (027_waste_log.sql): the team sees it; anyone who counts logs waste as
+-- themselves, for a bottle of this venue; a manager or whoever logged it removes it.
+reset role;
+-- A bottle from another venue (the outsider's), to try logging against Main Bar.
+insert into public.price_items (id, user_id, venue_id, name, category, size_ml, cost)
+  select 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0', '00000000-0000-0000-0000-000000000004', id, 'Other bar bottle', 'spirit', 750, 10
+  from public.venues where user_id = '00000000-0000-0000-0000-000000000004' limit 1;
+\ir ../027_waste_log.sql
+\ir ../027_waste_log.sql
+set role authenticated;
+select public.as_user(3);
+insert into public.waste_log (venue_id, price_item_id, amount, unit_cost, reason, note)
+  values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 0.5, 27.75, 'spill', 'dropped at close');
+insert into public.results (name, ok) values
+  ('staff logs waste as themselves', (select user_id = '00000000-0000-0000-0000-000000000003' from public.waste_log where reason = 'spill')),
+  ('not as someone else', public.refused($$insert into public.waste_log (user_id, venue_id, price_item_id, amount, reason) values ('00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 'spill')$$)),
+  ('a reason from the list', public.refused($$insert into public.waste_log (venue_id, price_item_id, amount, reason) values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 'drank it')$$)),
+  ('more than nothing', public.refused($$insert into public.waste_log (venue_id, price_item_id, amount, reason) values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 0, 'spill')$$)),
+  ('not logged ahead', public.refused($$insert into public.waste_log (venue_id, price_item_id, amount, reason, logged_at) values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 'spill', now() + interval '10 days')$$)),
+  ('only this venue''s bottles', public.refused($$insert into public.waste_log (venue_id, price_item_id, amount, reason) values ('11111111-1111-4111-8111-111111111111', 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0', 1, 'spill')$$)),
+  ('an entry can''t be edited', public.refused($$update public.waste_log set amount = 9$$));
+select public.as_user(2);
+insert into public.waste_log (venue_id, price_item_id, amount, unit_cost, reason, note, logged_at)
+  values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 27.75, 'kitchen', 'bourbon glaze', now() - interval '3 days');
+select public.as_user(1);
+insert into public.results (name, ok) values ('owner sees the team''s waste', (select count(*) from public.waste_log) = 2);
+select public.as_user(4);
+insert into public.results (name, ok) values
+  ('outsider sees none', (select count(*) from public.waste_log) = 0),
+  ('outsider can''t log into Main Bar', public.refused($$insert into public.waste_log (venue_id, price_item_id, amount, reason) values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 'spill')$$));
+select public.as_user(3);
+delete from public.waste_log where reason = 'kitchen';
+insert into public.results (name, ok) values ('staff can''t remove a teammate''s entry', (select count(*) from public.waste_log where reason = 'kitchen') = 1);
+delete from public.waste_log where reason = 'spill';
+insert into public.results (name, ok) values ('staff removes their own', (select count(*) from public.waste_log where reason = 'spill') = 0);
+select public.as_user(2);
+delete from public.waste_log;
+insert into public.results (name, ok) values ('a manager removes any', (select count(*) from public.waste_log) = 0);
+reset role;
+update public.app_settings set inventory_requires_pro = true;
+set role authenticated;
+select public.as_user(3);
+insert into public.results (name, ok) values
+  ('free venue with Pro on: no waste logged', public.refused($$insert into public.waste_log (venue_id, price_item_id, amount, reason) values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 'spill')$$));
+reset role;
+update public.app_settings set inventory_requires_pro = false;
 
 -- 7. Pro belongs to the venue. With counting locked to Pro, a paid Main Bar lets its Staff count;
 -- the staff member's own venue stays free.

@@ -25,6 +25,7 @@ import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
 import { useVenue } from './VenueProvider';
 import ExportButtons from './ExportButtons';
+import { listWaste, wasteBetween, type WasteEntry } from '@/lib/waste';
 import type { PriceItem } from '@/lib/price-list';
 
 export function countDate(iso: string): string {
@@ -78,6 +79,7 @@ export default function CountResults({
   canChange = true,
   periods,
   onMoveSales,
+  wasteVersion = 0,
 }: {
   count: InventoryCount;
   previous: InventoryCount | null;
@@ -94,6 +96,8 @@ export default function CountResults({
   periods?: SalesPeriod[];
   /** Puts a report's sales on the count that closes its dates instead. */
   onMoveSales?: (countId: string, sales: SaleLine[]) => Promise<void>;
+  /** Goes up when the Waste log changes, to load it again. */
+  wasteVersion?: number;
 }) {
   const value = countValue(count.lines);
   const parById = useMemo(() => new Map(items.map((i) => [i.id, i.par ?? null])), [items]);
@@ -115,6 +119,23 @@ export default function CountResults({
   const kitchen = useKitchenCounts();
   const { session } = useAuth();
   const venue = useVenue().venue;
+  // The Waste log: what was logged in this count's period comes out of the gap.
+  const [waste, setWaste] = useState<WasteEntry[]>([]);
+  const venueId = venue?.id;
+  const hasPrevious = previous !== null;
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db || !venueId || !hasPrevious) return;
+    let cancelled = false;
+    listWaste(db, venueId, items)
+      .then((list) => !cancelled && setWaste(list))
+      .catch(() => {
+        // Without it the gap just includes the waste, as before.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [venueId, hasPrevious, items, wasteVersion]);
 
   /** The kitchen's count closest to this one, from Searwise, with this bar count: one file. */
   async function barAndKitchen(): Promise<Report> {
@@ -130,7 +151,7 @@ export default function CountResults({
     const body = (await res.json().catch(() => ({}))) as Partial<ReportPart> & { error?: string };
     if (!res.ok || !body.report || !body.totals) throw new Error(body.error ?? "Couldn't load the kitchen count from Searwise. Try again in a minute.");
     return combineReports(
-      { report: inventoryReport(count, previous, items, cocktails, venue?.name ?? ''), totals: inventoryTotals(count, previous, items, cocktails) },
+      { report: inventoryReport(count, previous, items, cocktails, venue?.name ?? '', waste), totals: inventoryTotals(count, previous, items, cocktails, waste) },
       { report: body.report, totals: body.totals },
       venue?.name ?? '',
     );
@@ -141,7 +162,9 @@ export default function CountResults({
 
   const usage = previous ? usageBetween(previous, count) : [];
   const expected = expectedUsage(count.sales, cocktails, items);
-  const rows = variance(usage, expected).filter((r) => r.used !== 0 || r.expected !== 0);
+  const wasted = previous ? wasteBetween(waste, previous.countedAt, count.countedAt) : new Map<string, number>();
+  const rows = variance(usage, expected, wasted).filter((r) => r.used !== 0 || r.expected !== 0 || r.wasted !== 0);
+  const anyWaste = rows.some((r) => r.wasted !== 0);
   const costById = new Map(count.lines.map((l) => [l.itemId, l.cost]));
   const totals = summarizeVariance(rows, costById);
   const formatById = new Map(count.lines.map((l) => [l.itemId, l.format]));
@@ -315,7 +338,7 @@ export default function CountResults({
       )}
 
       <div className="flex flex-col gap-2">
-        <ExportButtons what="inventory" build={() => inventoryReport(count, previous, items, cocktails)} />
+        <ExportButtons what="inventory" build={() => inventoryReport(count, previous, items, cocktails, '', waste)} />
         {kitchen && <ExportButtons what="bar-kitchen" label="Bar + kitchen" hint="With your Searwise kitchen count, in one file." build={barAndKitchen} />}
       </div>
 
@@ -370,7 +393,8 @@ export default function CountResults({
           <>
             <p className="text-sm text-muted">
               Since {countDate(previous.countedAt)}: what went out (last count + received − this count), next to what the
-              drinks you sold should have used. A gap is pour heavy, comps, spills, breakage or theft.
+              drinks you sold should have used and what was logged as waste. A gap is pour heavy, unlogged comps or spills,
+              breakage or theft.
             </p>
             {count.sales.length === 0 && (
               <p className="text-sm text-brass" data-testid="variance-needs-sales">
@@ -379,9 +403,10 @@ export default function CountResults({
             )}
 
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className={'grid grid-cols-1 gap-3 ' + (anyWaste ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3')}>
               <Stat label="Used" value={formatMoney(totals.usedValue)} hint="at cost" testId="variance-used" />
               <Stat label="Sales explain" value={formatMoney(totals.expectedValue)} hint="from drinks sold" testId="variance-expected" />
+              {anyWaste && <Stat label="Waste logged" value={formatMoney(totals.wastedValue)} hint="kitchen, spills, breakage…" testId="variance-waste" />}
               <Stat
                 label="Unaccounted"
                 value={formatMoney(totals.gapValue)}
@@ -399,6 +424,7 @@ export default function CountResults({
                       <th className="px-3 py-2">Bottle</th>
                       <th className="px-3 py-2 text-right">Used</th>
                       <th className="px-3 py-2 text-right">Sales explain</th>
+                      {anyWaste && <th className="px-3 py-2 text-right">Waste</th>}
                       <th className="px-3 py-2 text-right">Gap</th>
                     </tr>
                   </thead>
@@ -410,6 +436,11 @@ export default function CountResults({
                           <td className="px-3 py-2 text-cream">{r.name}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{formatUnits(Math.round(r.used * 100) / 100, fmt)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{formatUnits(Math.round(r.expected * 100) / 100, fmt)}</td>
+                          {anyWaste && (
+                            <td className="px-3 py-2 text-right tabular-nums" data-testid="variance-waste-units">
+                              {r.wasted ? formatUnits(Math.round(r.wasted * 100) / 100, fmt) : '—'}
+                            </td>
+                          )}
                           <td className={'px-3 py-2 text-right tabular-nums ' + (r.gapValue > 0.005 ? 'text-bad' : 'text-muted')} data-testid="variance-gap-value">
                             {formatMoney(r.gapValue)}
                             {r.gapPct !== null && <span className="text-xs"> ({formatPct(r.gapPct)})</span>}

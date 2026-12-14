@@ -21,6 +21,7 @@ import { summarize, type MenuLine } from './menu-check';
 import { STATUS_TEXT } from './menu-report';
 import type { PriceItem } from './price-list';
 import { priceOf } from './pass';
+import { entriesBetween, wasteAmountText, wasteBetween, wasteReasonLabel, wasteValue, type WasteEntry } from './waste';
 
 /** How a column's numbers are shown: money as $1,234.50, percents as 20.5%, units to 2 places. */
 export type ColumnKind = 'text' | 'money' | 'percent' | 'units' | 'count';
@@ -132,7 +133,13 @@ export function groupByType<T extends { category: string; type: string; name: st
 }
 
 /** The headline numbers of one count, for the bar and kitchen file (combined-report.ts). */
-export function inventoryTotals(count: InventoryCount, previous: InventoryCount | null, items: PriceItem[], cocktails: SavedCocktail[]): InventoryTotals {
+export function inventoryTotals(
+  count: InventoryCount,
+  previous: InventoryCount | null,
+  items: PriceItem[],
+  cocktails: SavedCocktail[],
+  waste: WasteEntry[] = [],
+): InventoryTotals {
   const parById = new Map(items.map((i) => [i.id, i.par ?? null]));
   const orders = orderList(count.lines, parById);
   const totals: InventoryTotals = {
@@ -147,7 +154,8 @@ export function inventoryTotals(count: InventoryCount, previous: InventoryCount 
   };
   if (previous) {
     const usage = usageBetween(previous, count);
-    const gaps = variance(usage, expectedUsage(count.sales, cocktails, items)).filter((r) => r.used !== 0 || r.expected !== 0);
+    const wasted = wasteBetween(waste, previous.countedAt, count.countedAt);
+    const gaps = variance(usage, expectedUsage(count.sales, cocktails, items), wasted).filter((r) => r.used !== 0 || r.expected !== 0 || r.wasted !== 0);
     const sums = summarizeVariance(gaps, new Map(count.lines.map((l) => [l.itemId, l.cost])));
     totals.used = round(sums.usedValue, 2);
     if (count.sales.some((s) => s.sold > 0)) {
@@ -165,6 +173,8 @@ export function inventoryReport(
   items: PriceItem[],
   cocktails: SavedCocktail[],
   venue = '',
+  /** The venue's waste log; what was logged in this count's period is taken out of the gap. */
+  waste: WasteEntry[] = [],
 ): Report {
   const value = countValue(count.lines);
   const parById = new Map(items.map((i) => [i.id, i.par ?? null]));
@@ -239,14 +249,20 @@ export function inventoryReport(
   if (previous) {
     const usage = usageBetween(previous, count);
     const expected = expectedUsage(count.sales, cocktails, items);
-    const gaps = variance(usage, expected).filter((r) => r.used !== 0 || r.expected !== 0);
+    const periodWaste = entriesBetween(waste, previous.countedAt, count.countedAt);
+    const gaps = variance(usage, expected, wasteBetween(periodWaste, previous.countedAt, count.countedAt)).filter(
+      (r) => r.used !== 0 || r.expected !== 0 || r.wasted !== 0,
+    );
+    const hasWaste = periodWaste.length > 0;
     const usageById = new Map(usage.map((u) => [u.itemId, u]));
     const costById = new Map(count.lines.map((l) => [l.itemId, l.cost]));
     const totals = summarizeVariance(gaps, costById);
     const formatById = new Map(count.lines.map((l) => [l.itemId, l.format]));
+    // Waste columns only when something was logged in the period.
+    const w = <T,>(cells: T[]): T[] => (hasWaste ? cells : []);
     sections.push({
       title: 'Usage and variance',
-      note: `Since ${longDate(previous.countedAt)}. Used = last count + received − this count. A positive gap is product that went out without a sale.`,
+      note: `Since ${longDate(previous.countedAt)}. Used = last count + received − this count. A positive gap is product that went out without a sale${hasWaste ? ' or a logged waste' : ''}.`,
       columns: [
         col('Bottle', 'text', 28),
         col('Start', 'units', 8),
@@ -254,10 +270,12 @@ export function inventoryReport(
         col('End', 'units', 8),
         col('Used', 'units', 8),
         col('Sales explain', 'units', 12),
+        ...w([col('Waste', 'units', 8)]),
         col('Gap', 'units', 8),
         col('Unit', 'text', 8),
         col('Used $', 'money', 11),
         col('Sales explain $', 'money', 14),
+        ...w([col('Waste $', 'money', 10)]),
         col('Gap $', 'money', 11),
         col('Gap %', 'percent', 8),
       ],
@@ -271,17 +289,47 @@ export function inventoryReport(
           u.end,
           g.used,
           round(g.expected),
+          ...w<ReportCell>([g.wasted]),
           g.gap,
           unitWord(formatById.get(g.itemId) ?? 'bottle'),
           round(g.used * cost, 2),
           round(g.expected * cost, 2),
+          ...w<ReportCell>([round(g.wasted * cost, 2)]),
           round(g.gapValue, 2),
           g.gapPct,
         ];
       }),
-      total: ['Total', null, null, null, null, null, null, null, round(totals.usedValue, 2), round(totals.expectedValue, 2), round(totals.gapValue, 2), null],
+      total: [
+        'Total',
+        null,
+        null,
+        null,
+        null,
+        null,
+        ...w<ReportCell>([null]),
+        null,
+        null,
+        round(totals.usedValue, 2),
+        round(totals.expectedValue, 2),
+        ...w<ReportCell>([round(totals.wastedValue, 2)]),
+        round(totals.gapValue, 2),
+        null,
+      ],
       empty: 'Nothing was used between the two counts.',
     });
+    if (hasWaste) {
+      const itemById = new Map(items.map((i) => [i.id, i]));
+      const wasteTotal = round(periodWaste.reduce((sum, e) => sum + wasteValue(e), 0), 2);
+      sections.push({
+        title: 'Waste log',
+        note: 'Logged on the Waste log between the two counts, at each bottle’s cost when logged. Taken out of the gap above.',
+        columns: [col('Date', 'text', 14), col('Bottle', 'text', 28), col('Amount', 'text', 12), col('Reason', 'text', 16), col('Note', 'text', 28), col('Cost $', 'money', 11)],
+        rows: [...periodWaste]
+          .sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))
+          .map((e) => [longDate(e.loggedAt), e.name, wasteAmountText(e.amount, itemById.get(e.itemId)), wasteReasonLabel(e.reason), e.note || null, wasteValue(e)]),
+        total: ['Total', null, null, null, null, wasteTotal],
+      });
+    }
     const cocktailById = new Map(cocktails.map((c) => [c.id, c]));
     const itemById = new Map(items.map((i) => [i.id, i]));
     const sold = count.sales.map((s) => {
@@ -304,6 +352,7 @@ export function inventoryReport(
     summary.push(
       ['Used since last count', usd(totals.usedValue)],
       ['Sales explain', usd(totals.expectedValue)],
+      ...(hasWaste ? [['Waste logged', usd(totals.wastedValue)] as [string, string]] : []),
       ['Unaccounted', `${usd(totals.gapValue)}${totals.usedValue > 0 ? ` (${pct(Math.max(0, totals.gapValue) / totals.usedValue)} of use)` : ''}`],
     );
   }

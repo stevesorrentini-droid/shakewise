@@ -242,6 +242,7 @@ export async function mockInventory(page: Page, rows: CountRow[], opts: { refuse
   // A test that cares calls mockCountDrafts afterwards, which takes over.
   await mockCountDrafts(page);
   await mockUploadHistory(page);
+  await mockWaste(page);
   await page.route(`https://${ref}.supabase.co/rest/v1/inventory_counts**`, async (route: Route) => {
     const req = route.request();
     const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
@@ -361,6 +362,43 @@ export async function mockUploadHistory(page: Page, rows: UploadRow[] = []): Pro
       row.invoice_date = invoice_date;
       row.doc_date = invoice_date ?? row.created_at.slice(0, 10);
       return route.fulfill({ json: [{ doc_date: row.doc_date, invoice_date: row.invoice_date }] });
+    }
+    if (req.method() === 'DELETE') {
+      const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
+      const at = rows.findIndex((r) => r.id === id);
+      if (at >= 0) rows.splice(at, 1);
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 204 });
+  });
+  return posted;
+}
+
+/** A waste_log row as the table returns it. */
+export type WasteRow = {
+  id: string;
+  price_item_id: string;
+  amount: number;
+  unit_cost: number;
+  reason: 'kitchen' | 'spill' | 'broken' | 'spoiled' | 'comp' | 'other';
+  note: string;
+  logged_at: string;
+  created_at: string;
+  user_id: string | null;
+};
+
+/** A tiny fake of the waste_log table: GET lists `rows`, POST logs one (also returned), DELETE ?id=eq.<id> removes one. */
+export async function mockWaste(page: Page, rows: WasteRow[] = []): Promise<Record<string, unknown>[]> {
+  const posted: Record<string, unknown>[] = [];
+  let next = 1;
+  await page.route(`https://${ref}.supabase.co/rest/v1/waste_log**`, async (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: [...rows].sort((a, b) => b.logged_at.localeCompare(a.logged_at)) });
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as Record<string, unknown>;
+      posted.push(body);
+      rows.push({ id: `waste-${next++}`, created_at: new Date().toISOString(), user_id: TEST_USER_ID, note: '', ...(body as object) } as WasteRow);
+      return route.fulfill({ status: 201, body: '' });
     }
     if (req.method() === 'DELETE') {
       const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
