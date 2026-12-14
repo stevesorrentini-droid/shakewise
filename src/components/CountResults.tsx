@@ -48,6 +48,8 @@ export interface Sellable {
   key: string;
   name: string;
   detail: string;
+  /** Its sell price (a cocktail's) or menu price (a bottle's), for what a sales report brought in. */
+  price: number | null;
 }
 
 /** What can be sold, for the sales report: cocktails with linked bottles, and each bottle on its own. */
@@ -55,8 +57,8 @@ export function sellables(cocktails: SavedCocktail[], items: PriceItem[]): Sella
   return [
     ...cocktails
       .filter((c) => !c.batch && c.rows.some((r) => r.priceItemId || r.batchId))
-      .map((c) => ({ key: `cocktail:${c.id}`, name: c.name.trim() || 'Untitled cocktail', detail: 'Cocktail' })),
-    ...items.map((i) => ({ key: `item:${i.id}`, name: i.name, detail: `${INVENTORY_CATEGORY_LABEL[i.category]} on its own` })),
+      .map((c) => ({ key: `cocktail:${c.id}`, name: c.name.trim() || 'Untitled cocktail', detail: 'Cocktail', price: parseAmount(c.sellPrice ?? '') })),
+    ...items.map((i) => ({ key: `item:${i.id}`, name: i.name, detail: `${INVENTORY_CATEGORY_LABEL[i.category]} on its own`, price: i.menu_price ?? null })),
   ];
 }
 

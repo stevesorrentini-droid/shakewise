@@ -6,10 +6,16 @@ import { importFileKind } from '@/lib/bottle-import';
 import { cleanSalesRead, soldByDrink, type Drink, type SalesReportLine } from '@/lib/sales-report';
 import { spreadsheetText } from '@/lib/spreadsheet-text';
 import { useAuth } from './AuthProvider';
+import { useVenue } from './VenueProvider';
 import { venueHeaders } from '@/lib/venues';
 import { reportLabel } from '@/lib/sales-periods';
+import { getSupabase } from '@/lib/supabase';
+import { logUpload, salesUpload } from '@/lib/upload-history';
 
-type Step = { kind: 'idle'; error?: string } | { kind: 'reading' } | { kind: 'review'; lines: SalesReportLine[]; from: string; to: string };
+type Step =
+  | { kind: 'idle'; error?: string }
+  | { kind: 'reading' }
+  | { kind: 'review'; lines: SalesReportLine[]; from: string; to: string; fileName: string };
 
 /** The dates a report covers, as yyyy-mm-dd ('' when none were printed on it). */
 export type ReportDates = { from: string; to: string };
@@ -25,12 +31,14 @@ export default function SalesUpload({
   onApply,
   applyLabel,
 }: {
-  drinks: Drink[];
+  /** With each drink's price, when known, so the Invoices & sales tab shows what the report brought in. */
+  drinks: (Drink & { price?: number | null })[];
   onApply: (sold: Record<string, number>, dates: ReportDates) => void;
   /** What the button does with the checked lines (default: fill in Drinks sold below). */
   applyLabel?: (drinks: number) => string;
 }) {
   const { session } = useAuth();
+  const venueId = useVenue().venue?.id ?? null;
   const [step, setStep] = useState<Step>({ kind: 'idle' });
   const input = useRef<HTMLInputElement>(null);
   const byKey = new Map(drinks.map((d) => [d.key, d]));
@@ -43,7 +51,7 @@ export default function SalesUpload({
     }
     setStep({ kind: 'reading' });
     const form = new FormData();
-    form.append('drinks', JSON.stringify(drinks));
+    form.append('drinks', JSON.stringify(drinks.map(({ key, name, detail }) => ({ key, name, detail }))));
     if (kind === 'xlsx' || kind === 'csv') {
       const text = await spreadsheetText(file, kind, 'That report looks empty.');
       if (typeof text !== 'string') {
@@ -63,7 +71,7 @@ export default function SalesUpload({
       const lines = cleanSalesRead({ lines: body.lines }, drinks);
       if (lines.length === 0) throw new Error('No drinks found in that report. Check it shows quantities sold, or type them in below.');
       const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
-      setStep({ kind: 'review', lines, from: day(body.from), to: day(body.to) || day(body.from) });
+      setStep({ kind: 'review', lines, from: day(body.from), to: day(body.to) || day(body.from), fileName: file.name });
       track('sales_report_read', { lines: lines.length, matched: lines.filter((l) => l.match).length, seconds: Math.round((Date.now() - started) / 1000) });
     } catch (e) {
       const offline = e instanceof TypeError;
@@ -81,7 +89,20 @@ export default function SalesUpload({
     const sold = soldByDrink(step.lines);
     onApply(sold, { from: step.from, to: step.to });
     track('sales_report_applied', { drinks: Object.keys(sold).length });
+    void fileReport(sold, step.from, step.to, step.fileName);
     setStep({ kind: 'idle' });
+  }
+
+  /** Files the report under its dates on the Invoices & sales tab. Never in the way of the count. */
+  async function fileReport(sold: Record<string, number>, from: string, to: string, fileName: string) {
+    const db = getSupabase();
+    if (!db || !venueId || Object.keys(sold).length === 0) return;
+    try {
+      await logUpload(db, venueId, salesUpload(sold, drinks, { from, to }, fileName));
+      track('sales_report_filed', { drinks: Object.keys(sold).length, dated: Boolean(to || from) });
+    } catch {
+      // Drinks sold are filled in either way; only the tab misses this one.
+    }
   }
 
   if (step.kind === 'review') {

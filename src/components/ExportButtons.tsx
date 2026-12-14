@@ -20,7 +20,7 @@ export default function ExportButtons({
   label = 'Download',
   hint,
 }: {
-  what: 'inventory' | 'menu' | 'bar-kitchen';
+  what: 'inventory' | 'menu' | 'bar-kitchen' | 'uploads';
   /** The report to write. Can wait on something (the kitchen's count, from Searwise); its error message is shown. */
   build: () => Report | Promise<Report>;
   label?: string;
@@ -82,7 +82,12 @@ export default function ExportButtons({
   }
 
   // The bar + kitchen buttons get their own names, so both rows can be on one page.
-  const ids = what === 'bar-kitchen' ? { pdf: 'export-both-pdf', xlsx: 'export-both-xlsx' } : { pdf: 'export-pdf', xlsx: 'export-xlsx' };
+  const ids =
+    what === 'bar-kitchen'
+      ? { pdf: 'export-both-pdf', xlsx: 'export-both-xlsx' }
+      : what === 'uploads'
+        ? { pdf: 'export-uploads-pdf', xlsx: 'export-uploads-xlsx' }
+        : { pdf: 'export-pdf', xlsx: 'export-xlsx' };
   const button =
     'rounded-full border border-brass px-3 py-1.5 text-sm text-brass hover:bg-brass/10 disabled:opacity-60';
 

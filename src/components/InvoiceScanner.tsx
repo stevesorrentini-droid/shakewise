@@ -16,6 +16,7 @@ import { listAccountCocktails, withoutExample, type SavedCocktail } from '@/lib/
 import { applyUpdates, priceRiseReport, type PriceAlertReport } from '@/lib/price-alerts';
 import { getSupabase } from '@/lib/supabase';
 import { recordDeliveries } from '@/lib/deliveries';
+import { invoiceUpload, logUpload } from '@/lib/upload-history';
 import { spreadsheetText } from '@/lib/spreadsheet-text';
 import { formatMoney } from '@/lib/costing';
 import {
@@ -218,6 +219,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   const [sample, setSample] = useState<Sample | null>(null);
   const matchList = sample ? sample.before : priceList.items;
   const fileInput = useRef<HTMLInputElement>(null);
+  // Lines of this invoice saved so far (a save can take two goes when a line needs fixing), for
+  // the Invoices & sales tab once the whole invoice is in.
+  const savedLines = useRef<InvoiceLine[]>([]);
 
   // Every change while checking is kept on this device (never for the sample), so nothing is lost.
   useEffect(() => {
@@ -233,6 +237,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   }, [onClose, saving]);
 
   async function read(input: { file: File } | { url: string }) {
+    savedLines.current = [];
     const form = new FormData();
     let label: string;
     if ('url' in input) {
@@ -403,6 +408,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
       }
       try {
         const saved = await priceList.save(input);
+        savedLines.current.push(line);
         if (mode === 'invoice' && line.quantity !== null && line.quantity > 0) {
           deliveries.push({ priceItemId: saved.id, units: line.quantity, vendor });
         }
@@ -417,6 +423,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     }
     const { report, cocktails } = await priceAlertsFor(before, updated);
     const { delivered, deliveryError } = await logDeliveries(deliveries);
+    if (summary.failed === 0 && mode === 'invoice' && step.kind === 'review') {
+      await logInvoice(step.invoice, step.label);
+    }
     setSaving(false);
     if (mode === 'import') track('bottle_import_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
     else track('invoice_scan_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
@@ -442,6 +451,21 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
         delivered: 0,
         deliveryError: `Couldn't log these deliveries for Inventory (${e instanceof Error ? e.message : 'try again'}). Type them in when you count.`,
       };
+    }
+  }
+
+  /** Files the whole invoice under its date on the Invoices & sales tab. A failure never undoes the save. */
+  async function logInvoice(invoice: InvoiceRead, label: string) {
+    const db = getSupabase();
+    const lines = savedLines.current;
+    savedLines.current = [];
+    if (lines.length === 0 || !db || !venueId || plan === 'free') return;
+    try {
+      const record = invoiceUpload(invoice, lines, label);
+      await logUpload(db, venueId, record);
+      track('invoice_filed', { lines: record.lines.length });
+    } catch {
+      // The prices and deliveries are saved; only the tab misses this one.
     }
   }
 

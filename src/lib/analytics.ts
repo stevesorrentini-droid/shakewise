@@ -33,9 +33,9 @@ type Events = {
   menu_report_requested: { signed_in: boolean; lines: number };
   inventory_opened: { plan: string };
   /** An export file was made. */
-  export_downloaded: { what: 'inventory' | 'menu' | 'bar-kitchen'; format: 'pdf' | 'xlsx' };
+  export_downloaded: { what: 'inventory' | 'menu' | 'bar-kitchen' | 'uploads'; format: 'pdf' | 'xlsx' };
   /** Someone tried a Pro feature they don't have yet. */
-  export_locked: { what: 'inventory' | 'menu' | 'bar-kitchen'; reason: 'signed_out' | 'not_pro' };
+  export_locked: { what: 'inventory' | 'menu' | 'bar-kitchen' | 'uploads'; reason: 'signed_out' | 'not_pro' };
   pro_feature_upgrade: { from: string };
   inventory_count_started: { items: number; resumed: boolean; invoiced?: number };
   /** A scanned invoice's quantities were logged for the next count. */
@@ -48,6 +48,12 @@ type Events = {
   compare_changed: { grain: string; category: string };
   sales_report_placed: { matched: boolean; latest: boolean; drinks: number };
   sales_report_moved: { drinks: number };
+  /** An invoice or sales report was filed on the Invoices & sales tab. */
+  invoice_filed: { lines: number };
+  sales_report_filed: { drinks: number; dated: boolean };
+  uploads_opened: { uploads: number };
+  uploads_view_changed: { grain: string; show: string };
+  upload_deleted: { kind: string };
   inventory_count_imported: { lines: number; matched: number; kind: string };
   menu_report_sent: { lines: number; queued: boolean };
   add_bottle_opened: { from_tab: string };

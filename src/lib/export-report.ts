@@ -20,6 +20,7 @@ import {
 import { summarize, type MenuLine } from './menu-check';
 import { STATUS_TEXT } from './menu-report';
 import type { PriceItem } from './price-list';
+import { priceOf } from './pass';
 
 /** How a column's numbers are shown: money as $1,234.50, percents as 20.5%, units to 2 places. */
 export type ColumnKind = 'text' | 'money' | 'percent' | 'units' | 'count';
@@ -38,9 +39,15 @@ export interface ReportHeading {
   heading: string;
 }
 
-export type ReportRow = ReportCell[] | ReportHeading;
+/** A bold row that closes a group, e.g. "Spirits · Bourbon total" with the group's $. */
+export interface ReportSubtotal {
+  subtotal: ReportCell[];
+}
 
-export const isHeading = (row: ReportRow): row is ReportHeading => !Array.isArray(row);
+export type ReportRow = ReportCell[] | ReportHeading | ReportSubtotal;
+
+export const isHeading = (row: ReportRow): row is ReportHeading => !Array.isArray(row) && 'heading' in row;
+export const isSubtotal = (row: ReportRow): row is ReportSubtotal => !Array.isArray(row) && 'subtotal' in row;
 
 export interface ReportSection {
   /** Also the Excel sheet name (31 characters at most). */
@@ -199,6 +206,8 @@ export function inventoryReport(
           parById.get(l.itemId) ?? null,
           l.received || null,
         ]),
+        // Each group's own $ total, so a page of bourbons ends with what they're worth.
+        { subtotal: [`${heading} total`, null, null, null, null, null, null, null, null, round(lines.reduce((sum, l) => sum + onHand(l) * l.cost, 0), 2), null, null] },
       ]),
       total: ['Total', null, null, null, null, null, null, null, null, round(value.total, 2), null, null],
       empty: 'Nothing was counted.',
@@ -247,22 +256,51 @@ export function inventoryReport(
         col('Sales explain', 'units', 12),
         col('Gap', 'units', 8),
         col('Unit', 'text', 8),
+        col('Used $', 'money', 11),
+        col('Sales explain $', 'money', 14),
         col('Gap $', 'money', 11),
         col('Gap %', 'percent', 8),
       ],
       rows: gaps.map((g) => {
         const u = usageById.get(g.itemId)!;
-        return [g.name, u.start, u.received, u.end, g.used, round(g.expected), g.gap, unitWord(formatById.get(g.itemId) ?? 'bottle'), round(g.gapValue, 2), g.gapPct];
+        const cost = costById.get(g.itemId) ?? 0;
+        return [
+          g.name,
+          u.start,
+          u.received,
+          u.end,
+          g.used,
+          round(g.expected),
+          g.gap,
+          unitWord(formatById.get(g.itemId) ?? 'bottle'),
+          round(g.used * cost, 2),
+          round(g.expected * cost, 2),
+          round(g.gapValue, 2),
+          g.gapPct,
+        ];
       }),
-      total: ['Total', null, null, null, null, null, null, null, round(totals.gapValue, 2), null],
+      total: ['Total', null, null, null, null, null, null, null, round(totals.usedValue, 2), round(totals.expectedValue, 2), round(totals.gapValue, 2), null],
       empty: 'Nothing was used between the two counts.',
     });
+    const cocktailById = new Map(cocktails.map((c) => [c.id, c]));
+    const itemById = new Map(items.map((i) => [i.id, i]));
+    const sold = count.sales.map((s) => {
+      const price = priceOf(s.key, cocktailById, itemById);
+      return { ...s, price, value: price === null ? null : round(s.sold * price, 2) };
+    });
+    const salesValue = sold.reduce((sum, s) => sum + (s.value ?? 0), 0);
     sections.push({
       title: 'Drinks sold',
-      note: count.sales.length ? undefined : 'No drinks sold entered, so all use shows as a gap.',
-      columns: [col('Drink', 'text', 30), col('Sold', 'count', 8)],
-      rows: count.sales.map((s) => [s.name, s.sold]),
+      note: count.sales.length
+        ? sold.some((s) => s.price === null)
+          ? 'Drinks with no sell or menu price show no $ (add one on Menu check-up).'
+          : undefined
+        : 'No drinks sold entered, so all use shows as a gap.',
+      columns: [col('Drink', 'text', 30), col('Sold', 'count', 8), col('Price each', 'money', 11), col('Sales $', 'money', 12)],
+      rows: sold.map((s) => [s.name, s.sold, s.price, s.value]),
+      total: sold.length ? ['Total', sold.reduce((sum, s) => sum + s.sold, 0), null, round(salesValue, 2)] : undefined,
     });
+    if (salesValue > 0) summary.push(['Sales', usd(salesValue)]);
     summary.push(
       ['Used since last count', usd(totals.usedValue)],
       ['Sales explain', usd(totals.expectedValue)],
@@ -323,6 +361,7 @@ export function menuReport(lines: MenuLine[], today = new Date(), venue = ''): R
           l.status === 'over' || l.status === 'no_price' ? l.suggested : null,
           l.status === 'over' ? (l.gain ?? null) : null,
         ]),
+        total: lines.length ? ['Total', `${lines.length} drinks`, null, null, null, null, null, `${s.over} over target`, null, round(s.gainPerRound, 2)] : undefined,
         empty: 'Nothing on the menu yet.',
       },
     ],

@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) and counts in progress (021_count_drafts.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -53,6 +53,8 @@ insert into auth.users values
 \ir ../019_team_access.sql
 \ir ../021_count_drafts.sql
 \ir ../021_count_drafts.sql
+\ir ../023_upload_history.sql
+\ir ../023_upload_history.sql
 
 -- Results, and a way to check "this is refused" without stopping the script.
 create table public.results (n serial, name text, ok boolean);
@@ -217,6 +219,50 @@ select public.as_user(3);
 delete from public.count_drafts where venue_id = '11111111-1111-4111-8111-111111111111';
 insert into public.results (name, ok) values ('saved or discarded, it is gone', (select count(*) from public.count_drafts) = 0);
 reset role;
+
+-- 6c. Invoices & sales (023_upload_history.sql): the whole team sees the venue's invoices and sales
+-- reports; anyone who may count files one as themselves; a manager or its sender removes it.
+set role authenticated;
+select public.as_user(3);
+insert into public.upload_history (venue_id, kind, doc_date, date_from, total, quantity, lines)
+  values ('11111111-1111-4111-8111-111111111111', 'sales', '2026-11-30', '2026-11-15', 840, 70, '[{"name": "Old Fashioned", "quantity": 60, "price": 14, "amount": 840}]');
+insert into public.results (name, ok) values
+  ('staff files a sales report as themselves', (select user_id = '00000000-0000-0000-0000-000000000003' from public.upload_history where kind = 'sales')),
+  ('staff cannot file one as someone else', public.refused($$insert into public.upload_history (user_id, venue_id, kind, doc_date) values ('00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', 'invoice', '2026-11-30')$$)),
+  ('only invoice or sales', public.refused($$insert into public.upload_history (venue_id, kind, doc_date) values ('11111111-1111-4111-8111-111111111111', 'receipt', '2026-11-30')$$)),
+  ('a report cannot start after it ends', public.refused($$insert into public.upload_history (venue_id, kind, doc_date, date_from) values ('11111111-1111-4111-8111-111111111111', 'sales', '2026-11-01', '2026-11-30')$$)),
+  ('lines must be a list', public.refused($$insert into public.upload_history (venue_id, kind, doc_date, lines) values ('11111111-1111-4111-8111-111111111111', 'invoice', '2026-11-30', '{}')$$)),
+  ('nobody edits a filed one', public.refused($$update public.upload_history set total = 1$$));
+select public.as_user(2);
+insert into public.upload_history (venue_id, kind, doc_date, vendor, total, quantity, lines)
+  values ('11111111-1111-4111-8111-111111111111', 'invoice', '2026-11-28', 'Southern Glazer''s', 333, 12, '[{"name": "Buffalo Trace", "quantity": 12, "price": 27.75, "amount": 333}]');
+select public.as_user(1);
+insert into public.results (name, ok) values
+  ('owner sees the team''s invoices and sales reports', (select count(*) from public.upload_history) = 2);
+select public.as_user(4);
+insert into public.results (name, ok) values
+  ('outsider sees none', (select count(*) from public.upload_history) = 0),
+  ('outsider cannot file into Main Bar', public.refused($$insert into public.upload_history (venue_id, kind, doc_date) values ('11111111-1111-4111-8111-111111111111', 'invoice', '2026-11-30')$$));
+delete from public.upload_history;
+select public.as_user(3);
+insert into public.results (name, ok) values ('outsider removed nothing', (select count(*) from public.upload_history) = 2);
+-- Staff can't remove the manager's invoice (it stays), only their own report.
+delete from public.upload_history where kind = 'invoice';
+insert into public.results (name, ok) values ('staff cannot remove a teammate''s invoice', (select count(*) from public.upload_history where kind = 'invoice') = 1);
+delete from public.upload_history where kind = 'sales';
+insert into public.results (name, ok) values ('staff removes their own report', (select count(*) from public.upload_history where kind = 'sales') = 0);
+select public.as_user(2);
+delete from public.upload_history;
+insert into public.results (name, ok) values ('a manager removes any', (select count(*) from public.upload_history) = 0);
+-- Once counting is Pro, a free venue files nothing (the app skips it; the database refuses it too).
+reset role;
+update public.app_settings set inventory_requires_pro = true;
+set role authenticated;
+select public.as_user(3);
+insert into public.results (name, ok) values
+  ('free venue with Pro on: nothing filed', public.refused($$insert into public.upload_history (venue_id, kind, doc_date) values ('11111111-1111-4111-8111-111111111111', 'invoice', '2026-11-30')$$));
+reset role;
+update public.app_settings set inventory_requires_pro = false;
 
 -- 7. Pro belongs to the venue. With counting locked to Pro, a paid Main Bar lets its Staff count;
 -- the staff member's own venue stays free.

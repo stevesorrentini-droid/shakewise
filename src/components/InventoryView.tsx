@@ -29,6 +29,7 @@ import { useCocktailStore } from './useCocktailStore';
 import { usePlanInfo } from './usePlan';
 import { usePriceList } from './usePriceList';
 import { useCanEdit, useVenue } from './VenueProvider';
+import UploadsHistory from './UploadsHistory';
 import { firstOwnedVenueId } from '@/lib/venues';
 
 const WHAT_IT_DOES = [
@@ -167,8 +168,42 @@ type Mode = { kind: 'home' } | { kind: 'counting' } | { kind: 'view'; id: string
 /** The open venue's counts. A count in progress is kept per venue. */
 function VenueWorkspace({ userId, openSales }: { userId: string; openSales: number }) {
   const venueId = useVenue().venue?.id;
+  const [tab, setTab] = useState<'counts' | 'uploads'>('counts');
+  // "Upload sales report" from elsewhere opens the counts, where the report goes.
+  const [seenSales, setSeenSales] = useState(openSales);
+  if (openSales !== seenSales) {
+    setSeenSales(openSales);
+    setTab('counts');
+  }
   if (!venueId) return <p className="text-sm text-muted">Loading your venue…</p>;
-  return <Workspace key={venueId} userId={userId} venueId={venueId} openSales={openSales} />;
+  const tabs = [
+    ['counts', 'Counts'],
+    ['uploads', 'Invoices & sales'],
+  ] as const;
+  return (
+    <div className="flex flex-col gap-6">
+      <nav className="flex gap-6 border-b border-line" role="tablist" aria-label="Inventory">
+        {tabs.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={'-mb-px border-b-2 pb-2 text-sm ' + (tab === key ? 'border-brass text-cream' : 'border-transparent text-muted hover:text-cream')}
+            onClick={() => setTab(key)}
+            data-testid={`inventory-tab-${key}`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {/* The counts stay mounted, so a count in progress is just as it was when you come back. */}
+      <div hidden={tab !== 'counts'}>
+        <Workspace key={venueId} userId={userId} venueId={venueId} openSales={openSales} />
+      </div>
+      {tab === 'uploads' && <UploadsHistory key={venueId} userId={userId} venueId={venueId} />}
+    </div>
+  );
 }
 
 function Workspace({ userId, venueId, openSales }: { userId: string; venueId: string; openSales: number }) {

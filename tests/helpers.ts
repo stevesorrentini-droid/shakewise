@@ -208,6 +208,8 @@ export type DeliveryRow = { price_item_id: string; units: number; vendor: string
  */
 export async function mockDeliveries(page: Page, rows: DeliveryRow[], opts: { refuse?: boolean } = {}) {
   const queries: string[] = [];
+  // A saved invoice is also filed on the Invoices & sales tab: keep that off the real database too.
+  await mockUploadHistory(page);
   await page.route(`https://${ref}.supabase.co/rest/v1/deliveries**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'GET') {
@@ -239,6 +241,7 @@ export async function mockInventory(page: Page, rows: CountRow[], opts: { refuse
   // A count in progress autosaves to the account: an empty fake keeps every test off the real database.
   // A test that cares calls mockCountDrafts afterwards, which takes over.
   await mockCountDrafts(page);
+  await mockUploadHistory(page);
   await page.route(`https://${ref}.supabase.co/rest/v1/inventory_counts**`, async (route: Route) => {
     const req = route.request();
     const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
@@ -312,4 +315,46 @@ export async function mockCountDrafts(page: Page, start: Record<string, unknown>
     return route.fulfill({ status: 204 });
   });
   return calls;
+}
+
+/** An invoice or sales report as the upload_history table returns it. */
+export type UploadRow = {
+  id: string;
+  kind: 'invoice' | 'sales';
+  doc_date: string;
+  date_from: string | null;
+  vendor: string;
+  file_name: string;
+  total: number;
+  quantity: number;
+  lines: { name: string; quantity: number; price: number | null; amount: number | null }[];
+  created_at: string;
+  user_id: string | null;
+};
+
+/**
+ * A tiny fake of the upload_history table (Invoices & sales): GET lists `rows`, POST files one
+ * (kept in `rows` and in the returned list), DELETE ?id=eq.<id> removes one.
+ */
+export async function mockUploadHistory(page: Page, rows: UploadRow[] = []): Promise<Record<string, unknown>[]> {
+  const posted: Record<string, unknown>[] = [];
+  let next = 1;
+  await page.route(`https://${ref}.supabase.co/rest/v1/upload_history**`, async (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: [...rows].sort((a, b) => b.doc_date.localeCompare(a.doc_date)) });
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as Record<string, unknown>;
+      posted.push(body);
+      rows.push({ id: `upload-${next++}`, created_at: new Date().toISOString(), user_id: TEST_USER_ID, date_from: null, vendor: '', file_name: '', ...(body as object) } as UploadRow);
+      return route.fulfill({ status: 201, body: '' });
+    }
+    if (req.method() === 'DELETE') {
+      const id = new URL(req.url()).searchParams.get('id')?.replace('eq.', '');
+      const at = rows.findIndex((r) => r.id === id);
+      if (at >= 0) rows.splice(at, 1);
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 204 });
+  });
+  return posted;
 }

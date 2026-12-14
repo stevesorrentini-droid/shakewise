@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import readExcelFile from 'read-excel-file/node';
-import { groupByType, inventoryReport, menuReport } from '../../src/lib/export-report';
+import { col, groupByType, inventoryReport, menuReport } from '../../src/lib/export-report';
 import { pdfCell, pdfText, sheetName, toExcel, toPdfBytes } from '../../src/lib/export-files';
 import { lineFor, type InventoryCount } from '../../src/lib/inventory';
 import { finish } from '../../src/lib/menu-check';
@@ -38,8 +38,57 @@ test.describe('Inventory export', () => {
     expect(order.rows).toEqual([['Buffalo Trace', 1.4, 3, 2, 'bottles', 54]]);
     const gaps = r.sections[3];
     // Buffalo Trace: 3 + 1 − 1.4 = 2.6 used, 25 × 1.5 oz explains 1.4787 → gap 1.1213 × $27
-    expect(gaps.rows[0]).toEqual(['Buffalo Trace', 3, 1, 1.4, 2.6, 1.4787, 1.1213, 'bottle', 30.28, expect.closeTo(0.7583, 3)]);
+    // Each line also has its $: used 2.6 × $27 = $70.20, sales explain 1.4787 × $27 = $39.92.
+    expect(gaps.rows[0]).toEqual(['Buffalo Trace', 3, 1, 1.4, 2.6, 1.4787, 1.1213, 'bottle', 70.2, 39.92, 30.28, expect.closeTo(0.7583, 3)]);
+    expect(gaps.total?.[0]).toBe('Total');
+    expect(typeof gaps.total?.[8]).toBe('number'); // Used $ total
+    expect(typeof gaps.total?.[9]).toBe('number'); // Sales explain $ total
     expect((gaps.rows[1] as unknown[]).slice(0, 5)).toEqual(['Miller Lite', 3, 0, 2.25, 0.75]);
+  });
+
+  test('drinks sold carry their $: sold × menu price, with a total', () => {
+    const priced = [item({ par: 3, menu_price: 12 }), items[1]];
+    const r = inventoryReport(now, before, priced, []);
+    const sold = r.sections.find((x) => x.title === 'Drinks sold')!;
+    expect(sold.rows).toEqual([['Buffalo Trace', 25, 12, 300]]);
+    expect(sold.total).toEqual(['Total', 25, null, 300]);
+    expect(r.summary).toContainEqual(['Sales', '$300.00']);
+    // With no menu price the $ is left blank and the note says why.
+    const unpriced = inventoryReport(now, before, items, []).sections.find((x) => x.title === 'Drinks sold')!;
+    expect(unpriced.rows).toEqual([['Buffalo Trace', 25, null, null]]);
+    expect(unpriced.note).toContain('no sell or menu price');
+  });
+
+  test('a long count PDF: every page adds up on its own (page total + running total), the last page has the total', () => {
+    const many: PriceItem[] = Array.from({ length: 90 }, (_, i) => item({ id: `b${i}`, name: `Bottle ${String(i).padStart(2, '0')}`, type: `Type ${i % 3}`, cost: 10 }));
+    const c: InventoryCount = { id: 'c', countedAt: '2026-12-01T17:00:00.000Z', note: '', sales: [], lines: many.map((i) => ({ ...lineFor(i), full: 1 })) };
+    const pdf = pdfString(toPdfBytes(inventoryReport(c, null, many, [])));
+    const pageTotals = pdf.match(/\(Page total\)/g) ?? [];
+    expect(pageTotals.length).toBeGreaterThan(1);
+    expect(pdf).toContain('(Running total)');
+    expect(pdf).toContain('($900.00)'); // 90 bottles × $10 on the last page's Total
+    // One table on its own: the last page's foot is the Total (the whole report's), not a running total.
+    const one = pdfString(
+      toPdfBytes({
+        title: 'T',
+        subtitle: '',
+        fileName: 't',
+        summary: [],
+        sections: [
+          {
+            title: 'Lines',
+            columns: [col('Item', 'text'), col('Each', 'money'), col('Total $', 'money')],
+            rows: Array.from({ length: 80 }, (_, i) => [`Item ${i}`, 7, 10]),
+            total: ['Total', null, 800],
+          },
+        ],
+      }),
+    );
+    expect(one.lastIndexOf('(Total)')).toBeGreaterThan(one.lastIndexOf('(Running total)'));
+    expect(one).toContain('($800.00)');
+    expect(one).not.toContain('($560.00)'); // "Each" is a price, never added up
+    // A short count fits one page: just the Total, no page totals.
+    expect(pdfString(toPdfBytes(inventoryReport(now, before, items, [])))).not.toContain('Page total');
   });
 
   test('a first count has no usage or variance sections', () => {
@@ -60,9 +109,12 @@ test.describe('Inventory export', () => {
     // Each type gets a heading row, then its bottles.
     expect(countSheet[1][0]).toBe('Spirits · Bourbon');
     expect(countSheet[2]).toEqual(['Buffalo Trace', 'Spirits', 'Bourbon', '750 ml', 1, 0.4, 1.4, 'bottle', 27, 37.8, 3, 1]);
-    expect(countSheet[3][0]).toBe('Beer · Lager');
-    expect(countSheet[4]).toEqual(['Miller Lite', 'Beer', 'Lager', '24 × 355 ml', 2, 6, 2.25, 'case', 28, 63, null, null]);
-    expect(countSheet[5]).toEqual(['Total', null, null, null, null, null, null, null, null, 100.8, null, null]);
+    // …and ends with its own $ total.
+    expect(countSheet[3]).toEqual(['Spirits · Bourbon total', null, null, null, null, null, null, null, null, 37.8, null, null]);
+    expect(countSheet[4][0]).toBe('Beer · Lager');
+    expect(countSheet[5]).toEqual(['Miller Lite', 'Beer', 'Lager', '24 × 355 ml', 2, 6, 2.25, 'case', 28, 63, null, null]);
+    expect(countSheet[6]).toEqual(['Beer · Lager total', null, null, null, null, null, null, null, null, 63, null, null]);
+    expect(countSheet[7]).toEqual(['Total', null, null, null, null, null, null, null, null, 100.8, null, null]);
 
     const variance = book[4].data;
     expect(String(variance[0][0])).toContain('Since Tue, Nov 24, 2026');
@@ -113,12 +165,12 @@ test.describe('The count, grouped by type', () => {
     const rows = (await sheets(await toExcel(report)))[1].data.map((r) => r[0]);
     expect(rows).toEqual([
       'Bottle',
-      'Spirits · Amaro', 'Campari',
-      'Spirits · Bourbon', 'angel’s envy', 'Buffalo Trace', 'Woodford Reserve',
-      'Spirits · Vodka', 'Absolut', 'Tito’s',
-      'Spirits · No type', 'Mystery bottle',
-      'Wine · Red', 'Meiomi',
-      'Beer · Lager', 'Modelo',
+      'Spirits · Amaro', 'Campari', 'Spirits · Amaro total',
+      'Spirits · Bourbon', 'angel’s envy', 'Buffalo Trace', 'Woodford Reserve', 'Spirits · Bourbon total',
+      'Spirits · Vodka', 'Absolut', 'Tito’s', 'Spirits · Vodka total',
+      'Spirits · No type', 'Mystery bottle', 'Spirits · No type total',
+      'Wine · Red', 'Meiomi', 'Wine · Red total',
+      'Beer · Lager', 'Modelo', 'Beer · Lager total',
       'Total',
     ]);
     const pdf = pdfString(toPdfBytes(report));
@@ -138,6 +190,8 @@ test.describe('Menu export', () => {
     expect(r.summary).toContainEqual(['Over target', '1 of 1 priced']);
     expect(r.sections[0].rows[0]).toEqual(['Old Fashioned', 'Cocktail', 'Bourbon, bitters', 2.84, 14, expect.closeTo(0.2029, 3), 0.2, 'Over target', 14.25, 0.25]);
     expect(r.sections[0].rows[1]).toEqual(['Lager', 'Beer', '16 oz pour', 1.23, null, null, 0.2, 'Needs a menu price', 6.25, null]);
+    // The total row adds up what repricing gains per round.
+    expect(r.sections[0].total).toEqual(['Total', '2 drinks', null, null, null, null, null, '1 over target', null, 0.25]);
   });
 
   test('Excel and PDF both carry it', async () => {
