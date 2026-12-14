@@ -3,7 +3,7 @@
  * period with its own $ subtotal), then every invoice line with its line total. Pure functions.
  */
 import { col, longDate, round, usd, type Report, type ReportRow } from './export-report';
-import { groupUploads, HISTORY_GRAINS, uploadDates, type HistoryGrain, type UploadRecord } from './upload-history';
+import { groupUploads, HISTORY_GRAINS, uploadDates, uploadName, type HistoryGrain, type UploadRecord } from './upload-history';
 
 export function uploadsReport(uploads: UploadRecord[], grain: HistoryGrain, today = new Date(), venue = ''): Report {
   const buckets = groupUploads(uploads, grain);
@@ -19,14 +19,14 @@ export function uploadsReport(uploads: UploadRecord[], grain: HistoryGrain, toda
     .filter((b) => b.invoices.length)
     .flatMap((b): ReportRow[] => [
       { heading: b.label },
-      ...b.invoices.map((u) => [uploadDates(u), u.vendor || null, u.fileName || null, u.lines.length, round(u.quantity, 2), u.total]),
+      ...b.invoices.map((u) => [uploadDates(u), uploadName(u), u.fileName || null, u.lines.length, round(u.quantity, 2), u.total]),
       { subtotal: [`${b.label} total`, null, null, b.invoices.reduce((s, u) => s + u.lines.length, 0), round(b.invoices.reduce((s, u) => s + u.quantity, 0), 2), b.spent] },
     ]);
   const salesRows: ReportRow[] = buckets
     .filter((b) => b.sales.length)
     .flatMap((b): ReportRow[] => [
       { heading: b.label },
-      ...b.sales.map((u) => [uploadDates(u), u.fileName || null, u.lines.length, round(u.quantity, 2), u.total]),
+      ...b.sales.map((u) => [uploadDates(u), u.source === 'count' ? 'Drinks sold on a count' : u.fileName || null, u.lines.length, round(u.quantity, 2), u.total]),
       { subtotal: [`${b.label} total`, null, b.sales.reduce((s, u) => s + u.lines.length, 0), round(b.sales.reduce((s, u) => s + u.quantity, 0), 2), b.sold] },
     ]);
   const lineRows: ReportRow[] = [...invoices]

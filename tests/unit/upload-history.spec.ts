@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import readExcelFile from 'read-excel-file/node';
-import { groupUploads, historyBucket, historyLabel, invoiceDay, invoiceUpload, salesUpload, uploadDates, type UploadRecord } from '../../src/lib/upload-history';
+import { groupUploads, historyBucket, historyLabel, invoiceDay, invoiceUpload, salesUpload, uploadDates, uploadName, type UploadRecord } from '../../src/lib/upload-history';
 import { uploadsReport } from '../../src/lib/uploads-report';
 import { toExcel, toPdfBytes } from '../../src/lib/export-files';
 
@@ -84,6 +84,7 @@ const rec = (o: Partial<UploadRecord>): UploadRecord => ({
   lines: [{ name: 'Bottle', quantity: 1, price: 100, amount: 100 }],
   createdAt: '2026-12-01T00:00:00Z',
   userId: null,
+  source: 'upload',
   ...o,
 });
 
@@ -116,6 +117,14 @@ test.describe('Weekly, monthly, quarterly, yearly', () => {
     expect(groupUploads(uploads, 'year').map((b) => b.key)).toEqual(['2026']);
     // Weeks sort by their Monday, across months.
     expect(groupUploads(uploads, 'week').map((b) => b.key)).toEqual(['W2026-11-30', 'W2026-11-16', 'W2026-11-02', 'W2026-10-05']);
+  });
+
+  test('names: the vendor, a sales report, or what an earlier one was read from', () => {
+    expect(uploadName({ kind: 'invoice', vendor: 'RNDC', source: 'upload' })).toBe('RNDC');
+    expect(uploadName({ kind: 'invoice', vendor: '', source: 'upload' })).toBe('Invoice');
+    expect(uploadName({ kind: 'invoice', vendor: '', source: 'deliveries' })).toBe('Delivery');
+    expect(uploadName({ kind: 'sales', vendor: '', source: 'upload' })).toBe('Sales report');
+    expect(uploadName({ kind: 'sales', vendor: '', source: 'count' })).toBe('Drinks sold on a count');
   });
 
   test('dates as shown', () => {

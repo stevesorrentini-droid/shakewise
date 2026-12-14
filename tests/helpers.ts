@@ -330,6 +330,8 @@ export type UploadRow = {
   lines: { name: string; quantity: number; price: number | null; amount: number | null }[];
   created_at: string;
   user_id: string | null;
+  /** Set on ones read back from before the tab existed: deliveries:… or count:… */
+  source_key?: string | null;
 };
 
 /**

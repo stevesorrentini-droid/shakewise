@@ -113,6 +113,23 @@ test.describe('Invoices & sales', () => {
     expect(lines.at(-1)).toEqual(['Total', null, null, null, null, 350]);
   });
 
+  test('earlier invoices and sales, from before the tab, are there and say where they came from', async ({ page }) => {
+    const rows = [
+      upload({ doc_date: '2026-12-09', vendor: 'Southern Glazer’s', source_key: 'deliveries:v:1765300000', total: 166.5 }),
+      upload({ kind: 'sales', doc_date: '2026-12-02', date_from: '2026-11-25', vendor: '', source_key: 'count:abc', total: 320, lines: [{ name: 'Buffalo Trace', quantity: 20, price: 9, amount: 180 }] }),
+    ];
+    await signIn(page);
+    await mockUploadHistory(page, rows);
+    await openApp(page);
+    await openTab(page);
+    await expect(page.getByTestId('uploads-doc-name')).toHaveText(['Southern Glazer’s', 'Drinks sold on a count']);
+    await expect(page.getByTestId('uploads-doc').first()).toContainText('from before this tab');
+    const sold = page.getByTestId('uploads-doc').filter({ hasText: 'Drinks sold on a count' });
+    await sold.getByTestId('uploads-doc-toggle').click();
+    await expect(sold.getByTestId('uploads-earlier-note')).toContainText('the drinks sold on your count');
+    await expect(sold.getByTestId('uploads-doc-total')).toHaveText('$320.00');
+  });
+
   test('removing one takes it off the list only', async ({ page }) => {
     const rows = [upload({ vendor: 'RNDC' }), upload({ vendor: 'Breakthru', doc_date: '2026-11-20' })];
     await signIn(page);

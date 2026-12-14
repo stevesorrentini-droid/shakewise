@@ -40,9 +40,14 @@ export interface UploadRecord {
   lines: UploadLine[];
   createdAt: string;
   userId: string | null;
+  /**
+   * Where it came from: filed when it was uploaded, or read back from before the tab existed
+   * (an invoice from the deliveries it logged, a sales report from the count it went on; priced now).
+   */
+  source: 'upload' | 'deliveries' | 'count';
 }
 
-export type NewUpload = Omit<UploadRecord, 'id' | 'createdAt' | 'userId'>;
+export type NewUpload = Omit<UploadRecord, 'id' | 'createdAt' | 'userId' | 'source'>;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -201,6 +206,19 @@ export function uploadDates(u: Pick<UploadRecord, 'docDate' | 'dateFrom'>): stri
 
 // ---------- Database ----------
 
+function sourceOf(key: unknown): UploadRecord['source'] {
+  if (typeof key !== 'string') return 'upload';
+  if (key.startsWith('deliveries:')) return 'deliveries';
+  if (key.startsWith('count:')) return 'count';
+  return 'upload';
+}
+
+/** The name shown for one: the vendor, "Sales report", or what an earlier one was read from. */
+export function uploadName(u: Pick<UploadRecord, 'kind' | 'vendor' | 'source'>): string {
+  if (u.kind === 'invoice') return u.vendor || (u.source === 'deliveries' ? 'Delivery' : 'Invoice');
+  return u.source === 'count' ? 'Drinks sold on a count' : 'Sales report';
+}
+
 function fromRow(r: Record<string, unknown>): UploadRecord {
   const lines = Array.isArray(r.lines) ? (r.lines as Record<string, unknown>[]) : [];
   const num = (v: unknown) => (typeof v === 'number' ? v : v === null || v === undefined || v === '' ? null : Number(v));
@@ -216,13 +234,14 @@ function fromRow(r: Record<string, unknown>): UploadRecord {
     lines: lines.map((l) => ({ name: String(l.name ?? ''), quantity: Number(l.quantity) || 0, price: num(l.price), amount: num(l.amount) })),
     createdAt: String(r.created_at),
     userId: r.user_id ? String(r.user_id) : null,
+    source: sourceOf(r.source_key),
   };
 }
 
 export async function listUploads(db: SupabaseClient, venueId: string): Promise<UploadRecord[]> {
   const { data, error } = await db
     .from('upload_history')
-    .select('id, kind, doc_date, date_from, vendor, file_name, total, quantity, lines, created_at, user_id')
+    .select('id, kind, doc_date, date_from, vendor, file_name, total, quantity, lines, created_at, user_id, source_key')
     .eq('venue_id', venueId)
     .order('doc_date', { ascending: false })
     .limit(2000);

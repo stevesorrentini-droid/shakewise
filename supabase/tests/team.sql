@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -263,6 +263,43 @@ insert into public.results (name, ok) values
   ('free venue with Pro on: nothing filed', public.refused($$insert into public.upload_history (venue_id, kind, doc_date) values ('11111111-1111-4111-8111-111111111111', 'invoice', '2026-11-30')$$));
 reset role;
 update public.app_settings set inventory_requires_pro = false;
+
+-- 6d. Earlier invoices and sales (024_upload_history_backfill.sql): read from deliveries and counts,
+-- once each, and never past the first one the app filed itself.
+reset role;
+update public.price_items set menu_price = 9, cost = 27.75 where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+update public.cocktails set sell_price = 14 where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+insert into public.deliveries (user_id, venue_id, price_item_id, units, vendor, created_at, received_at) values
+  ('00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 6, 'RNDC', '2026-12-01 15:00:00+00', '2026-12-01 15:00:00+00'),
+  ('00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2, 'Breakthru', '2026-12-05 03:00:00+00', '2026-12-05 03:00:00+00');
+update public.inventory_counts set counted_at = '2026-11-15 17:00:00+00', sales = '[]' where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+insert into public.inventory_counts (id, user_id, venue_id, counted_at, lines, sales) values
+  ('abababab-abab-4bab-8bab-abababababab', '00000000-0000-0000-0000-000000000003', '11111111-1111-4111-8111-111111111111', '2026-11-30 17:00:00+00', '[]',
+   '[{"key": "item:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "name": "Buffalo Trace", "sold": 20}, {"key": "cocktail:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "name": "Old Fashioned", "sold": 10}, {"key": "item:gone", "name": "Gone", "sold": 3}, {"key": "item:x", "name": "Zero", "sold": 0}]');
+\ir ../024_upload_history_backfill.sql
+\ir ../024_upload_history_backfill.sql
+insert into public.results (name, ok) values
+  ('earlier invoices: one per delivery batch, each once', (select count(*) from public.upload_history where kind = 'invoice') = 2),
+  ('an earlier invoice: vendor, day (Eastern), lines priced at cost now', (select vendor = 'RNDC' and doc_date = '2026-12-01' and total = 166.5 and quantity = 6 and lines->0->>'name' = 'Buffalo Trace' from public.upload_history where kind = 'invoice' and vendor = 'RNDC')),
+  ('late-night delivery files under the Eastern day', (select doc_date = '2026-12-04' from public.upload_history where vendor = 'Breakthru')),
+  ('earlier sales: the count with drinks sold, once, over its period', (select count(*) = 1 and min(date_from) = '2026-11-15' and min(doc_date) = '2026-11-30' from public.upload_history where kind = 'sales')),
+  ('earlier sales priced at menu prices; no price, no $; zero sold left out', (select total = 320 and quantity = 33 and jsonb_array_length(lines) = 3 and lines->2->>'amount' is null from public.upload_history where kind = 'sales')),
+  ('filed under whoever saved them', (select user_id = '00000000-0000-0000-0000-000000000003' from public.upload_history where kind = 'sales'));
+-- Once the app files invoices itself, a later run adds no earlier ones after that.
+insert into public.upload_history (venue_id, user_id, kind, doc_date, created_at) values
+  ('11111111-1111-4111-8111-111111111111', '00000000-0000-0000-0000-000000000001', 'invoice', '2026-12-10', '2026-12-10 12:00:00+00');
+insert into public.deliveries (user_id, venue_id, price_item_id, units, vendor, created_at, received_at) values
+  ('00000000-0000-0000-0000-000000000001', '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 1, 'Same invoice as the app filed', '2026-12-10 12:00:00+00', '2026-12-10 12:00:00+00');
+\ir ../024_upload_history_backfill.sql
+insert into public.results (name, ok) values
+  ('no earlier invoice filed past the app''s first', (select count(*) from public.upload_history where kind = 'invoice') = 3);
+set role authenticated;
+select public.as_user(3);
+insert into public.results (name, ok) values ('the team sees the earlier ones', (select count(*) from public.upload_history) = 4);
+reset role;
+delete from public.upload_history;
+delete from public.deliveries;
+update public.inventory_counts set sales = '[]';
 
 -- 7. Pro belongs to the venue. With counting locked to Pro, a paid Main Bar lets its Staff count;
 -- the staff member's own venue stays free.
