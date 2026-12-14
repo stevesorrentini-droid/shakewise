@@ -4,10 +4,15 @@ import { hasProAccess } from '@/lib/server/pro';
 import { venueFor } from '@/lib/server/venue';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
 import { takeUpload } from '@/lib/server/uploads';
-import { cleanCountSheetDate, COUNT_IMPORT_LOG, MAX_COUNT_SHEET_TEXT } from '@/lib/count-import';
+import { inBatches, splitIntoParts } from '@/lib/bottle-import';
+import { cleanCountSheetDate, COUNT_IMPORT_LOG, MAX_COUNT_SHEET_TEXT, mergeCountReads } from '@/lib/count-import';
 import { cleanVoiceRead, DAILY_VOICE_LIMIT, itemsForPrompt, VOICE_LOG_PREFIX, type VoiceItem } from '@/lib/voice-count';
 
-export const maxDuration = 120;
+// A long count is read in parts, a few at a time; Vercel Pro allows up to 300 seconds.
+export const maxDuration = 300;
+
+/** Parts of a long count sheet read at once. */
+const PARALLEL_PARTS = 6;
 
 /**
  * Reads an inventory count the bar already has (a spreadsheet, PDF or photo of a count sheet) and
@@ -77,8 +82,22 @@ export async function POST(req: Request) {
     .gte('created_at', since);
   if ((count ?? 0) >= DAILY_VOICE_LIMIT) return errorResponse(429, `That's ${DAILY_VOICE_LIMIT} counts read today, the daily limit. Try again tomorrow.`);
 
+  const list = itemsForPrompt(items);
   try {
-    const raw = await readCountSheetWithAI(ai, input, itemsForPrompt(items));
+    let raw: unknown;
+    if (input.kind === 'text') {
+      // A long count is read in parts side by side, like a bottle list: one read of a few hundred
+      // bottles runs past the reader's answer limit. Every part has to come back, because a
+      // bottle left out would save as zero on the count sheet.
+      const { parts, skippedRows } = splitIntoParts(input.text);
+      if (parts.length === 0) return errorResponse(422, 'That file looks empty. Check it has your count in it.');
+      if (skippedRows > 0) return errorResponse(413, 'That count has over 1,000 rows. Split it into two files, or delete rows that aren’t bottles.');
+      const textParts = parts.map((part) => ({ kind: 'text' as const, text: part }));
+      const readPart = (part: BottleListInput) => readCountSheetWithAI(ai, part, list).catch(() => readCountSheetWithAI(ai, part, list));
+      raw = mergeCountReads(await inBatches(textParts.map((part) => () => readPart(part)), PARALLEL_PARTS));
+    } else {
+      raw = await readCountSheetWithAI(ai, input, list);
+    }
     const lines = cleanVoiceRead(raw, items);
     if (lines.length === 0) return errorResponse(422, "No bottles with amounts found in that file. Check it's a count (bottles and how many), or try the Excel version.");
     await db.from('invoice_scans').insert({ user_id: user.id, media_type: `${COUNT_IMPORT_LOG}${kind}`, bytes: input.kind === 'text' ? input.text.length : input.base64.length, line_count: lines.length });
@@ -87,6 +106,9 @@ export async function POST(req: Request) {
     console.error('Count import failed', err);
     const status = (err as { status?: number })?.status;
     if (status === 429 || status === 529 || status === 503) return errorResponse(502, 'The reader is busy. Try again in a minute.');
-    return errorResponse(502, "Couldn't read that count. Try again, or the Excel version.");
+    if (err instanceof Error && err.message.startsWith('The invoice was too long')) {
+      return errorResponse(502, 'That count is too long to read at once. Upload the Excel or CSV version, or split it into two files.');
+    }
+    return errorResponse(502, "Couldn't read that count. Try again in a minute.");
   }
 }

@@ -11,6 +11,21 @@ export const COUNT_IMPORT_LOG = `${VOICE_LOG_PREFIX}sheet-`;
 /** Spreadsheet text sent for one count (about 2,000 rows). */
 export const MAX_COUNT_SHEET_TEXT = 200_000;
 
+/**
+ * One count from the reads of a long sheet's parts (see splitIntoParts): every part's lines in
+ * order, and the date from the first part that has one.
+ */
+export function mergeCountReads(reads: unknown[]): { date: string; lines: unknown[] } {
+  const lines: unknown[] = [];
+  let date = '';
+  for (const read of reads) {
+    const r = read && typeof read === 'object' ? (read as { date?: unknown; lines?: unknown }) : {};
+    if (Array.isArray(r.lines)) lines.push(...r.lines);
+    if (!date && typeof r.date === 'string') date = r.date;
+  }
+  return { date, lines };
+}
+
 /** The count's date from the sheet, as yyyy-mm-dd, if it's a real date and not in the future; else ''. */
 export function cleanCountSheetDate(raw: unknown, today: Date = new Date()): string {
   return cleanPastDate(raw && typeof raw === 'object' ? (raw as { date?: unknown }).date : '', today);
