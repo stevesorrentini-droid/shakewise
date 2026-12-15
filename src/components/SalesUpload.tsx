@@ -11,6 +11,7 @@ import { venueHeaders } from '@/lib/venues';
 import { reportLabel } from '@/lib/sales-periods';
 import { getSupabase } from '@/lib/supabase';
 import { logUpload, salesUpload } from '@/lib/upload-history';
+import PourLoader from './PourLoader';
 
 type Step =
   | { kind: 'idle'; error?: string }
@@ -196,6 +197,7 @@ export default function SalesUpload({
       >
         {step.kind === 'reading' ? 'Reading your report…' : 'Upload your POS sales report'}
       </button>
+      {step.kind === 'reading' && <PourLoader size="sm" label="Reading your report…" hint="Usually under a minute." testId="sales-reading" />}
       <p className="text-xs text-muted">The product mix (item sales) report from Toast, Square or any POS, for the same dates: Excel, CSV, PDF or a photo.</p>
       {step.kind === 'idle' && step.error && (
         <p className="text-sm text-bad" data-testid="sales-upload-error">

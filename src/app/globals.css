@@ -57,3 +57,56 @@ html[data-arrival='instagram'] .arrival-hero {
 html[data-arrival='instagram'] .arrival-replaced {
   display: none;
 }
+
+/*
+ * The pour loader (components/PourLoader.tsx): the tap runs, the pint fills, the head rises, it
+ * empties and pours again. With "reduce motion" on, a still glass two-thirds full.
+ */
+.pour .pour-stream {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: pour-stream 3.6s ease-in-out infinite;
+}
+.pour .pour-level {
+  animation: pour-level 3.6s ease-in-out infinite;
+}
+.pour .pour-bubble {
+  opacity: 0;
+  animation: pour-bubble 1.5s ease-in infinite;
+}
+.pour .pour-bubble-2 {
+  animation-delay: 0.5s;
+}
+.pour .pour-bubble-3 {
+  animation-delay: 1s;
+}
+@keyframes pour-stream {
+  0% { transform: scaleY(0); opacity: 1; }
+  8% { transform: scaleY(1); opacity: 1; }
+  74% { transform: scaleY(1); opacity: 1; }
+  80%, 100% { transform: scaleY(1); opacity: 0; }
+}
+@keyframes pour-level {
+  0% { transform: translateY(66px); opacity: 1; }
+  6% { transform: translateY(66px); opacity: 1; }
+  /* Full: the head sits just under the rim. */
+  76% { transform: translateY(7px); opacity: 1; }
+  90% { transform: translateY(7px); opacity: 1; }
+  100% { transform: translateY(7px); opacity: 0; }
+}
+@keyframes pour-bubble {
+  0% { transform: translateY(0); opacity: 0; }
+  20% { opacity: 0.9; }
+  100% { transform: translateY(-46px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pour .pour-stream,
+  .pour .pour-bubble {
+    animation: none;
+    opacity: 0;
+  }
+  .pour .pour-level {
+    animation: none;
+    transform: translateY(22px);
+  }
+}

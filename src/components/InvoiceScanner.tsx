@@ -43,6 +43,7 @@ import { venueHeaders } from '@/lib/venues';
 import { sampleFor, sampleSummaryText, type Sample, type SampleLine } from '@/lib/sample-invoice';
 import { MAX_UPLOAD_BYTES } from '@/lib/uploads';
 import { uploadBigFile } from '@/lib/upload-client';
+import PourLoader from './PourLoader';
 
 type Mode = 'invoice' | 'import';
 
@@ -649,10 +650,11 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
             </div>
           )}
           {step.kind === 'reading' && (
-            <div className="flex flex-col items-center gap-3 py-12 text-center" data-testid={t('reading')}>
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-brass border-t-transparent" />
-              <p className="text-cream">{step.spreadsheet ? 'Opening your spreadsheet…' : step.uploading ? 'Uploading your file…' : copy.reading}</p>
-              {!step.spreadsheet && <p className="text-sm text-muted">{copy.readingTime}</p>}
+            <div className="py-10" data-testid={t('reading')}>
+              <PourLoader
+                label={step.spreadsheet ? 'Opening your spreadsheet…' : step.uploading ? 'Uploading your file…' : copy.reading}
+                hint={step.spreadsheet ? undefined : copy.readingTime}
+              />
             </div>
           )}
 

@@ -5,6 +5,7 @@ import { track } from '@/lib/analytics';
 import { amountLabel, cleanVoiceRead, voiceTotals, type VoiceItem, type VoiceLine, type VoiceTotal } from '@/lib/voice-count';
 import { useAuth } from './AuthProvider';
 import { venueHeaders } from '@/lib/venues';
+import PourLoader from './PourLoader';
 
 /** The browser's speech-to-text, where it has one (Safari and Chrome; not Firefox). */
 interface Recognition {
@@ -308,6 +309,7 @@ export default function VoiceCount({
         >
           {reading ? 'Matching to your bottles…' : 'Fill in my count'}
         </button>
+        {reading && <PourLoader size="sm" label="Matching what you said to your bottles…" testId="voice-reading" />}
         {step.kind === 'idle' && step.filled !== undefined && (
           <p className="text-sm text-good" role="status" data-testid="voice-filled">
             Filled in {step.filled} bottle{step.filled === 1 ? '' : 's'}. Check them below, then save.

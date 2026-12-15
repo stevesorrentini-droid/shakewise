@@ -10,6 +10,7 @@ import { venueHeaders } from '@/lib/venues';
 import { amountLabel, cleanVoiceRead, voiceTotals, type VoiceItem, type VoiceLine, type VoiceTotal } from '@/lib/voice-count';
 import { useAuth } from './AuthProvider';
 import { prepareFile } from './InvoiceScanner';
+import PourLoader from './PourLoader';
 
 type Step = { kind: 'idle'; error?: string } | { kind: 'reading' } | { kind: 'review'; lines: VoiceLine[]; date: string };
 
@@ -177,7 +178,7 @@ export default function CountImport({
       >
         {step.kind === 'reading' ? 'Reading your count…' : 'Choose a file'}
       </button>
-      {step.kind === 'reading' && <p className="text-xs text-muted">This usually takes 20 to 60 seconds.</p>}
+      {step.kind === 'reading' && <PourLoader size="sm" label="Reading your count…" hint="This usually takes 20 to 60 seconds." testId="count-import-reading" />}
       {step.kind === 'idle' && step.error && (
         <p className="text-sm text-bad" data-testid="count-import-error">
           {step.error}
