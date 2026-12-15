@@ -15,7 +15,7 @@ import { startCheckout } from '@/lib/checkout';
 import { listAccountCocktails, withoutExample, type SavedCocktail } from '@/lib/cocktails';
 import { applyUpdates, priceRiseReport, type PriceAlertReport } from '@/lib/price-alerts';
 import { getSupabase } from '@/lib/supabase';
-import { recordDeliveries } from '@/lib/deliveries';
+import { receivedAtFor, recordDeliveries } from '@/lib/deliveries';
 import { dayLabel, dayOf, invoiceDay, invoiceUpload, logUpload } from '@/lib/upload-history';
 import { spreadsheetText } from '@/lib/spreadsheet-text';
 import { formatMoney } from '@/lib/costing';
@@ -223,6 +223,9 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   // Lines of this invoice saved so far (a save can take two goes when a line needs fixing), for
   // the Invoices & sales tab once the whole invoice is in.
   const savedLines = useRef<InvoiceLine[]>([]);
+  // This invoice's id on Invoices & sales, chosen up front so its deliveries carry it: fixing the
+  // invoice's date there later moves what it brought in to that date too.
+  const uploadId = useRef<string>(newId());
 
   // Every change while checking is kept on this device (never for the sample), so nothing is lost.
   useEffect(() => {
@@ -239,6 +242,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
 
   async function read(input: { file: File } | { url: string }) {
     savedLines.current = [];
+    uploadId.current = newId();
     const form = new FormData();
     let label: string;
     if ('url' in input) {
@@ -423,7 +427,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
       }
     }
     const { report, cocktails } = await priceAlertsFor(before, updated);
-    const { delivered, deliveryError } = await logDeliveries(deliveries);
+    const { delivered, deliveryError } = await logDeliveries(deliveries, step.kind === 'review' ? invoiceDay(step.invoice.invoiceDate) : '');
     if (summary.failed === 0 && mode === 'invoice' && step.kind === 'review') {
       await logInvoice(step.invoice, step.label);
     }
@@ -440,11 +444,12 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
   }
 
   /** Logs what arrived, so Received fills in on the next count. A failure never undoes the save. */
-  async function logDeliveries(deliveries: { priceItemId: string; units: number; vendor: string }[]) {
+  async function logDeliveries(deliveries: { priceItemId: string; units: number; vendor: string }[], invoiceDate: string) {
     const db = getSupabase();
     if (deliveries.length === 0 || !db || !venueId || plan === 'free') return { delivered: 0, deliveryError: null };
     try {
-      await recordDeliveries(db, deliveries, venueId);
+      // Received on the invoice's date, not the day it was scanned, so it lands in the right count.
+      await recordDeliveries(db, deliveries, venueId, { receivedAt: receivedAtFor(invoiceDate), uploadId: uploadId.current });
       track('deliveries_logged', { items: deliveries.length });
       return { delivered: deliveries.length, deliveryError: null };
     } catch (e) {
@@ -468,7 +473,8 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     if (lines.length === 0 || !db || !venueId || plan === 'free') return;
     try {
       const record = invoiceUpload(invoice, lines, label);
-      await logUpload(db, venueId, record);
+      await logUpload(db, venueId, record, uploadId.current);
+      uploadId.current = newId();
       track('invoice_filed', { lines: record.lines.length });
     } catch {
       // The prices and deliveries are saved; only the tab misses this one.
@@ -1015,4 +1021,11 @@ function SampleOffer({ mode, onTry, testId, buttonTestId }: { mode: Mode; onTry:
       </button>
     </div>
   );
+}
+
+/** A fresh id for an invoice on Invoices & sales. */
+function newId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 }

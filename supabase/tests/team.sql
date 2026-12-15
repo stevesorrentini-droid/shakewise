@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql, 026_edit_invoice_date.sql) and the Waste log (027_waste_log.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql, 026_edit_invoice_date.sql, 028_dated_deliveries.sql) and the Waste log (027_waste_log.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -343,6 +343,47 @@ insert into public.results (name, ok) values
   ('an outsider changes nothing', (select invoice_date = '2026-11-28' from public.upload_history where vendor = 'Dated')),
   ('sales reports have no invoice date to change', (select bool_and(invoice_date is null) from public.upload_history where kind = 'sales'));
 
+-- 028: an invoice's deliveries count on its date. The ones read back are tied to their invoice; one
+-- already given a date (RNDC, Dec 10) moves there; fixing or clearing a date moves them again.
+\ir ../028_dated_deliveries.sql
+\ir ../028_dated_deliveries.sql
+insert into public.results (name, ok) values
+  ('earlier deliveries are tied to their invoice', (select bool_and(d.upload_id = u.id) from public.deliveries d join public.upload_history u on u.source_key = 'deliveries:' || d.venue_id || ':' || extract(epoch from d.created_at)::text)),
+  ('an invoice already dated moves its deliveries to that date (midday Eastern)', (select received_at = '2026-12-10 17:00:00+00' from public.deliveries where vendor = 'RNDC')),
+  ('undated ones stay put', (select received_at = '2026-12-05 03:00:00+00' from public.deliveries where vendor = 'Breakthru'));
+set role authenticated;
+select public.as_user(1);
+update public.upload_history set invoice_date = '2026-11-29' where source_key like 'deliveries:%' and vendor = 'RNDC';
+insert into public.results (name, ok) values
+  ('fixing the date moves what it brought in', (select received_at = '2026-11-29 17:00:00+00' from public.deliveries where vendor = 'RNDC'));
+update public.upload_history set invoice_date = null where source_key like 'deliveries:%' and vendor = 'RNDC';
+insert into public.results (name, ok) values
+  ('cleared: back to when it was saved', (select received_at = '2026-12-01 15:00:00+00' from public.deliveries where vendor = 'RNDC'));
+-- The app's own: deliveries tagged with the invoice's id before it's filed.
+insert into public.deliveries (venue_id, price_item_id, units, vendor, received_at, upload_id)
+  values ('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 3, 'Tagged', '2026-12-08 17:00:00+00', '12121212-1212-4212-8212-121212121212');
+insert into public.upload_history (id, venue_id, kind, doc_date, invoice_date, vendor)
+  values ('12121212-1212-4212-8212-121212121212', '11111111-1111-4111-8111-111111111111', 'invoice', '2026-12-08', '2026-12-08', 'Tagged');
+update public.upload_history set invoice_date = '2026-12-02' where id = '12121212-1212-4212-8212-121212121212';
+insert into public.results (name, ok) values
+  ('an app invoice''s date fixed: its deliveries follow', (select received_at = '2026-12-02 17:00:00+00' from public.deliveries where vendor = 'Tagged'));
+reset role;
+-- A delivery tagged with another venue's invoice id is never moved by it.
+insert into public.price_items (id, user_id, venue_id, name, category, size_ml, cost)
+  select 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0', '00000000-0000-0000-0000-000000000004', id, 'Other bar bottle', 'spirit', 750, 10
+  from public.venues where user_id = '00000000-0000-0000-0000-000000000004' limit 1
+on conflict (id) do nothing;
+insert into public.deliveries (user_id, venue_id, price_item_id, units, vendor, received_at, upload_id)
+  select '00000000-0000-0000-0000-000000000004', venue_id, 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0', 1, 'Other venue', '2026-12-08 17:00:00+00', '12121212-1212-4212-8212-121212121212'
+  from public.price_items where id = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0';
+set role authenticated;
+select public.as_user(1);
+update public.upload_history set invoice_date = '2026-12-03' where id = '12121212-1212-4212-8212-121212121212';
+reset role;
+insert into public.results (name, ok) values
+  ('another venue''s delivery with the same tag stays put', (select received_at = '2026-12-08 17:00:00+00' from public.deliveries where vendor = 'Other venue')),
+  ('the function can''t be called directly', not has_function_privilege('authenticated', 'public.upload_history_move_deliveries()', 'execute'));
+
 delete from public.upload_history;
 delete from public.deliveries;
 update public.inventory_counts set sales = '[]';
@@ -353,7 +394,8 @@ reset role;
 -- A bottle from another venue (the outsider's), to try logging against Main Bar.
 insert into public.price_items (id, user_id, venue_id, name, category, size_ml, cost)
   select 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0', '00000000-0000-0000-0000-000000000004', id, 'Other bar bottle', 'spirit', 750, 10
-  from public.venues where user_id = '00000000-0000-0000-0000-000000000004' limit 1;
+  from public.venues where user_id = '00000000-0000-0000-0000-000000000004' limit 1
+on conflict (id) do nothing;
 \ir ../027_waste_log.sql
 \ir ../027_waste_log.sql
 set role authenticated;

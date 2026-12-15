@@ -54,6 +54,11 @@ test.describe('Received from invoices', () => {
       { price_item_id: 'bt', units: 5, vendor: 'Southern Glazer’s' },
       { price_item_id: 'ml', units: 2, vendor: 'Southern Glazer’s' },
     ]);
+    // Received on the invoice's date (midday Nov 28), not the day it was scanned, and tied to the invoice.
+    const [first] = deliveries as (DeliveryRow & { upload_id?: string })[];
+    expect(first.received_at).toBe(new Date(2026, 10, 28, 12).toISOString());
+    expect(first.upload_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Set(deliveries.map((d) => (d as { upload_id?: string }).upload_id)).size).toBe(1);
   });
 
   test('if logging fails, the prices are still saved and it says to type Received in', async ({ page }) => {
@@ -115,23 +120,46 @@ test.describe('The next count starts with Received filled in', () => {
 
   const row = (page: Page, name: string) => page.locator(`[data-testid="count-row"][data-item="${name}"]`);
 
-  test('deliveries since the last count was saved are added up per bottle; older ones are left out', async ({ page }) => {
-    const queries = await openInventory(page, [lastCount], [
-      { price_item_id: 'bt', units: 6, vendor: 'SG', received_at: '2026-11-29T01:00:00.000Z' }, // before the save: already counted
-      { price_item_id: 'bt', units: 4, vendor: 'SG', received_at: '2026-11-30T15:00:00.000Z' },
-      { price_item_id: 'bt', units: 2, vendor: 'RNDC', received_at: '2026-12-01T15:00:00.000Z' },
-      { price_item_id: 'ml', units: 1.5, vendor: 'SG', received_at: '2026-12-01T15:00:00.000Z' },
-    ]);
+  const dated: DeliveryRow[] = [
+    { price_item_id: 'bt', units: 9, vendor: 'SG', received_at: '2026-11-27T15:00:00.000Z' }, // dated before the last count: in it
+    // Early morning UTC: before midday on that day anywhere in the US.
+    { price_item_id: 'bt', units: 6, vendor: 'SG', received_at: '2026-11-29T06:00:00.000Z' },
+    { price_item_id: 'bt', units: 4, vendor: 'SG', received_at: '2026-11-30T06:00:00.000Z' },
+    { price_item_id: 'bt', units: 2, vendor: 'RNDC', received_at: '2026-12-01T06:00:00.000Z' },
+    { price_item_id: 'ml', units: 1.5, vendor: 'SG', received_at: '2026-12-01T06:00:00.000Z' },
+  ];
+
+  test('invoices dated after the last count, up to this one, are added up per bottle; older ones are left out', async ({ page }) => {
+    const queries = await openInventory(page, [lastCount], [...dated]);
     await page.getByTestId('inventory-start').click();
 
-    await expect(row(page, 'Buffalo Trace').getByTestId('count-received')).toHaveValue('6');
+    await expect(row(page, 'Buffalo Trace').getByTestId('count-received')).toHaveValue('12');
     await expect(row(page, 'Miller Lite').getByTestId('count-received')).toHaveValue('1.5');
-    await expect(page.getByTestId('count-invoiced-note')).toContainText('Received is filled in from the invoices you scanned since your last count');
-    expect(queries).toEqual([lastCount.created_at]);
+    await expect(page.getByTestId('count-invoiced-note')).toContainText('Received is filled in from your invoices dated after your last count');
+    expect(queries).toHaveLength(1);
+    expect(queries[0].startsWith(`${lastCount.counted_at}..`)).toBe(true);
 
     // It can still be changed by hand.
     await row(page, 'Buffalo Trace').getByTestId('count-received').fill('7');
     await expect(row(page, 'Buffalo Trace').getByTestId('count-received')).toHaveValue('7');
+  });
+
+  test('a count dated back: Received follows the date; what was typed by hand stays', async ({ page }) => {
+    await openInventory(page, [lastCount], [...dated]);
+    await page.getByTestId('inventory-start').click();
+    await expect(row(page, 'Buffalo Trace').getByTestId('count-received')).toHaveValue('12');
+    // Typed by hand: kept whatever the date.
+    await row(page, 'Miller Lite').getByTestId('count-received').fill('3');
+
+    // Counted on Nov 30 (midday): only what was dated up to then.
+    await page.getByTestId('count-date').fill('2026-11-30');
+    await expect(row(page, 'Buffalo Trace').getByTestId('count-received')).toHaveValue('10');
+    await expect(row(page, 'Miller Lite').getByTestId('count-received')).toHaveValue('3');
+
+    // Nov 29: just that morning's delivery.
+    await page.getByTestId('count-date').fill('2026-11-29');
+    await expect(row(page, 'Buffalo Trace').getByTestId('count-received')).toHaveValue('6');
+    await expect(row(page, 'Miller Lite').getByTestId('count-received')).toHaveValue('3');
   });
 
   test('the very first count has nothing to fill in, and doesn\'t look', async ({ page }) => {

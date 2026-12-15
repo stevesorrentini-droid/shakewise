@@ -5,13 +5,15 @@ import { track } from '@/lib/analytics';
 import { startCheckout } from '@/lib/checkout';
 import { BETA_ENDS_SHORT, billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_NOTE, upgradeLabel } from '@/lib/billing';
 import { formatMoney, formatPct } from '@/lib/costing';
-import { countMonths, monthLabel, monthOf, monthSummary, type MonthSummary } from '@/lib/monthly';
+import { activeMonths, dayOfIso, inRange, monthLabel, monthRange, periodSummary, purchasesIn, rangeLabel, wasteIn, type DayRange, type PeriodSummary } from '@/lib/monthly';
+import { listUploads, type UploadRecord } from '@/lib/upload-history';
+import { listWaste, type WasteEntry } from '@/lib/waste';
 import TermsNote from './TermsNote';
 import { countValue, onHand, type InventoryCount, type SaleLine } from '@/lib/inventory';
 import { DEMO_ITEMS, demoCounted, forgetDemoCount, moveDemoEntries, readDemoCount, recallDemoCount, rememberDemoCount, type DemoCount } from '@/lib/inventory-demo';
 import { openTool, type Tool } from '@/lib/tool-events';
 import { deleteCount, listCounts, saveCount } from '@/lib/inventory-db';
-import { listDeliveriesSince, receivedByItem, unitsText } from '@/lib/deliveries';
+import { listDeliveriesBetween, receivedByItem, withInvoiced } from '@/lib/deliveries';
 import type { PriceItem } from '@/lib/price-list';
 import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
@@ -224,6 +226,22 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   const [mode, setMode] = useState<Mode>({ kind: 'home' });
   // The month shown on the counts list and its beverage cost (the newest month with counts until picked).
   const [pickedMonth, setPickedMonth] = useState<string | null>(null);
+  // Or any dates: the summary and the counts follow them.
+  const [customRange, setCustomRange] = useState<DayRange | null>(null);
+  // Invoices (by the date on them) and waste (by the day it happened), for the summary.
+  const [history, setHistory] = useState<{ uploads: UploadRecord[]; waste: WasteEntry[] }>({ uploads: [], waste: [] });
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db) return;
+    let cancelled = false;
+    void Promise.allSettled([listUploads(db, venueId), listWaste(db, venueId, priceList.items)]).then(([u, w]) => {
+      if (cancelled) return;
+      setHistory({ uploads: u.status === 'fulfilled' ? u.value : [], waste: w.status === 'fulfilled' ? w.value : [] });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [venueId, priceList.items, wasteVersion]);
   // "Upload an existing count" open on the page.
   const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -277,6 +295,11 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   useEffect(() => {
     retry.current = () => void sync();
   }, [sync]);
+
+  const latestDraft = useRef(draft);
+  useEffect(() => {
+    latestDraft.current = draft;
+  }, [draft]);
 
   const setDraft = useCallback(
     (next: CountDraft | null) => {
@@ -391,26 +414,52 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
       track('inventory_count_started', { items: items.length, resumed: true });
       return;
     }
-    // Received starts with what scanned invoices brought in since the last count was saved.
-    const last = byDate[byDate.length - 1];
-    const since = last ? (last.savedAt ?? last.countedAt) : null;
-    let entries: CountDraft['entries'] = {};
-    const db = getSupabase();
-    if (since && db) {
-      try {
-        const received = receivedByItem(await listDeliveriesSince(db, since, venueId));
-        entries = Object.fromEntries(
-          Object.entries(received).map(([id, units]) => [id, { ...emptyEntry(), received: unitsText(units), invoiced: units }]),
-        );
-      } catch {
-        // No deliveries is better than no count: Received can still be typed in.
-      }
-    }
+    // Received starts with what scanned invoices brought in, by the invoices' dates, since the count before.
+    const date = today();
+    const { received, from } = await invoicedFor(date);
+    const entries = withInvoiced({}, received);
     const invoiced = Object.keys(entries).length;
     const waitingSales = draft?.sales?.length ? { sales: draft.sales } : {};
-    setDraft({ date: today(), note: draft?.note ?? '', entries, ...(invoiced ? { invoicedSince: since as string } : {}), ...waitingSales });
+    setDraft({ date, note: draft?.note ?? '', entries, ...(invoiced && from ? { invoicedSince: from } : {}), ...waitingSales });
     setMode({ kind: 'counting' });
     track('inventory_count_started', { items: items.length, resumed: false, invoiced });
+  }
+
+  /**
+   * What invoices brought in for a count on `date`: deliveries dated after the count before it, up
+   * to that date. Nothing when there's no count before (the first count is where stock starts).
+   */
+  async function invoicedFor(date: string, editingId?: string): Promise<{ received: Record<string, number>; from: string | null }> {
+    const at = dateToIso(date);
+    const before = byDate.filter((c) => c.id !== editingId && c.countedAt < at);
+    const prev = before[before.length - 1];
+    const db = getSupabase();
+    if (!prev || !db) return { received: {}, from: null };
+    try {
+      return { received: receivedByItem(await listDeliveriesBetween(db, venueId, prev.countedAt, at)), from: prev.countedAt };
+    } catch {
+      // No deliveries is better than no count: Received can still be typed in.
+      return { received: {}, from: null };
+    }
+  }
+
+  /** A new count's date changed: Received follows the invoices for the new dates; anything typed by hand stays. */
+  async function refillReceived(date: string) {
+    const { received, from } = await invoicedFor(date);
+    // The draft as it is now: typing may have carried on while the deliveries were fetched.
+    const prev = latestDraft.current;
+    if (!prev || prev.editingId || prev.date !== date) return;
+    const entries = withInvoiced(prev.entries, received);
+    const { invoicedSince: _old, ...rest } = prev;
+    void _old;
+    const any = Object.values(entries).some((e) => e.invoiced !== undefined);
+    setDraft({ ...rest, entries, ...(any && from ? { invoicedSince: from } : {}) });
+  }
+
+  function changeDraft(next: CountDraft) {
+    const dateChanged = draft !== null && next.date !== draft.date && Boolean(next.date) && !next.editingId;
+    setDraft(next);
+    if (dateChanged) void refillReceived(next.date);
   }
 
   function editCount(count: InventoryCount) {
@@ -504,7 +553,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
       <CountSheet
         items={items}
         draft={draft}
-        onChange={setDraft}
+        onChange={changeDraft}
         onSavePar={savePar}
         onSave={() => void save()}
         onCancel={() => {
@@ -556,8 +605,11 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   }
 
   const latest = byDate[byDate.length - 1];
-  const months = countMonths(byDate);
+  const months = activeMonths(byDate, history.uploads, history.waste);
   const shownMonth = pickedMonth && months.includes(pickedMonth) ? pickedMonth : (months[0] ?? null);
+  const range: DayRange | null = customRange ?? (shownMonth ? monthRange(shownMonth) : null);
+  const rangeName = customRange ? rangeLabel(customRange) : shownMonth ? monthLabel(shownMonth) : '';
+  const countsShown = range ? [...byDate].reverse().filter((c) => inRange(dayOfIso(c.countedAt), range)) : [];
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -616,31 +668,76 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h3 className="text-lg text-cream">Counts</h3>
-            <label className="flex flex-col gap-1 text-xs text-muted">
-              Month
-              <select
-                className="rounded-md border border-line bg-raised px-3 py-1.5 text-sm text-cream focus:border-brass focus:outline-none"
-                value={shownMonth ?? ''}
-                onChange={(e) => {
-                  setPickedMonth(e.target.value);
-                  track('inventory_month_picked', { months: months.length });
-                }}
-                data-testid="inventory-month"
-              >
-                {months.map((m) => (
-                  <option key={m} value={m}>
-                    {monthLabel(m)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-1 text-xs text-muted">
+                Dates
+                <select
+                  className="rounded-md border border-line bg-raised px-3 py-1.5 text-sm text-cream focus:border-brass focus:outline-none"
+                  value={customRange ? CUSTOM : (shownMonth ?? '')}
+                  onChange={(e) => {
+                    if (e.target.value === CUSTOM) {
+                      const start = shownMonth ? monthRange(shownMonth).from : today();
+                      setCustomRange({ from: start, to: today() < start ? start : today() });
+                      track('inventory_dates_picked', { custom: true });
+                      return;
+                    }
+                    setCustomRange(null);
+                    setPickedMonth(e.target.value);
+                    track('inventory_month_picked', { months: months.length });
+                  }}
+                  data-testid="inventory-month"
+                >
+                  {months.map((m) => (
+                    <option key={m} value={m}>
+                      {monthLabel(m)}
+                    </option>
+                  ))}
+                  <option value={CUSTOM}>Pick dates…</option>
+                </select>
+              </label>
+              {customRange && (
+                <>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    From
+                    <input
+                      type="date"
+                      value={customRange.from}
+                      max={customRange.to}
+                      onChange={(e) => e.target.value && setCustomRange({ from: e.target.value, to: customRange.to < e.target.value ? e.target.value : customRange.to })}
+                      className="rounded-md border border-line bg-raised px-3 py-1 text-sm text-cream"
+                      data-testid="inventory-from"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    To
+                    <input
+                      type="date"
+                      value={customRange.to}
+                      min={customRange.from}
+                      onChange={(e) => e.target.value && setCustomRange({ from: customRange.from > e.target.value ? e.target.value : customRange.from, to: e.target.value })}
+                      className="rounded-md border border-line bg-raised px-3 py-1 text-sm text-cream"
+                      data-testid="inventory-to"
+                    />
+                  </label>
+                </>
+              )}
+            </div>
           </div>
-          {shownMonth && <MonthCard summary={monthSummary(byDate, shownMonth, store.cocktails, items)} />}
+          {range && (
+            <PeriodCard
+              name={rangeName}
+              summary={periodSummary(byDate, range, store.cocktails, items)}
+              purchases={purchasesIn(history.uploads, range)}
+              waste={wasteIn(history.waste, range)}
+            />
+          )}
           <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
-            {[...byDate]
-              .reverse()
-              .filter((c) => monthOf(c.countedAt) === shownMonth)
-              .map((c) => (
+            {countsShown.length === 0 && (
+              <li className="px-4 py-3 text-sm text-muted" data-testid="inventory-no-counts-in-range">
+                No counts in {rangeName}. The stock shown is from your last count before it.
+              </li>
+            )}
+            {countsShown.map((c) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -666,6 +763,9 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   );
 }
 
+/** The Dates picker's "Pick dates…" choice. */
+const CUSTOM = 'custom';
+
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 function voiceItemsFor(items: PriceItem[]): VoiceItem[] {
@@ -680,50 +780,59 @@ function voiceItemsFor(items: PriceItem[]): VoiceItem[] {
 }
 
 /** A month at a glance: its beverage cost %, what went out, what sold, and stock at either end. */
-function MonthCard({ summary: m }: { summary: MonthSummary }) {
-  const name = monthLabel(m.month);
+/** What a month, or any dates picked, cost: by when things happened, not when they were entered. */
+function PeriodCard({
+  name,
+  summary: m,
+  purchases,
+  waste,
+}: {
+  name: string;
+  summary: PeriodSummary;
+  purchases: { total: number; invoices: number };
+  waste: { total: number; entries: number };
+}) {
   let note: string | null = null;
-  if (m.periods === 0) note = 'Count again to see what was used. The % needs two counts and the sales in between.';
-  else if (m.sales === 0) note = 'Add POS sales to the counts this month (with sell prices on your drinks) to see the %.';
+  if (m.periods === 0) note = 'No count period ends in these dates. The % needs two counts and the sales in between.';
+  else if (m.sales === 0) note = 'Add POS sales to the counts in these dates (with sell prices on your drinks) to see the %.';
   else if (m.periodsWithoutSales > 0)
-    note = `${m.periodsWithoutSales} of ${m.periods} count periods this month have no sales yet, so they're left out of the %.`;
+    note = `${m.periodsWithoutSales} of ${m.periods} count periods in these dates have no sales yet, so they're left out of the %.`;
+  const stat = (label: string, value: string, testId: string, hint?: string) => (
+    <div>
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className="tabular-nums text-cream" data-testid={testId}>
+        {value}
+      </dd>
+      {hint && <dd className="text-xs text-muted">{hint}</dd>}
+    </div>
+  );
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4" data-testid="month-card">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-cream">{name} beverage cost</p>
+        <p className="text-cream" data-testid="month-name">
+          {name} beverage cost
+        </p>
         <p className="font-serif text-3xl tabular-nums text-cream" data-testid="month-pct">
           {m.pct === null ? '—' : formatPct(m.pct)}
         </p>
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-        <div>
-          <dt className="text-xs text-muted">Used, at cost</dt>
-          <dd className="tabular-nums text-cream" data-testid="month-used">
-            {formatMoney(m.used)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">Sales</dt>
-          <dd className="tabular-nums text-cream" data-testid="month-sales">
-            {formatMoney(m.sales)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">Opening stock{m.opening ? ` (${shortDate(m.opening.at)})` : ''}</dt>
-          <dd className="tabular-nums text-cream" data-testid="month-opening">
-            {m.opening ? formatMoney(m.opening.value) : '—'}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">Closing stock{m.closing ? ` (${shortDate(m.closing.at)})` : ''}</dt>
-          <dd className="tabular-nums text-cream" data-testid="month-closing">
-            {m.closing ? formatMoney(m.closing.value) : '—'}
-          </dd>
-        </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+        {stat('Used, at cost', formatMoney(m.used), 'month-used')}
+        {stat('Sales', formatMoney(m.sales), 'month-sales')}
+        {stat(
+          'Purchases',
+          formatMoney(purchases.total),
+          'month-purchases',
+          `${purchases.invoices} ${purchases.invoices === 1 ? 'invoice' : 'invoices'} dated in these dates`,
+        )}
+        {stat(`Opening stock${m.opening ? ` (${shortDate(m.opening.at)})` : ''}`, m.opening ? formatMoney(m.opening.value) : '—', 'month-opening')}
+        {stat(`Closing stock${m.closing ? ` (${shortDate(m.closing.at)})` : ''}`, m.closing ? formatMoney(m.closing.value) : '—', 'month-closing')}
+        {stat('Waste', formatMoney(waste.total), 'month-waste', `${waste.entries} logged`)}
       </dl>
       <p className="text-xs text-muted" data-testid="month-counts">
         {m.counts.length} {m.counts.length === 1 ? 'count' : 'counts'} in {name}
-        {m.periods > 0 ? `, ${m.periods} ${m.periods === 1 ? 'period' : 'periods'} ending this month` : ''}.
+        {m.periods > 0 ? `, ${m.periods} ${m.periods === 1 ? 'period' : 'periods'} ending in it` : ''}. Everything here goes by the
+        date it happened (the count date, the invoice date, the day waste was logged), however late it was entered.
       </p>
       {note && (
         <p className="text-xs text-muted" data-testid="month-note">

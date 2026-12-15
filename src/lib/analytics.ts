@@ -44,6 +44,7 @@ type Events = {
   inventory_sales_saved: { drinks: number };
   /** POS sales added before the count that closes the period (kept for the next count). */
   inventory_sales_pending: { drinks: number };
+  inventory_dates_picked: { custom: boolean };
   inventory_month_picked: { months: number };
   compare_changed: { grain: string; category: string };
   sales_report_placed: { matched: boolean; latest: boolean; drinks: number };

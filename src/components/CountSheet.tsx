@@ -33,7 +33,7 @@ export interface CountDraft {
   entries: Record<string, DraftEntry>;
   /** Set when an existing count is being corrected. */
   editingId?: string;
-  /** Received was filled in from invoices scanned after this (the last count's save). */
+  /** Received was filled in from invoices dated after this (the count before this one) up to this count's date. */
   invoicedSince?: string;
   /** When it was last changed (ms), so this device's copy and the account's can be told apart. */
   changedAt?: number;
@@ -223,9 +223,9 @@ export default function CountSheet({
       )}
       {draft.invoicedSince && Object.values(draft.entries).some((e) => e.invoiced) && (
         <p className="rounded-lg border border-line px-3 py-2 text-sm text-cream" data-testid="count-invoiced-note">
-          Received is filled in from the invoices you scanned since your last count (
-          {new Date(draft.invoicedSince).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}). Change any that
-          are wrong.
+          Received is filled in from your invoices dated after your last count (
+          {new Date(draft.invoicedSince).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}) up to this count&apos;s date.
+          Change the date and it follows. Change any that are wrong.
         </p>
       )}
 

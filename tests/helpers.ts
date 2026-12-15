@@ -213,15 +213,18 @@ export async function mockDeliveries(page: Page, rows: DeliveryRow[], opts: { re
   await page.route(`https://${ref}.supabase.co/rest/v1/deliveries**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'GET') {
-      const since = new URL(req.url()).searchParams.get('received_at')?.replace('gt.', '') ?? '';
-      queries.push(since);
-      return route.fulfill({ json: rows.filter((r) => r.received_at > since) });
+      // received_at=gt.<after>&received_at=lte.<up to>: the window between two counts.
+      const filters = new URL(req.url()).searchParams.getAll('received_at');
+      const after = filters.find((f) => f.startsWith('gt.'))?.slice(3) ?? '';
+      const upTo = filters.find((f) => f.startsWith('lte.'))?.slice(4) ?? '\uffff';
+      queries.push(`${after}..${upTo === '\uffff' ? '' : upTo}`);
+      return route.fulfill({ json: rows.filter((r) => r.received_at > after && r.received_at <= upTo) });
     }
     if (req.method() === 'POST') {
       if (opts.refuse) {
         return route.fulfill({ status: 403, json: { code: '42501', message: 'new row violates row-level security policy for table "deliveries"' } });
       }
-      for (const r of req.postDataJSON() as Omit<DeliveryRow, 'received_at'>[]) rows.push({ ...r, received_at: new Date().toISOString() });
+      for (const r of req.postDataJSON() as (Omit<DeliveryRow, 'received_at'> & { received_at?: string })[]) rows.push({ ...r, received_at: r.received_at ?? new Date().toISOString() });
       return route.fulfill({ status: 201, body: '' });
     }
     return route.fulfill({ status: 204 });

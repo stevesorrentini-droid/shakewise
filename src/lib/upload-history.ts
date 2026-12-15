@@ -275,8 +275,9 @@ export async function listUploads(db: SupabaseClient, venueId: string): Promise<
   return (data ?? []).map(fromRow);
 }
 
-export async function logUpload(db: SupabaseClient, venueId: string, u: NewUpload): Promise<void> {
+export async function logUpload(db: SupabaseClient, venueId: string, u: NewUpload, id?: string): Promise<void> {
   const { error } = await db.from('upload_history').insert({
+    ...(id ? { id } : {}),
     venue_id: venueId,
     kind: u.kind,
     doc_date: u.docDate,
