@@ -16,6 +16,7 @@ import { listAccountCocktails, withoutExample, type SavedCocktail } from '@/lib/
 import { applyUpdates, priceRiseReport, type PriceAlertReport } from '@/lib/price-alerts';
 import { getSupabase } from '@/lib/supabase';
 import { receivedAtFor, recordDeliveries } from '@/lib/deliveries';
+import { historyChanged } from '@/lib/history-events';
 import { dayLabel, dayOf, invoiceDay, invoiceUpload, logUpload } from '@/lib/upload-history';
 import { spreadsheetText } from '@/lib/spreadsheet-text';
 import { formatMoney } from '@/lib/costing';
@@ -431,6 +432,7 @@ export default function InvoiceScanner({ onClose, mode = 'invoice' }: { onClose:
     if (summary.failed === 0 && mode === 'invoice' && step.kind === 'review') {
       await logInvoice(step.invoice, step.label);
     }
+    if (mode === 'invoice') historyChanged();
     setSaving(false);
     if (mode === 'import') track('bottle_import_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });
     else track('invoice_scan_saved', { added: summary.added, updated: summary.updated, failed: summary.failed });

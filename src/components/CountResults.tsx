@@ -26,6 +26,8 @@ import { useAuth } from './AuthProvider';
 import { useVenue } from './VenueProvider';
 import ExportButtons from './ExportButtons';
 import { listWaste, wasteBetween, type WasteEntry } from '@/lib/waste';
+import { listDeliveriesBetween, receivedByItem } from '@/lib/deliveries';
+import { useHistoryVersion } from '@/lib/history-events';
 import type { PriceItem } from '@/lib/price-list';
 
 export function countDate(iso: string): string {
@@ -80,6 +82,7 @@ export default function CountResults({
   periods,
   onMoveSales,
   wasteVersion = 0,
+  onSaveLines,
 }: {
   count: InventoryCount;
   previous: InventoryCount | null;
@@ -98,6 +101,8 @@ export default function CountResults({
   onMoveSales?: (countId: string, sales: SaleLine[]) => Promise<void>;
   /** Goes up when the Waste log changes, to load it again. */
   wasteVersion?: number;
+  /** Saves new lines on this count (Received updated from invoices dated in its period). */
+  onSaveLines?: (lines: InventoryCount['lines']) => Promise<void>;
 }) {
   const value = countValue(count.lines);
   const parById = useMemo(() => new Map(items.map((i) => [i.id, i.par ?? null])), [items]);
@@ -119,6 +124,7 @@ export default function CountResults({
   const kitchen = useKitchenCounts();
   const { session } = useAuth();
   const venue = useVenue().venue;
+  const filed = useHistoryVersion();
   // The Waste log: what was logged in this count's period comes out of the gap.
   const [waste, setWaste] = useState<WasteEntry[]>([]);
   const venueId = venue?.id;
@@ -135,7 +141,43 @@ export default function CountResults({
     return () => {
       cancelled = true;
     };
-  }, [venueId, hasPrevious, items, wasteVersion]);
+  }, [venueId, hasPrevious, items, wasteVersion, filed]);
+
+  // Invoices dated in this count's period, which may have been scanned after it was saved:
+  // what they brought in that Received doesn't show yet.
+  const filedForInvoices = filed;
+  const [invoiced, setInvoiced] = useState<Record<string, number> | null>(null);
+  const [updating, setUpdating] = useState<'idle' | 'saving' | 'done' | 'error'>('idle');
+  const previousAt = previous?.countedAt ?? null;
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db || !venueId || !previousAt) return;
+    let cancelled = false;
+    listDeliveriesBetween(db, venueId, previousAt, count.countedAt)
+      .then((list) => !cancelled && setInvoiced(receivedByItem(list)))
+      .catch(() => {
+        // Without it there's just no suggestion.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [venueId, previousAt, count.countedAt, filedForInvoices]);
+  const notReceived = invoiced
+    ? count.lines
+        .map((l) => ({ line: l, invoiced: invoiced[l.itemId] ?? 0 }))
+        .filter(({ line, invoiced: units }) => units - (line.received ?? 0) > 0.0001)
+    : [];
+
+  async function updateReceived() {
+    if (!onSaveLines || !invoiced) return;
+    setUpdating('saving');
+    try {
+      await onSaveLines(count.lines.map((l) => ((invoiced[l.itemId] ?? 0) > (l.received ?? 0) ? { ...l, received: invoiced[l.itemId] } : l)));
+      setUpdating('done');
+    } catch {
+      setUpdating('error');
+    }
+  }
 
   /** The kitchen's count closest to this one, from Searwise, with this bar count: one file. */
   async function barAndKitchen(): Promise<Report> {
@@ -391,6 +433,48 @@ export default function CountResults({
           </p>
         ) : (
           <>
+            {canChange && onSaveLines && notReceived.length > 0 && (
+              <div className="flex flex-col gap-2 rounded-xl border border-brass/60 bg-panel p-4" data-testid="count-invoices-missing">
+                <p className="text-sm text-cream">
+                  Invoices dated between {countDate(previous.countedAt)} and this count brought in more than its Received shows
+                  {notReceived.length === 1 ? '' : ` for ${notReceived.length} bottles`}:
+                </p>
+                <ul className="text-sm text-muted">
+                  {notReceived.slice(0, 8).map(({ line, invoiced: units }) => (
+                    <li key={line.itemId} data-testid="count-invoices-missing-line">
+                      {line.name}: {formatUnits(Math.round(units * 100) / 100, line.format)} on invoices, Received{' '}
+                      {formatUnits(Math.round((line.received ?? 0) * 100) / 100, line.format)}
+                    </li>
+                  ))}
+                  {notReceived.length > 8 && <li>and {notReceived.length - 8} more</li>}
+                </ul>
+                <p className="text-xs text-muted">
+                  Usually an invoice scanned after this count was saved, or one whose date was fixed later. Updating Received changes
+                  what this period used; the bottles counted stay as they are.
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={updating === 'saving'}
+                    onClick={() => void updateReceived()}
+                    className="rounded-md bg-brass px-4 py-2 text-sm font-medium text-ink disabled:opacity-60"
+                    data-testid="count-invoices-apply"
+                  >
+                    {updating === 'saving' ? 'Updating…' : 'Update Received from invoices'}
+                  </button>
+                  {updating === 'error' && (
+                    <p className="text-sm text-warn" role="alert">
+                      Couldn&apos;t update it. Try again.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+            {updating === 'done' && notReceived.length === 0 && (
+              <p className="text-sm text-good" role="status" data-testid="count-invoices-updated">
+                Received updated from the invoices dated in this period. Usage below is updated.
+              </p>
+            )}
             <p className="text-sm text-muted">
               Since {countDate(previous.countedAt)}: what went out (last count + received − this count), next to what the
               drinks you sold should have used and what was logged as waste. A gap is pour heavy, unlogged comps or spills,

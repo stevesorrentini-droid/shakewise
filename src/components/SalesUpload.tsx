@@ -11,6 +11,7 @@ import { venueHeaders } from '@/lib/venues';
 import { reportLabel } from '@/lib/sales-periods';
 import { getSupabase } from '@/lib/supabase';
 import { logUpload, salesUpload } from '@/lib/upload-history';
+import { historyChanged } from '@/lib/history-events';
 import PourLoader from './PourLoader';
 
 type Step =
@@ -101,6 +102,7 @@ export default function SalesUpload({
     try {
       await logUpload(db, venueId, salesUpload(sold, drinks, { from, to }, fileName));
       track('sales_report_filed', { drinks: Object.keys(sold).length, dated: Boolean(to || from) });
+      historyChanged();
     } catch {
       // Drinks sold are filled in either way; only the tab misses this one.
     }

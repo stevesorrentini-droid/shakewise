@@ -21,6 +21,7 @@ import {
 } from '@/lib/upload-history';
 import { uploadsReport } from '@/lib/uploads-report';
 import ExportButtons from './ExportButtons';
+import { useHistoryVersion } from '@/lib/history-events';
 import { useCanEdit, useVenue } from './VenueProvider';
 
 type Show = 'all' | UploadKind;
@@ -46,6 +47,7 @@ export default function UploadsHistory({ userId, venueId, reload = 0 }: { userId
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const filed = useHistoryVersion();
 
   useEffect(() => {
     const db = getSupabase();
@@ -61,7 +63,7 @@ export default function UploadsHistory({ userId, venueId, reload = 0 }: { userId
     return () => {
       cancelled = true;
     };
-  }, [venueId, reload]);
+  }, [venueId, reload, filed]);
 
   useEffect(() => {
     if (uploads) track('uploads_opened', { uploads: uploads.length });

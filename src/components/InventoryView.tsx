@@ -7,6 +7,7 @@ import { BETA_ENDS_SHORT, billingTurnedOn, PRO_PRICE_LABEL, proFreeText, TRIAL_N
 import { formatMoney, formatPct } from '@/lib/costing';
 import { activeMonths, dayOfIso, inRange, monthLabel, monthRange, periodSummary, purchasesIn, rangeLabel, wasteIn, type DayRange, type PeriodSummary } from '@/lib/monthly';
 import { listUploads, type UploadRecord } from '@/lib/upload-history';
+import { useHistoryVersion } from '@/lib/history-events';
 import { listWaste, type WasteEntry } from '@/lib/waste';
 import TermsNote from './TermsNote';
 import { countValue, onHand, type InventoryCount, type SaleLine } from '@/lib/inventory';
@@ -230,6 +231,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   const [customRange, setCustomRange] = useState<DayRange | null>(null);
   // Invoices (by the date on them) and waste (by the day it happened), for the summary.
   const [history, setHistory] = useState<{ uploads: UploadRecord[]; waste: WasteEntry[] }>({ uploads: [], waste: [] });
+  const filed = useHistoryVersion();
   useEffect(() => {
     const db = getSupabase();
     if (!db) return;
@@ -241,7 +243,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
     return () => {
       cancelled = true;
     };
-  }, [venueId, priceList.items, wasteVersion]);
+  }, [venueId, priceList.items, wasteVersion, filed]);
   // "Upload an existing count" open on the page.
   const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -398,11 +400,15 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   }
 
   /** An uploaded count, checked: it opens on the count sheet under its date, to review and save. */
-  function applyImported(totals: VoiceTotal[], date: string) {
-    const entries: CountDraft['entries'] = Object.fromEntries(
+  async function applyImported(totals: VoiceTotal[], date: string) {
+    const counted: CountDraft['entries'] = Object.fromEntries(
       totals.map((t) => [t.itemId, { ...emptyEntry(), full: String(t.full), partial: t.partial }]),
     );
-    setDraft({ date, note: 'Uploaded count', entries, ...(draft?.sales?.length ? { sales: draft.sales } : {}) });
+    // Received fills in from the invoices dated in its period, as for a count typed here.
+    const { received, from } = await invoicedFor(date);
+    const entries = withInvoiced(counted, received);
+    const any = Object.values(entries).some((e) => e.invoiced !== undefined);
+    setDraft({ date, note: 'Uploaded count', entries, ...(any && from ? { invoicedSince: from } : {}), ...(draft?.sales?.length ? { sales: draft.sales } : {}) });
     setImporting(false);
     setMode({ kind: 'counting' });
   }
@@ -501,6 +507,15 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
     }
   }
 
+  /** A saved count's lines changed (Received updated from invoices dated in its period). */
+  async function saveLines(count: InventoryCount, lines: InventoryCount['lines']) {
+    const db = getSupabase();
+    if (!db) throw new Error('Accounts are not available right now.');
+    const saved = await saveCount(db, { ...count, lines }, venueId);
+    setCounts((prev) => (prev ?? []).map((c) => (c.id === saved.id ? saved : c)));
+    track('inventory_received_updated', { items: lines.length });
+  }
+
   async function saveSales(count: InventoryCount, sales: SaleLine[]) {
     const db = getSupabase();
     if (!db) throw new Error('Accounts are not available right now.');
@@ -585,6 +600,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
             items={items}
             cocktails={store.cocktails}
             onSaveSales={(sales) => saveSales(count, sales)}
+            onSaveLines={(lines) => saveLines(count, lines)}
             onEdit={() => editCount(count)}
             onDelete={() => remove(count)}
             focusSales={mode.focusSales}
