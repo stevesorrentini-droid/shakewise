@@ -289,7 +289,7 @@ test.describe('Email me this report', () => {
     await page.getByTestId('tab-menu').click();
     await page.getByTestId('menu-report-open').click();
 
-    await expect(page.getByTestId('menu-report-status')).toHaveText('Sent to new@testbar.com. Check your inbox.');
+    await expect(page.getByTestId('menu-report-status')).toHaveText("Sent to new@testbar.com. Check your inbox, or Spam if it's not there.");
     expect(sent).toHaveLength(1);
     expect(sent[0].lines.map((l) => l.name).sort()).toEqual(['Buffalo Trace', 'Old Fashioned (example)']);
   });

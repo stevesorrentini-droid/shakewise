@@ -1,4 +1,4 @@
-import { REPLY_TO, renderWelcomeEmail, WELCOME_FROM, WELCOME_SINCE } from '@/lib/emails';
+import { renderWelcomeEmail, WELCOME_FROM, WELCOME_SINCE, welcomeReplyTo } from '@/lib/emails';
 import { sendEmail } from '@/lib/server/email';
 import { errorResponse, getAdminDb, siteOrigin } from '@/lib/server/stripe';
 
@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   }
   if (!isNew) return Response.json({ sent: false, reason: 'older account' });
 
-  const sent = await sendEmail({ ...renderWelcomeEmail(siteOrigin(req)), from: process.env.WELCOME_FROM_EMAIL ?? WELCOME_FROM, to: user.email, replyTo: REPLY_TO });
+  const sent = await sendEmail({ ...renderWelcomeEmail(siteOrigin(req)), from: process.env.WELCOME_FROM_EMAIL ?? WELCOME_FROM, to: user.email, replyTo: welcomeReplyTo() });
   // Not sent: let a later sign-in try again.
   if (!sent) await db.from('welcome_emails').delete().eq('user_id', user.id);
   return Response.json({ sent });

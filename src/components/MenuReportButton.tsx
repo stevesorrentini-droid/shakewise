@@ -25,7 +25,7 @@ export default function MenuReportButton({ lines }: { lines: MenuLine[] }) {
     try {
       const to = await sendMenuReport(token, reportInput(lines));
       track('menu_report_sent', { lines: lines.length, queued: false });
-      setState({ kind: 'sent', text: `Sent to ${to}. Check your inbox.` });
+      setState({ kind: 'sent', text: `Sent to ${to}. Check your inbox, or Spam if it's not there.` });
     } catch (e) {
       setState({ kind: 'error', text: e instanceof Error ? e.message : "The report couldn't be sent." });
     }

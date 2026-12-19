@@ -5,6 +5,7 @@ import type { SignInSource } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
 import { inAppBrowserName } from '@/lib/sign-in-link';
+import { SPAM_HINT } from '@/lib/inbox-hint';
 import { rememberReturnTo } from '@/lib/return-to';
 import { enabledProviders, PROVIDER_LABEL, providersKey, type SignInProvider } from '@/lib/sign-in-providers';
 
@@ -220,6 +221,9 @@ export default function SignInForm({
               {codeError}
             </p>
           )}
+          <p className="text-xs text-muted" data-testid={`${testIdPrefix}-spam-hint`}>
+            {SPAM_HINT}
+          </p>
         </form>
       )}
     </div>

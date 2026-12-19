@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { BETA_ENDS_AT, billingLive, billingStartsAt } from '../../src/lib/billing';
 import { codeGivesPro, codeProUntil, codeStartsAt, normalizeCode } from '../../src/lib/pro-codes';
-import { plausibleEmail, renderFeedbackEmail, renderWelcomeEmail } from '../../src/lib/emails';
+import { plausibleEmail, renderFeedbackEmail, renderWelcomeEmail, REPLY_TO, welcomeReplyTo } from '../../src/lib/emails';
 
 const BETA_END = Date.parse(BETA_ENDS_AT);
 const DEC_10 = Date.parse('2026-12-10T15:00:00Z');
@@ -61,6 +61,12 @@ test.describe('Pro codes', () => {
 });
 
 test.describe('Emails', () => {
+  test('welcome replies go to REPLY_TO_EMAIL when set, else the Gmail fallback', () => {
+    expect(welcomeReplyTo({})).toBe(REPLY_TO);
+    expect(welcomeReplyTo({ REPLY_TO_EMAIL: '  ' })).toBe(REPLY_TO);
+    expect(welcomeReplyTo({ REPLY_TO_EMAIL: ' steven@shakewise.app ' })).toBe('steven@shakewise.app');
+  });
+
   test('the welcome email says the beta runs until December 14, then how Pro works', () => {
     const e = renderWelcomeEmail('https://www.shakewise.app', DEC_10);
     expect(e.subject).toBe('Welcome to Shakewise');

@@ -15,6 +15,14 @@ export const WELCOME_SINCE = '2026-12-07T00:00:00Z';
 export const WELCOME_FROM = 'Steven at Shakewise <steven@shakewise.app>';
 export const REPLY_TO = 'stevesorrentini@gmail.com';
 
+/**
+ * Where replies to the welcome email go. A Gmail Reply-To on mail from shakewise.app is a known
+ * spam signal, so once steven@shakewise.app forwards to Gmail, set REPLY_TO_EMAIL to it in Vercel.
+ */
+export function welcomeReplyTo(env: Record<string, string | undefined> = process.env): string {
+  return env.REPLY_TO_EMAIL?.trim() || REPLY_TO;
+}
+
 const wrap = (inner: string) => `<!doctype html><html><body style="margin:0;background:#f6f2ea;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1a16;">
 <div style="max-width:560px;margin:0 auto;padding:28px 18px;font-size:15px;line-height:1.55;">
 <p style="margin:0;font-size:12px;letter-spacing:3px;color:#9a7b3f;">SHAKEWISE</p>

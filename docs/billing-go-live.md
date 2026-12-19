@@ -67,7 +67,7 @@ Codes are capital letters, numbers and dashes. People can type them under **Have
 
 ## The welcome email and feedback
 
-- **Welcome email:** sent once to every account made from December 7, 2026 on, from `Steven at Shakewise <steven@shakewise.app>`, with replies going to stevesorrentini@gmail.com. It uses the same Resend setup as the menu report. To change the sender, set `WELCOME_FROM_EMAIL` in Vercel.
+- **Welcome email:** sent once to every account made from December 7, 2026 on, from `Steven at Shakewise <steven@shakewise.app>`, with replies going to stevesorrentini@gmail.com. It uses the same Resend setup as the menu report. To change the sender, set `WELCOME_FROM_EMAIL` in Vercel. A Gmail Reply-To on mail from shakewise.app counts against it with spam filters, so once steven@shakewise.app forwards to your Gmail (Namecheap → Domain → Redirect Email), set `REPLY_TO_EMAIL` to `steven@shakewise.app` in Vercel and redeploy.
 - **Feedback button:** at the bottom of every page. Each note is saved (Supabase → Table Editor → `feedback`) and emailed to stevesorrentini@gmail.com, with Reply going straight to the sender when they left an address. To send them somewhere else, set `FEEDBACK_TO_EMAIL` in Vercel.
 
 ## Rolling back

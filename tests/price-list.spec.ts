@@ -71,6 +71,8 @@ test.describe('Sign in (signed out)', () => {
     await page.getByTestId('sign-in-email').fill('owner@testbar.com');
     await page.getByTestId('sign-in-submit').click();
     await expect(page.getByTestId('sign-in-message')).toHaveText('Check owner@testbar.com for your sign-in link.');
+    // The first email from Shakewise can land in Spam: say where to look and how to fix it.
+    await expect(page.getByTestId('sign-in-spam-hint')).toContainText('mark it Not spam');
   });
 });
 
