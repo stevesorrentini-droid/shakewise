@@ -1,10 +1,19 @@
 # Shakewise
 
+[![Tests](https://github.com/stevesorrentini-droid/shakewise/actions/workflows/tests.yml/badge.svg)](https://github.com/stevesorrentini-droid/shakewise/actions/workflows/tests.yml)
+
 **Beverage costing for every pour.** A web app for bar managers, beverage directors and independent bar owners: cost any spirit, wine, sake, beer or cocktail, see the pour cost %, and get the menu price that hits your target.
 
 **Live:** [www.shakewise.app](https://www.shakewise.app)
 
 Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ownership, SOPs, beverage programs) moving into QA / SDET. Shakewise is the tool I wanted behind the bar, built test-first.
+
+## For reviewers
+
+- **What it is:** a live costing and inventory app for bars, used by real operators in a free beta.
+- **Tests:** 413 unit tests and 338 end-to-end tests, the end-to-end ones run in Chromium, Firefox and WebKit, so 1,427 runs on every push and pull request ([CI](.github/workflows/tests.yml)). Plus 5 database rule scripts and 4 manual test checklists with answer keys.
+- **Where to look:** [Testing](#testing) for the approach, [page objects](tests/pages/) for the calculator tests, and three bug reports worth reading: [money typed two ways](../../issues/11), [sign-in tokens back in the address bar](../../issues/12) and [a case of wine at $144 a bottle](../../issues/13).
+- **Run it:** `npm install`, `npx playwright install`, then `npm test`.
 
 ---
 
@@ -16,7 +25,7 @@ The full feature list is in [docs/features.md](docs/features.md).
 
 ## Testing
 
-**1,427 automated tests**, run with [Playwright](https://playwright.dev):
+**1,427 automated test runs**, with [Playwright](https://playwright.dev), on every push and pull request:
 
 | Layer | Count | What it covers |
 |---|---|---|
