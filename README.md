@@ -10,7 +10,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## For reviewers
 
-- **What it is:** a live costing and inventory app for bars, used by real operators in a free beta.
+- **What it is:** a live costing and inventory app for bars, with paying customers.
 - **Tests:** 446 unit tests and 353 end-to-end tests, the end-to-end ones run in Chromium, Firefox and WebKit, so 1,505 runs on every push and pull request ([CI](.github/workflows/tests.yml)). Plus 5 database rule scripts and 4 manual test checklists with answer keys.
 - **Where to look:** [Testing](#testing) for the approach, [page objects](tests/pages/) for the calculator tests, and three bug reports worth reading: [money typed two ways](../../issues/11), [sign-in tokens back in the address bar](../../issues/12) and [a case of wine at $144 a bottle](../../issues/13).
 - **Run it:** `npm install`, `npx playwright install`, then `npm test`.
@@ -159,7 +159,7 @@ Then run the `supabase/*.sql` files in order (001 to 030) in the Supabase SQL Ed
 
 ### Payments (Stripe)
 
-Pro is free during the beta. The payment code is in place and tested, and stays off until `NEXT_PUBLIC_BILLING_ENABLED=true`. New accounts get a 30-day free trial (`PRO_TRIAL_DAYS` in `lib/billing.ts`); the full launch steps are in [docs/billing-go-live.md](docs/billing-go-live.md).
+The free beta ended on December 14, 2026, and Pro is now a paid plan. In a new environment, payments stay off until `NEXT_PUBLIC_BILLING_ENABLED=true` or the date in `NEXT_PUBLIC_BILLING_STARTS`. New accounts get a 30-day free trial (`PRO_TRIAL_DAYS` in `lib/billing.ts`); the full launch steps are in [docs/billing-go-live.md](docs/billing-go-live.md).
 
 | Variable | Where | Secret? |
 |---|---|---|
@@ -183,9 +183,9 @@ Pro is free during the beta. The payment code is in place and tested, and stays 
 - [x] Live on Vercel with analytics
 - [x] Accounts, saved price list, linked and synced cocktails
 - [x] Custom email sending for sign-in links
-- [x] Pro plan with Stripe (built, free during the beta)
-- [x] 30-day free trial, card up front (built, in test mode)
-- [ ] Turn on paid plans once testers want them ([checklist](docs/billing-go-live.md))
+- [x] Pro plan with Stripe
+- [x] 30-day free trial, card up front
+- [x] Paid plans turned on ([checklist](docs/billing-go-live.md))
 - [x] Invoice photo/PDF reading with a confirm step
 - [x] Menu check-up: grade every drink against its target, worst first, with a one-tap fix
 - [x] Inventory (Pro): counts in tenths, stock value, pars and order list, variance against drinks sold
