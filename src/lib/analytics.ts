@@ -60,6 +60,7 @@ type Events = {
   waste_logged: { reason: string; backdated: boolean };
   waste_removed: { reason: string };
   inventory_count_imported: { lines: number; matched: number; kind: string };
+  count_sheet_printed: { items: number };
   menu_report_sent: { lines: number; queued: boolean };
   add_bottle_opened: { from_tab: string };
   cocktail_bottle_added: { source: 'price_list' | 'example' | 'house_made'; category: string };

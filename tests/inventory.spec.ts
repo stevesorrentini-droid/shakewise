@@ -160,6 +160,21 @@ test.describe('Inventory', () => {
     expect(counts[0].lines).toContainEqual(expect.objectContaining({ itemId: 'ml', full: 2, partial: 6, cost: 28, unitsPerCase: 24 }));
   });
 
+  test('print a blank count sheet to count on paper: every bottle by category, Par, and empty Full and Open boxes', async ({ page }) => {
+    await openInventory(page, bar());
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('inventory-print-sheet').click()]);
+    const day = await page.evaluate(() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    });
+    expect(file.suggestedFilename()).toBe(`${TEST_VENUE.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-count-sheet-${day}.pdf`);
+    const pdf = (await (await import('node:fs/promises')).readFile(await file.path())).toString('latin1');
+    expect(pdf.startsWith('%PDF')).toBe(true);
+    for (const text of ['Buffalo Trace', 'Campari', 'Modelo Especial', 'Miller Lite', 'Spirits', 'Beer', 'Counted by']) expect(pdf).toContain(`(${text}`);
+    // No costs on a sheet for whoever is counting.
+    expect(pdf).not.toContain('$27');
+  });
+
   test('a half-done count is kept on the device through a refresh', async ({ page }) => {
     await openInventory(page, bar());
     await page.getByTestId('inventory-start').click();

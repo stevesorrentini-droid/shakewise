@@ -218,6 +218,8 @@ function VenueWorkspace({ userId, openSales }: { userId: string; openSales: numb
 function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: string; venueId: string; openSales: number; wasteVersion?: number }) {
   // The count in progress is saved per person and venue (the first venue keeps the old key).
   const draftKey = firstOwnedVenueId(useVenue().venues) === venueId ? userId : `${userId}:${venueId}`;
+  const venueName = useVenue().venue?.name ?? '';
+  const [printing, setPrinting] = useState<'idle' | 'busy' | 'failed'>('idle');
   // Staff count and fix their own counts; a teammate's count is theirs to read.
   const canEdit = useCanEdit();
   const priceList = usePriceList();
@@ -379,6 +381,22 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   const items = priceList.items;
   // Batches that can be counted: house-made recipes with a yield, and batches from the Batches tab.
   const countBatches = useMemo(() => countableBatches(store.cocktails, items), [store.cocktails, items]);
+
+  /** A blank sheet to count on paper: every bottle and batch, no costs. Photograph it later to upload the count. */
+  async function printSheet() {
+    setPrinting('busy');
+    try {
+      const { printableCount, printableCountPdfBytes, printableFileName } = await import('@/lib/printable-count');
+      const { download } = await import('@/lib/export-files');
+      const sheet = printableCount(items, countBatches, venueName);
+      download(new Blob([printableCountPdfBytes(sheet)], { type: 'application/pdf' }), `${printableFileName(sheet)}.pdf`);
+      track('count_sheet_printed', { items: sheet.rows });
+      setPrinting('idle');
+    } catch (e) {
+      console.error('Count sheet failed', e);
+      setPrinting('failed');
+    }
+  }
   // Correcting a saved count keeps what was in its batches that day.
   const editing = draft?.editingId ? (counts ?? []).find((c) => c.id === draft.editingId) : undefined;
   const sheetBatches = useMemo(() => (editing ? batchesForEdit(editing.batches, countBatches) : countBatches), [editing, countBatches]);
@@ -661,6 +679,20 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
           >
             Upload an existing count
           </button>
+        )}
+        <button
+          type="button"
+          onClick={() => void printSheet()}
+          disabled={printing === 'busy'}
+          className="rounded-md border border-line px-4 py-2 text-sm text-cream hover:border-brass disabled:opacity-50"
+          data-testid="inventory-print-sheet"
+        >
+          {printing === 'busy' ? 'Making the sheet…' : 'Print a count sheet'}
+        </button>
+        {printing === 'failed' && (
+          <span className="text-sm text-bad" role="alert" data-testid="inventory-print-error">
+            The count sheet couldn&apos;t be made. Try again.
+          </span>
         )}
         {draft && counting && (
           <span className="text-sm text-muted" data-testid="inventory-draft-note">
