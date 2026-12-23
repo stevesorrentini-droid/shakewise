@@ -23,6 +23,10 @@ Cost any spirit, wine, sake, beer or cocktail, see the pour cost %, and get the 
 
 The full feature list is in [docs/features.md](docs/features.md).
 
+## How I built this
+
+I build Shakewise with Claude Code as a pair programmer. I decide what each feature and test has to prove, write the acceptance criteria and test plans, run the suite in all three browsers, and check every failure and fix before it ships. Claude Code drafts much of the code and tests, and commits it helped with carry a Co-Authored-By line.
+
 ## Testing
 
 **1,427 automated test runs**, with [Playwright](https://playwright.dev), on every push and pull request:
