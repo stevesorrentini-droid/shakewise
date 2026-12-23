@@ -134,7 +134,7 @@ test.describe('Usage and variance', () => {
   });
 
   test('no sales entered: everything used is a gap, with no % (nothing was expected)', () => {
-    const rows = variance([{ itemId: 'gin', name: 'Gin', start: 2, received: 0, end: 1, used: 1, cost: 30 }], new Map());
+    const rows = variance([{ itemId: 'gin', name: 'Gin', start: 2, received: 0, end: 1, used: 1, cost: 30, startInBatches: 0, endInBatches: 0 }], new Map());
     expect(rows[0]).toMatchObject({ gap: 1, gapValue: 30, gapPct: null });
   });
 });

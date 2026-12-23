@@ -14,6 +14,8 @@ export interface VoiceItem {
   format: 'bottle' | 'keg' | 'case';
   sizeMl: number;
   unitsPerCase: number | null;
+  /** A house-made recipe or a batched cocktail, counted in whole batches plus tenths. */
+  batch?: boolean;
 }
 
 /** One thing heard: a bottle and how many. Several lines can be the same bottle (well + back stock). */
@@ -112,10 +114,10 @@ export function voiceTotals(lines: VoiceLine[], items: VoiceItem[]): VoiceTotal[
 }
 
 /** "3 full + 0.5", "2 cases + 6 loose", "none": how an amount is shown in the review. */
-export function amountLabel(item: Pick<VoiceItem, 'format' | 'unitsPerCase'>, full: number, partial: number): string {
+export function amountLabel(item: Pick<VoiceItem, 'format' | 'unitsPerCase' | 'batch'>, full: number, partial: number): string {
   if (full === 0 && partial === 0) return 'none';
-  const unit = item.format === 'keg' ? 'keg' : item.format === 'case' ? 'case' : 'bottle';
-  const fullText = `${full} ${unit}${full === 1 ? '' : 's'}`;
+  const unit = item.batch ? 'batch' : item.format === 'keg' ? 'keg' : item.format === 'case' ? 'case' : 'bottle';
+  const fullText = `${full} ${unit}${full === 1 ? '' : unit === 'batch' ? 'es' : 's'}`;
   if (partial === 0) return fullText;
   const openText = countsLoose(item) ? `${partial} loose` : `${partial.toFixed(1).replace(/^0/, '')} open`;
   return full === 0 ? openText : `${fullText} + ${openText}`;
@@ -125,6 +127,10 @@ export function amountLabel(item: Pick<VoiceItem, 'format' | 'unitsPerCase'>, fu
 export function itemsForPrompt(items: VoiceItem[]): string {
   return items
     .map((i) => {
+      if (i.batch) {
+        const made = i.sizeMl >= 1000 ? `${Math.round(i.sizeMl / 10) / 100} L` : `${Math.round(i.sizeMl)} ml`;
+        return [i.id, i.name, 'house batch', `one batch is ${made}`, 'full batches + tenths of the open one'].join(' | ');
+      }
       const size =
         i.format === 'keg'
           ? 'keg'

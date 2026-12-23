@@ -6,6 +6,8 @@ import SalesUpload from './SalesUpload';
 import { periodForReport, periodLabel, reportLabel, salesFromSold, type SalesPeriod } from '@/lib/sales-periods';
 import { formatMoney, formatPct } from '@/lib/costing';
 import {
+  batchOnHand,
+  batchValue,
   countValue,
   expectedUsage,
   formatUnits,
@@ -18,6 +20,7 @@ import {
   type SaleLine,
 } from '@/lib/inventory';
 import { parseAmount } from '@/lib/parse';
+import { formatBatches } from '@/lib/batch-count';
 import { inventoryReport, inventoryTotals, type Report } from '@/lib/export-report';
 import { SISTER } from '@/lib/app-switch';
 import { combineReports, type ReportPart } from '@/lib/combined-report';
@@ -104,7 +107,8 @@ export default function CountResults({
   /** Saves new lines on this count (Received updated from invoices dated in its period). */
   onSaveLines?: (lines: InventoryCount['lines']) => Promise<void>;
 }) {
-  const value = countValue(count.lines);
+  const value = countValue(count.lines, count.batches);
+  const batchesOnHand = (count.batches ?? []).filter((b) => batchOnHand(b) > 0);
   const parById = useMemo(() => new Map(items.map((i) => [i.id, i.par ?? null])), [items]);
   const orders = orderList(count.lines, parById);
   const orderTotal = orders.reduce((s, o) => s + o.order * o.cost, 0);
@@ -210,6 +214,8 @@ export default function CountResults({
   const costById = new Map(count.lines.map((l) => [l.itemId, l.cost]));
   const totals = summarizeVariance(rows, costById);
   const formatById = new Map(count.lines.map((l) => [l.itemId, l.format]));
+  const usageById = new Map(usage.map((u) => [u.itemId, u]));
+  const anyBatched = usage.some((u) => u.startInBatches > 0 || u.endInBatches > 0);
 
   /** `auto`: a sales box was just left. Saves only when something changed, and says so quietly. */
   async function saveSales(auto = false) {
@@ -385,7 +391,12 @@ export default function CountResults({
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="On hand" value={formatMoney(value.total)} hint={`${count.lines.length} ${count.lines.length === 1 ? 'item' : 'items'} counted`} testId="count-value-total" />
+        <Stat
+          label="On hand"
+          value={formatMoney(value.total)}
+          hint={`${count.lines.length} ${count.lines.length === 1 ? 'item' : 'items'} counted${batchesOnHand.length ? `, ${batchesOnHand.length} ${batchesOnHand.length === 1 ? 'batch' : 'batches'}` : ''}`}
+          testId="count-value-total"
+        />
         {value.byCategory.map((c) => (
           <Stat
             key={c.category}
@@ -394,7 +405,24 @@ export default function CountResults({
             testId={`count-value-${c.category}`}
           />
         ))}
+        {batchesOnHand.length > 0 && <Stat label="Batches" value={formatMoney(value.batches)} testId="count-value-batches" />}
       </div>
+
+      {batchesOnHand.length > 0 && (
+        <div className="flex flex-col gap-2" data-testid="count-batches-list">
+          <h4 className="text-lg text-cream">Batches on hand</h4>
+          <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
+            {batchesOnHand.map((b) => (
+              <li key={b.key} className="flex items-baseline justify-between gap-3 px-4 py-2" data-testid="count-batch-line">
+                <span className="text-cream">
+                  {b.name} <span className="text-xs text-muted">{formatBatches(batchOnHand(b))} · {b.detail}</span>
+                </span>
+                <span className="shrink-0 tabular-nums text-muted">{b.cost > 0 ? formatMoney(batchValue(b)) : 'no cost yet'}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="flex flex-col gap-3" data-testid="order-list">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -478,7 +506,7 @@ export default function CountResults({
             <p className="text-sm text-muted">
               Since {countDate(previous.countedAt)}: what went out (last count + received − this count), next to what the
               drinks you sold should have used and what was logged as waste. A gap is pour heavy, unlogged comps or spills,
-              breakage or theft.
+              breakage or theft.{anyBatched ? ' Liquor in your counted batches counts as still on hand.' : ''}
             </p>
             {count.sales.length === 0 && (
               <p className="text-sm text-brass" data-testid="variance-needs-sales">
@@ -517,7 +545,19 @@ export default function CountResults({
                       const fmt = formatById.get(r.itemId) ?? 'bottle';
                       return (
                         <tr key={r.itemId} data-testid="variance-row">
-                          <td className="px-3 py-2 text-cream">{r.name}</td>
+                          <td className="px-3 py-2 text-cream">
+                            {r.name}
+                            {(() => {
+                              const u = usageById.get(r.itemId);
+                              if (!u || (u.startInBatches === 0 && u.endInBatches === 0)) return null;
+                              const show = (n: number) => formatUnits(Math.round(n * 100) / 100, fmt);
+                              return (
+                                <span className="block text-xs text-muted" data-testid="variance-in-batches">
+                                  In batches: {show(u.startInBatches)} then, {show(u.endInBatches)} now
+                                </span>
+                              );
+                            })()}
+                          </td>
                           <td className="px-3 py-2 text-right tabular-nums">{formatUnits(Math.round(r.used * 100) / 100, fmt)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{formatUnits(Math.round(r.expected * 100) / 100, fmt)}</td>
                           {anyWaste && (

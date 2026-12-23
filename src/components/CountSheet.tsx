@@ -3,7 +3,9 @@
 import { useMemo, useState } from 'react';
 import { formatMoney } from '@/lib/costing';
 import {
+  type BatchCountLine,
   type SaleLine,
+  batchOnHand,
   countsLooseUnits,
   INVENTORY_CATEGORY_LABEL,
   lineFor,
@@ -16,6 +18,7 @@ import type { PriceItem } from '@/lib/price-list';
 import { inputClass } from './ui';
 import VoiceCount from './VoiceCount';
 import type { VoiceItem, VoiceLine, VoiceTotal } from '@/lib/voice-count';
+import { batchVoiceItem, draftBatchLines, type BatchEntry } from '@/lib/batch-count';
 
 /** What's typed for one bottle while counting. Kept as text so half-typed numbers aren't lost. */
 export interface DraftEntry {
@@ -39,6 +42,8 @@ export interface CountDraft {
   changedAt?: number;
   /** POS sales added before this count was saved: they go on it when it's saved. */
   sales?: SaleLine[];
+  /** Batches counted, by key (recipe:… or plan:…). */
+  batches?: Record<string, BatchEntry>;
 }
 
 /** Where a count in progress stands in the account (autosave), for the line under the sheet. */
@@ -97,6 +102,7 @@ export default function CountSheet({
   saveLabel,
   autosave,
   onLeaveField,
+  batches = [],
 }: {
   items: PriceItem[];
   draft: CountDraft;
@@ -114,25 +120,39 @@ export default function CountSheet({
   autosave?: AutosaveState;
   /** A box was left (tapped or clicked away from): the moment to save. */
   onLeaveField?: () => void;
+  /** Batches that can be counted (house-made recipes, batches from the Batches tab), blank. */
+  batches?: BatchCountLine[];
 }) {
   const [search, setSearch] = useState('');
   const [parErrors, setParErrors] = useState<Record<string, string>>({});
   const lines = useMemo(() => draftLines(items, draft), [items, draft]);
-  const total = lines.reduce((s, l) => s + onHand(l) * l.cost, 0);
+  const batchLines = useMemo(() => draftBatchLines(batches, draft.batches), [batches, draft.batches]);
+  const total = lines.reduce((s, l) => s + onHand(l) * l.cost, 0) + batchLines.reduce((s, b) => s + batchOnHand(b) * b.cost, 0);
   const counted = Object.values(draft.entries).filter((e) => e.full !== '' || e.partial > 0).length;
 
   const shown = items.filter((i) => !search.trim() || `${i.name} ${i.type}`.toLowerCase().includes(search.trim().toLowerCase()));
   const groups = (['spirit', 'wine', 'sake', 'beer'] as const)
     .map((category) => ({ category, items: shown.filter((i) => i.category === category) }))
     .filter((g) => g.items.length > 0);
+  const shownBatches = batchLines.filter((b) => !search.trim() || `${b.name} ${b.detail} batch`.toLowerCase().includes(search.trim().toLowerCase()));
 
   function setEntry(id: string, patch: Partial<DraftEntry>) {
     onChange({ ...draft, entries: { ...draft.entries, [id]: { ...(draft.entries[id] ?? emptyEntry()), ...patch } } });
   }
 
+  function setBatch(key: string, patch: Partial<BatchEntry>) {
+    const now = draft.batches?.[key] ?? { full: '', partial: 0 };
+    onChange({ ...draft, batches: { ...draft.batches, [key]: { ...now, ...patch } } });
+  }
+
+  function stepBatch(key: string, by: number) {
+    const now = Math.max(0, Math.floor(parseAmount(draft.batches?.[key]?.full ?? '') ?? 0));
+    setBatch(key, { full: String(Math.max(0, now + by)) });
+  }
+
   const voiceItems: VoiceItem[] = useMemo(
-    () =>
-      items.map((i) => ({
+    () => [
+      ...items.map((i) => ({
         id: i.id,
         name: i.name,
         type: i.type,
@@ -140,14 +160,21 @@ export default function CountSheet({
         sizeMl: i.size_ml,
         unitsPerCase: i.units_per_case ?? null,
       })),
-    [items],
+      ...batches.map(batchVoiceItem),
+    ],
+    [items, batches],
   );
 
-  /** A voice count replaces the full and open amounts of the bottles it heard; Received and par stay. */
+  /** A voice count replaces the full and open amounts of the bottles and batches it heard; Received and par stay. */
   function applyVoice(totals: VoiceTotal[]) {
     const entries = { ...draft.entries };
-    for (const t of totals) entries[t.itemId] = { ...(entries[t.itemId] ?? emptyEntry()), full: String(t.full), partial: t.partial };
-    onChange({ ...draft, entries });
+    const counted = { ...draft.batches };
+    const batchKeys = new Set(batches.map((b) => b.key));
+    for (const t of totals) {
+      if (batchKeys.has(t.itemId)) counted[t.itemId] = { full: String(t.full), partial: t.partial };
+      else entries[t.itemId] = { ...(entries[t.itemId] ?? emptyEntry()), full: String(t.full), partial: t.partial };
+    }
+    onChange({ ...draft, entries, batches: counted });
   }
 
   function step(id: string, by: number) {
@@ -344,6 +371,83 @@ export default function CountSheet({
           })}
         </div>
       ))}
+
+      {shownBatches.length > 0 && (
+        <div className="flex flex-col gap-2" data-testid="count-batches">
+          <h3 className="text-[11px] uppercase tracking-[0.2em] text-brass">Batches</h3>
+          <p className="text-xs text-muted">
+            Syrups, infusions and batched cocktails: whole batches (or containers), then how much of the open one is left. The
+            liquor in them counts as still on hand.
+          </p>
+          {shownBatches.map((b) => {
+            const e = draft.batches?.[b.key] ?? { full: '', partial: 0 };
+            return (
+              <div key={b.key} className="rounded-xl border border-line bg-panel p-3" data-testid="count-batch-row" data-batch={b.name}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="min-w-0 text-cream">
+                    {b.name}{' '}
+                    <span className="text-xs text-muted">
+                      {b.detail} · {b.cost > 0 ? `${formatMoney(b.cost)} a batch` : 'no cost yet'}
+                    </span>
+                  </p>
+                  <p className="shrink-0 text-sm tabular-nums text-muted" data-testid="count-batch-value">
+                    {formatMoney(batchOnHand(b) * b.cost)}
+                  </p>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-[1.4fr_1fr_2fr]">
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Full
+                    <div className="flex">
+                      <button
+                        type="button"
+                        onClick={() => stepBatch(b.key, -1)}
+                        className="rounded-l-md border border-line px-3 text-cream"
+                        aria-label={`One fewer ${b.name}`}
+                      >
+                        −
+                      </button>
+                      <input
+                        className="w-full min-w-0 border-y border-line bg-raised px-2 py-1.5 text-center tabular-nums text-cream focus:border-brass focus:outline-none"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={e.full}
+                        onChange={(ev) => setBatch(b.key, { full: ev.target.value.replace(/[^\d]/g, '') })}
+                        aria-label={`${b.name} full`}
+                        data-testid="count-batch-full"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => stepBatch(b.key, 1)}
+                        className="rounded-r-md border border-line px-3 text-cream"
+                        aria-label={`One more ${b.name}`}
+                        data-testid="count-batch-plus"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Open one
+                    <select
+                      className={small}
+                      value={String(e.partial)}
+                      onChange={(ev) => setBatch(b.key, { partial: Number(ev.target.value) })}
+                      aria-label={`${b.name} open batch`}
+                      data-testid="count-batch-partial"
+                    >
+                      {TENTHS.map((t) => (
+                        <option key={t} value={String(t)}>
+                          {t === 0 ? 'None' : `${t * 10}/10`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <label className="flex flex-col gap-1 text-xs text-muted">
         Note (optional)

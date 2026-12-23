@@ -32,7 +32,21 @@ export function cleanDraft(raw: unknown): CountDraft | null {
     ...(typeof d.invoicedSince === 'string' ? { invoicedSince: d.invoicedSince } : {}),
     ...(typeof d.changedAt === 'number' ? { changedAt: d.changedAt } : {}),
     ...(Array.isArray(d.sales) ? { sales: cleanSales(d.sales) } : {}),
+    ...(d.batches && typeof d.batches === 'object' && !Array.isArray(d.batches) ? { batches: cleanBatchEntries(d.batches as Record<string, unknown>) } : {}),
   };
+}
+
+function cleanBatchEntries(raw: Record<string, unknown>): NonNullable<CountDraft['batches']> {
+  const out: NonNullable<CountDraft['batches']> = {};
+  for (const [key, e] of Object.entries(raw).slice(0, 500)) {
+    if (!e || typeof e !== 'object') continue;
+    const x = e as Record<string, unknown>;
+    out[key] = {
+      full: typeof x.full === 'string' ? x.full.replace(/[^\d]/g, '').slice(0, 5) : '',
+      partial: typeof x.partial === 'number' && Number.isFinite(x.partial) ? Math.min(Math.max(0, x.partial), 0.9) : 0,
+    };
+  }
+  return out;
 }
 
 function cleanSales(raw: unknown[]): SaleLine[] {

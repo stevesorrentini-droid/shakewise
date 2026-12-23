@@ -6,6 +6,8 @@
 import type { SavedCocktail } from './cocktails';
 import type { InventoryTotals } from './combined-report';
 import {
+  batchOnHand,
+  batchValue,
   countValue,
   expectedUsage,
   INVENTORY_CATEGORY_LABEL,
@@ -145,7 +147,7 @@ export function inventoryTotals(
   const totals: InventoryTotals = {
     countedAt: count.countedAt,
     previousAt: previous?.countedAt ?? null,
-    onHand: round(countValue(count.lines).total, 2),
+    onHand: round(countValue(count.lines, count.batches).total, 2),
     toOrder: round(orders.reduce((s, o) => s + o.order * o.cost, 0), 2),
     orderItems: orders.length,
     used: null,
@@ -176,7 +178,9 @@ export function inventoryReport(
   /** The venue's waste log; what was logged in this count's period is taken out of the gap. */
   waste: WasteEntry[] = [],
 ): Report {
-  const value = countValue(count.lines);
+  const value = countValue(count.lines, count.batches);
+  const bottlesValue = value.total - value.batches;
+  const batches = (count.batches ?? []).filter((b) => batchOnHand(b) > 0);
   const parById = new Map(items.map((i) => [i.id, i.par ?? null]));
   const orders = orderList(count.lines, parById);
   const orderTotal = orders.reduce((s, o) => s + o.order * o.cost, 0);
@@ -219,14 +223,36 @@ export function inventoryReport(
         // Each group's own $ total, so a page of bourbons ends with what they're worth.
         { subtotal: [`${heading} total`, null, null, null, null, null, null, null, null, round(lines.reduce((sum, l) => sum + onHand(l) * l.cost, 0), 2), null, null] },
       ]),
-      total: ['Total', null, null, null, null, null, null, null, null, round(value.total, 2), null, null],
+      total: ['Total', null, null, null, null, null, null, null, null, round(bottlesValue, 2), null, null],
       empty: 'Nothing was counted.',
     },
+    ...(batches.length
+      ? [
+          {
+            title: 'Batches',
+            note: 'Syrups, infusions and batched cocktails, in whole batches plus tenths, at what a batch costs to make.',
+            columns: [
+              col('Batch', 'text', 28),
+              col('Detail', 'text', 22),
+              col('Full', 'count', 7),
+              col('Open', 'units', 7),
+              col('On hand', 'units', 9),
+              col('Cost each', 'money', 11),
+              col('Value', 'money', 11),
+            ],
+            rows: batches.map((b): ReportCell[] => [b.name, b.detail || null, b.full, round(b.partial, 1), batchOnHand(b), b.cost || null, round(batchValue(b), 2)]),
+            total: ['Total', null, null, null, null, null, round(value.batches, 2)],
+          } satisfies ReportSection,
+        ]
+      : []),
     {
       title: 'Value by category',
       columns: [col('Category', 'text', 14), col('Items', 'count', 8), col('Value', 'money', 14)],
-      rows: value.byCategory.map((c) => [INVENTORY_CATEGORY_LABEL[c.category], c.items, round(c.value, 2)]),
-      total: ['Total', count.lines.length, round(value.total, 2)],
+      rows: [
+        ...value.byCategory.map((c): ReportCell[] => [INVENTORY_CATEGORY_LABEL[c.category], c.items, round(c.value, 2)]),
+        ...(batches.length ? [['Batches', batches.length, round(value.batches, 2)] as ReportCell[]] : []),
+      ],
+      total: ['Total', count.lines.length + batches.length, round(value.total, 2)],
     },
     {
       title: 'Order list',
@@ -242,6 +268,7 @@ export function inventoryReport(
     ['Count date', longDate(count.countedAt)],
     ['On hand', usd(value.total)],
     ['Items counted', String(count.lines.length)],
+    ...(batches.length ? [['Batches', `${batches.length} on hand, ${usd(value.batches)}`] as [string, string]] : []),
     ['Order list', orders.length ? `${orders.length} items, about ${usd(orderTotal)}` : 'Nothing below par'],
   ];
   if (count.note) summary.splice(1, 0, ['Note', count.note]);
@@ -262,7 +289,9 @@ export function inventoryReport(
     const w = <T,>(cells: T[]): T[] => (hasWaste ? cells : []);
     sections.push({
       title: 'Usage and variance',
-      note: `Since ${longDate(previous.countedAt)}. Used = last count + received − this count. A positive gap is product that went out without a sale${hasWaste ? ' or a logged waste' : ''}.`,
+      note: `Since ${longDate(previous.countedAt)}. Used = last count + received − this count${
+        usage.some((u) => u.startInBatches > 0 || u.endInBatches > 0) ? ' (liquor in counted batches is in Start and End)' : ''
+      }. A positive gap is product that went out without a sale${hasWaste ? ' or a logged waste' : ''}.`,
       columns: [
         col('Bottle', 'text', 28),
         col('Start', 'units', 8),

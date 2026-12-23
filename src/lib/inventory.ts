@@ -39,6 +39,28 @@ export interface SaleLine {
   sold: number;
 }
 
+/**
+ * A batch on a count: a house-made recipe (syrup, infusion, cordial) or a cocktail batched for
+ * service, counted like a bottle: whole batches (or containers) plus tenths of the open one.
+ * What went into it is kept as it was that day, so an old count doesn't change with the recipe.
+ */
+export interface BatchCountLine {
+  /** recipe:<cocktail id>, or plan:<cocktail id>:<plan id> for a batch from the Batches tab. */
+  key: string;
+  name: string;
+  /** "Makes 1 L", "1 L bottle · 20% water". */
+  detail: string;
+  /** ml in one batch (or one container). */
+  yieldMl: number;
+  /** What one batch cost to make that day; 0 when an ingredient had no price yet. */
+  cost: number;
+  full: number;
+  /** Tenths of the open one (0-0.9). */
+  partial: number;
+  /** The bottles in one batch, in buy units: liquor that's still on hand while the batch is. */
+  parts: { itemId: string; units: number }[];
+}
+
 export interface InventoryCount {
   id: string;
   countedAt: string;
@@ -47,6 +69,8 @@ export interface InventoryCount {
   note: string;
   lines: CountLine[];
   sales: SaleLine[];
+  /** Batches counted (missing on counts saved before batches could be counted). */
+  batches?: BatchCountLine[];
   /** Who saved it. In a shared venue, Staff change only their own counts. */
   userId?: string;
 }
@@ -72,20 +96,45 @@ export function lineValue(line: CountLine): number {
   return onHand(line) * line.cost;
 }
 
+/** How many batches are on hand: 2 full + 0.5 = 2.5. */
+export function batchOnHand(b: Pick<BatchCountLine, 'full' | 'partial'>): number {
+  return round4(Math.max(0, b.full || 0) + Math.min(Math.max(0, b.partial || 0), 0.9));
+}
+
+export function batchValue(b: BatchCountLine): number {
+  return batchOnHand(b) * b.cost;
+}
+
+/** The liquor sitting in a count's batches, per bottle, in buy units. */
+export function inBatches(batches: BatchCountLine[] = []): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const b of batches) {
+    const have = batchOnHand(b);
+    if (have === 0) continue;
+    for (const p of b.parts) out.set(p.itemId, (out.get(p.itemId) ?? 0) + have * p.units);
+  }
+  for (const [id, units] of out) out.set(id, round4(units));
+  return out;
+}
+
 export interface CountValue {
+  /** Bottles plus batches. */
   total: number;
   byCategory: { category: PriceCategory; value: number; items: number }[];
+  /** What the batches on hand are worth (0 when none were counted). */
+  batches: number;
 }
 
 const CATEGORY_ORDER: PriceCategory[] = ['spirit', 'wine', 'sake', 'beer'];
 
 /** What the shelf is worth, in total and by category (categories with nothing counted are left out). */
-export function countValue(lines: CountLine[]): CountValue {
+export function countValue(lines: CountLine[], batches: BatchCountLine[] = []): CountValue {
   const byCategory = CATEGORY_ORDER.map((category) => {
     const these = lines.filter((l) => l.category === category);
     return { category, value: these.reduce((s, l) => s + lineValue(l), 0), items: these.length };
   }).filter((c) => c.items > 0);
-  return { total: byCategory.reduce((s, c) => s + c.value, 0), byCategory };
+  const inBatch = batches.reduce((s, b) => s + batchValue(b), 0);
+  return { total: byCategory.reduce((s, c) => s + c.value, 0) + inBatch, byCategory, batches: inBatch };
 }
 
 /** A blank count line for a bottle on the price list. */
@@ -142,21 +191,29 @@ export interface Usage {
   /** start + received − end, in buy units. */
   used: number;
   cost: number;
+  /** Of start and end, how much was in batches rather than in the bottle. */
+  startInBatches: number;
+  endInBatches: number;
 }
 
 /**
- * What each bottle actually went down by between two counts: start + received − end.
+ * What each bottle actually went down by between two counts: start + received − end. Liquor in a
+ * counted batch is still on hand: 2 L of margarita batch made Thursday isn't "used" by Friday's count.
  * Only bottles on both counts are compared; one added since the last count has no starting point.
  */
 export function usageBetween(previous: InventoryCount, current: InventoryCount): Usage[] {
   const before = new Map(previous.lines.map((l) => [l.itemId, l]));
+  const batchedBefore = inBatches(previous.batches);
+  const batchedNow = inBatches(current.batches);
   return current.lines
     .filter((l) => before.has(l.itemId))
     .map((l) => {
-      const start = onHand(before.get(l.itemId)!);
-      const end = onHand(l);
+      const startInBatches = batchedBefore.get(l.itemId) ?? 0;
+      const endInBatches = batchedNow.get(l.itemId) ?? 0;
+      const start = round4(onHand(before.get(l.itemId)!) + startInBatches);
+      const end = round4(onHand(l) + endInBatches);
       const received = Math.max(0, l.received || 0);
-      return { itemId: l.itemId, name: l.name, start, received, end, used: round4(start + received - end), cost: l.cost };
+      return { itemId: l.itemId, name: l.name, start, received, end, used: round4(start + received - end), cost: l.cost, startInBatches, endInBatches };
     });
 }
 
@@ -166,7 +223,7 @@ export function buyUnitMl(item: Pick<PriceItem, 'format' | 'size_ml' | 'units_pe
 }
 
 /** ml of a linked bottle that one cocktail ingredient pours. Dashes don't count; "each" from a case is one can. */
-function rowMl(r: IngredientRow, item: PriceItem): number {
+export function rowMl(r: IngredientRow, item: PriceItem): number {
   const qty = parseAmount(r.quantity);
   if (qty === null || qty <= 0) return 0;
   if (r.unit === 'oz') return ozToMl(qty);

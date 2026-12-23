@@ -71,14 +71,14 @@ export function priceOf(key: string, cocktails: Map<string, SavedCocktail>, item
 export function costGlance(data: VenueData): CostGlance {
   const [latest, previous] = data.counts;
   if (!latest) return { kind: 'none' };
-  if (!previous) return { kind: 'shelf', value: countValue(latest.lines).total, at: latest.countedAt };
+  if (!previous) return { kind: 'shelf', value: countValue(latest.lines, latest.batches).total, at: latest.countedAt };
   const used = Math.max(0, usageBetween(previous, latest).reduce((s, u) => s + u.used * u.cost, 0));
   const cocktails = new Map(data.cocktails.map((c) => [c.id, c]));
   const items = new Map(data.items.map((i) => [i.id, i]));
   const sales = latest.sales.reduce((s, l) => s + Math.max(0, l.sold) * (priceOf(l.key, cocktails, items) ?? 0), 0);
   const span = { from: previous.countedAt, to: latest.countedAt };
   // $0.00 used (or 0% cost) tells nobody anything: show the shelf, and when to count again.
-  if (used < 0.005) return { kind: 'nothing-used', value: countValue(latest.lines).total, ...span };
+  if (used < 0.005) return { kind: 'nothing-used', value: countValue(latest.lines, latest.batches).total, ...span };
   return sales > 0 ? { kind: 'pct', pct: used / sales, used, sales, ...span } : { kind: 'used', used, ...span };
 }
 

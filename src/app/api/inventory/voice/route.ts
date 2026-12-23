@@ -1,6 +1,7 @@
 import { getAnthropic, readVoiceCountWithAI } from '@/lib/server/invoice-ai';
 import { hasProAccess } from '@/lib/server/pro';
 import { venueFor } from '@/lib/server/venue';
+import { countTargets } from '@/lib/server/count-targets';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
 import { cleanVoiceRead, DAILY_VOICE_LIMIT, itemsForPrompt, MAX_TRANSCRIPT, VOICE_LOG_PREFIX, type VoiceItem } from '@/lib/voice-count';
 
@@ -34,20 +35,10 @@ export async function POST(req: Request) {
   // venueFor has already checked this person owns the venue or was invited into it, and anyone on
   // its team counts against the whole list, whoever added each bottle.
   if (!venueId) return errorResponse(400, "Couldn't tell which venue this count is for. Reload the page and pick your venue.");
-  const { data: rows, error } = await db
-    .from('price_items')
-    .select('id, name, type, format, size_ml, units_per_case')
-    .eq('venue_id', venueId);
-  if (error) return errorResponse(500, "Couldn't load your price list. Try again.");
-  const items: VoiceItem[] = (rows ?? []).map((r) => ({
-    id: r.id as string,
-    name: r.name as string,
-    type: (r.type as string) ?? '',
-    format: (r.format as VoiceItem['format']) ?? 'bottle',
-    sizeMl: Number(r.size_ml),
-    unitsPerCase: (r.units_per_case as number | null) ?? null,
-  }));
-  if (items.length === 0) return errorResponse(400, 'Add bottles to your price list first, so the count has something to match.');
+  const found = await countTargets(db, venueId);
+  if (!found) return errorResponse(500, "Couldn't load your price list. Try again.");
+  const items: VoiceItem[] = found.targets;
+  if (found.bottles === 0) return errorResponse(400, 'Add bottles to your price list first, so the count has something to match.');
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count } = await db

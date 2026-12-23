@@ -29,6 +29,7 @@ import CountSheet, { draftLines, emptyEntry, type AutosaveState, type CountDraft
 import { deleteAccountDraft, loadAccountDraft, newerDraft, saveAccountDraft } from '@/lib/count-drafts';
 import SignInForm from './SignInForm';
 import { useCocktailStore } from './useCocktailStore';
+import { batchEntries, batchesForEdit, batchVoiceItem, countableBatches, draftBatchLines } from '@/lib/batch-count';
 import { usePlanInfo } from './usePlan';
 import { usePriceList } from './usePriceList';
 import { useCanEdit, useVenue } from './VenueProvider';
@@ -376,6 +377,11 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
     [counts],
   );
   const items = priceList.items;
+  // Batches that can be counted: house-made recipes with a yield, and batches from the Batches tab.
+  const countBatches = useMemo(() => countableBatches(store.cocktails, items), [store.cocktails, items]);
+  // Correcting a saved count keeps what was in its batches that day.
+  const editing = draft?.editingId ? (counts ?? []).find((c) => c.id === draft.editingId) : undefined;
+  const sheetBatches = useMemo(() => (editing ? batchesForEdit(editing.batches, countBatches) : countBatches), [editing, countBatches]);
 
   // "Upload sales report" from the toolbar: open the latest count at its sales card, once the counts are in.
   const [handledSales, setHandledSales] = useState(0);
@@ -401,14 +407,25 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
 
   /** An uploaded count, checked: it opens on the count sheet under its date, to review and save. */
   async function applyImported(totals: VoiceTotal[], date: string) {
+    const batchKeys = new Set(countBatches.map((b) => b.key));
     const counted: CountDraft['entries'] = Object.fromEntries(
-      totals.map((t) => [t.itemId, { ...emptyEntry(), full: String(t.full), partial: t.partial }]),
+      totals.filter((t) => !batchKeys.has(t.itemId)).map((t) => [t.itemId, { ...emptyEntry(), full: String(t.full), partial: t.partial }]),
+    );
+    const batches: NonNullable<CountDraft['batches']> = Object.fromEntries(
+      totals.filter((t) => batchKeys.has(t.itemId)).map((t) => [t.itemId, { full: String(t.full), partial: t.partial }]),
     );
     // Received fills in from the invoices dated in its period, as for a count typed here.
     const { received, from } = await invoicedFor(date);
     const entries = withInvoiced(counted, received);
     const any = Object.values(entries).some((e) => e.invoiced !== undefined);
-    setDraft({ date, note: 'Uploaded count', entries, ...(any && from ? { invoicedSince: from } : {}), ...(draft?.sales?.length ? { sales: draft.sales } : {}) });
+    setDraft({
+      date,
+      note: 'Uploaded count',
+      entries,
+      ...(Object.keys(batches).length ? { batches } : {}),
+      ...(any && from ? { invoicedSince: from } : {}),
+      ...(draft?.sales?.length ? { sales: draft.sales } : {}),
+    });
     setImporting(false);
     setMode({ kind: 'counting' });
   }
@@ -476,6 +493,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
       entries: Object.fromEntries(
         count.lines.map((l) => [l.itemId, { ...emptyEntry(), full: l.full ? String(l.full) : '', partial: l.partial, received: l.received ? String(l.received) : '' }]),
       ),
+      batches: batchEntries(count.batches),
     });
     setSaveError(null);
     setMode({ kind: 'counting' });
@@ -493,6 +511,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
         countedAt: dateToIso(draft.date),
         note: draft.note.trim(),
         lines: draftLines(items, draft),
+        batches: draftBatchLines(sheetBatches, draft.batches),
         // A correction keeps the count's sales; a new count takes any POS sales added before it.
         sales: existing ? existing.sales : (draft.sales ?? []),
       }, venueId);
@@ -580,6 +599,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
         error={saveError}
         autosave={autosave}
         onLeaveField={() => void sync()}
+        batches={sheetBatches}
       />
     );
   }
@@ -650,7 +670,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
       </div>
 
       {importing && !counting && (
-        <CountImport items={voiceItemsFor(items)} today={today()} onApply={applyImported} onClose={() => setImporting(false)} />
+        <CountImport items={[...voiceItemsFor(items), ...countBatches.map(batchVoiceItem)]} today={today()} onApply={applyImported} onClose={() => setImporting(false)} />
       )}
 
       {byDate.length >= 2 ? (
@@ -766,7 +786,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
                       {c === latest && <span className="ml-2 text-xs text-brass">latest</span>}
                       {c.note && <span className="block text-xs text-muted">{c.note}</span>}
                     </span>
-                    <span className="shrink-0 tabular-nums text-cream">{formatMoney(countValue(c.lines).total)}</span>
+                    <span className="shrink-0 tabular-nums text-cream">{formatMoney(countValue(c.lines, c.batches).total)}</span>
                   </button>
                 </li>
               ))}

@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CountLine, InventoryCount, SaleLine } from './inventory';
 import { friendlyDbError } from './price-list';
+import { cleanBatchLine } from './batch-count';
+import type { BatchCountLine } from './inventory';
 
 /** Said when the database refuses a count because the account isn't on Pro (once billing is on). */
 export const NEEDS_PRO_MESSAGE = 'Inventory is part of Shakewise Pro. Upgrade to save counts.';
@@ -33,6 +35,7 @@ function cleanSale(raw: Record<string, unknown>): SaleLine | null {
 export function toCount(row: Record<string, unknown>): InventoryCount {
   const lines = Array.isArray(row.lines) ? row.lines : [];
   const sales = Array.isArray(row.sales) ? row.sales : [];
+  const batches = Array.isArray(row.batches) ? row.batches.map(cleanBatchLine).filter((b): b is BatchCountLine => b !== null) : [];
   return {
     id: String(row.id),
     countedAt: String(row.counted_at),
@@ -40,6 +43,7 @@ export function toCount(row: Record<string, unknown>): InventoryCount {
     note: String(row.note ?? ''),
     lines: lines.map(cleanLine).filter((l): l is CountLine => l !== null),
     sales: sales.map(cleanSale).filter((s): s is SaleLine => s !== null),
+    batches,
     ...(row.user_id ? { userId: String(row.user_id) } : {}),
   };
 }
@@ -68,7 +72,9 @@ export async function saveCount(
   count: Omit<InventoryCount, 'id'> & { id?: string },
   venueId: string,
 ): Promise<InventoryCount> {
-  const fields = { counted_at: count.countedAt, note: count.note.slice(0, 500), lines: count.lines, sales: count.sales };
+  // Only batches with something on hand are kept: a batch that isn't there counts as none either way.
+  const batches = (count.batches ?? []).filter((b) => b.full > 0 || b.partial > 0);
+  const fields = { counted_at: count.countedAt, note: count.note.slice(0, 500), lines: count.lines, sales: count.sales, batches };
   const query = count.id
     ? db.from('inventory_counts').update(fields).eq('id', count.id).select('*').single()
     : db.from('inventory_counts').insert({ ...fields, venue_id: venueId }).select('*').single();

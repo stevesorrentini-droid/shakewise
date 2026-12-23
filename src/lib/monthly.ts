@@ -128,8 +128,8 @@ export function periodSummary(counts: InventoryCount[], range: DayRange, cocktai
     usedWithSales,
     periodsWithoutSales,
     pct: sales > 0 && usedWithSales > 0.005 ? usedWithSales / sales : null,
-    opening: first ? { at: first.countedAt, value: countValue(first.lines).total } : null,
-    closing: last ? { at: last.countedAt, value: countValue(last.lines).total } : null,
+    opening: first ? { at: first.countedAt, value: countValue(first.lines, first.batches).total } : null,
+    closing: last ? { at: last.countedAt, value: countValue(last.lines, last.batches).total } : null,
   };
 }
 

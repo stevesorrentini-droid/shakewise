@@ -2,6 +2,7 @@ import { INVOICE_TYPES, MAX_INVOICE_BYTES, type InvoiceMediaType } from '@/lib/i
 import { getAnthropic, readCountSheetWithAI, type BottleListInput } from '@/lib/server/invoice-ai';
 import { hasProAccess } from '@/lib/server/pro';
 import { venueFor } from '@/lib/server/venue';
+import { countTargets } from '@/lib/server/count-targets';
 import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
 import { takeUpload } from '@/lib/server/uploads';
 import { inBatches, splitIntoParts } from '@/lib/bottle-import';
@@ -60,17 +61,10 @@ export async function POST(req: Request) {
     return errorResponse(400, 'Choose your count: an Excel or CSV file, a PDF or a photo.');
   }
 
-  const { data: rows, error } = await db.from('price_items').select('id, name, type, format, size_ml, units_per_case').eq('venue_id', venueId);
-  if (error) return errorResponse(500, "Couldn't load your price list. Try again.");
-  const items: VoiceItem[] = (rows ?? []).map((r) => ({
-    id: r.id as string,
-    name: r.name as string,
-    type: (r.type as string) ?? '',
-    format: (r.format as VoiceItem['format']) ?? 'bottle',
-    sizeMl: Number(r.size_ml),
-    unitsPerCase: (r.units_per_case as number | null) ?? null,
-  }));
-  if (items.length === 0) return errorResponse(400, 'Add your bottles first (Import bottle list), so the count has something to match.');
+  const found = await countTargets(db, venueId);
+  if (!found) return errorResponse(500, "Couldn't load your price list. Try again.");
+  const items: VoiceItem[] = found.targets;
+  if (found.bottles === 0) return errorResponse(400, 'Add your bottles first (Import bottle list), so the count has something to match.');
 
   // Shares the voice count's daily limit: both are an AI read of a count.
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
