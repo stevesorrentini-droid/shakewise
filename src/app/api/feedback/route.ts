@@ -1,16 +1,28 @@
 import { createHash } from 'node:crypto';
 import { plausibleEmail, renderFeedbackEmail, REPLY_TO } from '@/lib/emails';
 import { sendEmail } from '@/lib/server/email';
-import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe';
+import { corsHeaders, fromSister } from '@/lib/server/sister-cors';
+import { getAdminDb, userFromRequest } from '@/lib/server/stripe';
 
 /** Notes per sender per day, so the button can't be used to flood the inbox. */
 const DAILY_LIMIT = 10;
 
+const METHODS = 'POST, OPTIONS';
+
+/** Searwise's Contact form posts here from its own site: the browser checks first. */
+export function OPTIONS(req: Request) {
+  return new Response(null, { status: 204, headers: corsHeaders(req, METHODS) });
+}
+
 /**
  * Feedback from the in-app button, or a message from the Contact form: saved, then emailed to
- * Steven. Signed in or not. A contact message needs an email to reply to.
+ * Steven. Signed in or not. A contact message needs an email to reply to. Searwise's Contact form
+ * sends here too (the apps share accounts), and is marked as Searwise.
  */
 export async function POST(req: Request) {
+  const headers = corsHeaders(req, METHODS);
+  const errorResponse = (status: number, error: string) => Response.json({ error }, { status, headers });
+  const app = fromSister(req) ? 'Searwise' : 'Shakewise';
   const db = getAdminDb();
   if (!db) return errorResponse(503, "Feedback isn't set up yet. Email stevesorrentini@gmail.com instead.");
 
@@ -21,7 +33,7 @@ export async function POST(req: Request) {
     body = {};
   }
   // A hidden field people never fill in: bots do.
-  if (typeof body.website === 'string' && body.website.trim()) return Response.json({ ok: true });
+  if (typeof body.website === 'string' && body.website.trim()) return Response.json({ ok: true }, { headers });
   const message = typeof body.message === 'string' ? body.message.trim() : '';
   if (message.length < 3) return errorResponse(400, 'Write a few words first.');
   if (message.length > 2000) return errorResponse(400, 'That’s a bit long. Keep it under 2,000 characters.');
@@ -29,7 +41,8 @@ export async function POST(req: Request) {
   const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 80) : '';
   const page = typeof body.context === 'string' ? body.context.slice(0, 120) : '';
   // Contact messages are told apart from feedback in the same table by their context.
-  const context = kind === 'contact' ? ['Contact', name, page].filter(Boolean).join(' · ').slice(0, 120) : page;
+  const from = app === 'Searwise' ? 'Searwise' : '';
+  const context = (kind === 'contact' ? ['Contact', from, name, page] : [from, page]).filter(Boolean).join(' · ').slice(0, 120);
 
   const user = await userFromRequest(req, db);
   const email = user?.email ?? plausibleEmail(body.email);
@@ -51,10 +64,10 @@ export async function POST(req: Request) {
     return errorResponse(503, "Couldn't send that just now. Try again in a minute.");
   }
   await sendEmail({
-    ...renderFeedbackEmail({ message, email, context: page, signedIn: Boolean(user), kind, name }),
+    ...renderFeedbackEmail({ message, email, context: page, signedIn: Boolean(user), kind, name, app }),
     from: process.env.REPORT_FROM_EMAIL ?? 'Shakewise <reports@shakewise.app>',
     to: process.env.FEEDBACK_TO_EMAIL ?? REPLY_TO,
     ...(email ? { replyTo: email } : {}),
   });
-  return Response.json({ ok: true });
+  return Response.json({ ok: true }, { headers });
 }

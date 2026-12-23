@@ -97,10 +97,30 @@ test.describe('Emails', () => {
     expect(e.text).toContain('New message from Jo Rivera · jo@bar.co (on Spirits)');
   });
 
+  test('a message from Searwise\'s Contact form says so', () => {
+    const e = renderFeedbackEmail({ message: 'Does it cost a whole kitchen?', email: 'chef@x.co', context: 'Inventory', signedIn: true, kind: 'contact', name: 'Lou', app: 'Searwise' });
+    expect(e.subject).toBe('Searwise contact from Lou: Does it cost a whole kitchen?');
+  });
+
   test('only a plausible reply address is kept', () => {
     expect(plausibleEmail(' mike@bar.com ')).toBe('mike@bar.com');
     expect(plausibleEmail('not an email')).toBeNull();
     expect(plausibleEmail('a@b')).toBeNull();
     expect(plausibleEmail(undefined)).toBeNull();
+  });
+});
+
+test.describe('Searwise can post a Contact message here', () => {
+  test('only the other app (and localhost in development) gets cross-site access, for POST', async () => {
+    const { corsHeaders, fromSister } = await import('../../src/lib/server/sister-cors');
+    const from = (origin: string) => new Request('https://www.shakewise.app/api/feedback', { method: 'POST', headers: { origin } });
+    expect(fromSister(from('http://localhost:3100'))).toBe(true);
+    expect(corsHeaders(from('http://localhost:3100'), 'POST, OPTIONS')).toMatchObject({
+      'Access-Control-Allow-Origin': 'http://localhost:3100',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    });
+    expect(fromSister(from('https://evil.example'))).toBe(false);
+    expect(corsHeaders(from('https://evil.example'), 'POST, OPTIONS')).toEqual({});
+    expect(fromSister(new Request('https://www.shakewise.app/api/feedback', { method: 'POST' }))).toBe(false);
   });
 });

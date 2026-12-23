@@ -16,12 +16,18 @@ export function sisterOrigins(): string[] {
   return out;
 }
 
-export function corsHeaders(req: Request): Record<string, string> {
+/** Is this request from the other app's pages? (Browsers set Origin; pages can't fake it.) */
+export function fromSister(req: Request): boolean {
   const origin = req.headers.get('origin');
-  if (!origin || !sisterOrigins().includes(origin)) return {};
+  return Boolean(origin && sisterOrigins().includes(origin));
+}
+
+export function corsHeaders(req: Request, methods = 'GET, OPTIONS'): Record<string, string> {
+  if (!fromSister(req)) return {};
+  const origin = req.headers.get('origin')!;
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Methods': methods,
     'Access-Control-Allow-Headers': 'Authorization, Content-Type, x-shakewise-venue',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',

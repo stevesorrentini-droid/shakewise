@@ -81,6 +81,8 @@ export type FeedbackNote = {
   /** From the Contact form (a question, a demo) rather than Feedback. */
   kind?: 'feedback' | 'contact';
   name?: string;
+  /** Which app it came from: Searwise's Contact form sends here too. */
+  app?: 'Shakewise' | 'Searwise';
 };
 
 /** New feedback, or a message from the Contact form, to Steven. */
@@ -95,7 +97,9 @@ export function renderFeedbackEmail(n: FeedbackNote): Email {
 ${n.email ? `<p style="margin:14px 0 0;font-size:13px;">Reply to this email to answer them.</p>` : ''}`);
   const text = [`${contact ? 'New message' : 'New feedback'} from ${who}${n.context ? ` (on ${n.context})` : ''}:`, '', n.message.trim()].join('\n');
   return {
-    subject: contact ? `Shakewise contact${name ? ` from ${name.slice(0, 40)}` : ''}: ${firstLine}` : `Shakewise feedback: ${firstLine}`,
+    subject: contact
+      ? `${n.app ?? 'Shakewise'} contact${name ? ` from ${name.slice(0, 40)}` : ''}: ${firstLine}`
+      : `${n.app ?? 'Shakewise'} feedback: ${firstLine}`,
     html,
     text,
   };

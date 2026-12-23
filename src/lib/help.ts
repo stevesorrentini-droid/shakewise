@@ -146,7 +146,7 @@ export const FAQS: Faq[] = [
   {
     id: 'pro',
     q: 'What does Pro cost?',
-    a: 'Shakewise Pro is $29 a month per venue, with a 30-day free trial. During the beta, Pro features are free. The calculator is always free, no login needed.',
+    a: 'Shakewise Pro is $29 a month per venue, with a 30-day free trial, or $69 a month with Searwise Pro for the kitchen too. The calculator is always free, no login needed.',
     match: [['pro', 'price', 'cost', 'costs', 'pay', 'subscription', 'billing', 'free', 'plan', 'plans'], ['pro', 'subscription', 'plan', 'plans', 'shakewise', 'app', 'month', 'trial', 'billing']],
   },
   {
@@ -253,7 +253,7 @@ The app:
 - Menu check-up: every drink worst cost % first, the price that fixes it, overall cost %. Tabs: Full menu, Signature cocktails, Wine list (wine and sake), Beer list, N/A. "On the menu as" moves a cocktail; "Non-alcoholic" on a bottle puts it on N/A. Email me this report; PDF and Excel.
 - Inventory (switch at the top): counts by tapping or by voice (Start counting, then Fill in my count); full bottles plus tenths; kegs; cases as cases plus loose cans; Received fills in from invoices dated since the last count; par levels and an order list; a Batches section for house-made recipes and batches. Counts save as you go; Save count finishes. Variance: used = last count + received − this count; sales explain what drinks sold should have used; logged waste comes off; the gap is the rest. Tabs: Counts, Invoices & sales (weekly, monthly, quarterly, yearly; fix an invoice date), Waste log (kitchen, spill, broken, spoiled, comp, other). Pick a month or any dates for beverage cost %. Compare shows cost % by month, quarter or year. Delete a count from the count itself (owners and managers any count, staff their own).
 - The Pass: all venues, add, rename, switch. Edit · Team makes invite links; roles Owner, Manager, Staff (staff count and view but change nothing else).
-- Sign in with an email link or 6-digit code (check Spam the first time), or Google or Apple. Pro is $29 a month per venue with a 30-day trial, free during the beta.`;
+- Sign in with an email link or 6-digit code (check Spam the first time), or Google or Apple. Pro is $29 a month per venue with a 30-day free trial ($69 with Searwise Pro too).`;
 
 /**
  * The messages for the model: starts with the person, takes turns (two in a row from the same
