@@ -51,6 +51,8 @@ export interface SavedCocktail {
   batch?: BatchInfo;
   /** Batches of this cocktail for service (Batches tab): container, dilution, what's added at service. */
   batchPlans?: BatchPlan[];
+  /** Which menu it's on in Menu check-up: signature (the default), classic (full menu only) or na (a mocktail). */
+  menuSection?: CocktailMenu;
 }
 
 /** A random id in UUID format (the database's id column needs one). */
@@ -114,6 +116,8 @@ function fingerprint(c: SavedCocktail): string {
     SPEC_FIELDS.map((f) => cleanSpec(c.spec)[f].trim()),
     // A batch planned for it makes it yours, so it's never tidied away with its batch.
     c.batchPlans?.length ?? 0,
+    // Moving it to another menu makes it yours too.
+    c.menuSection ?? 'signature',
   ]);
 }
 
@@ -182,6 +186,14 @@ export interface CocktailRow {
   spec?: CocktailSpec;
   batch?: BatchInfo | null;
   batch_plans?: BatchPlan[] | null;
+  menu_section?: CocktailMenu | null;
+}
+
+/** Which menu a cocktail is on: signature (the default), classic (full menu only), or na (a mocktail). */
+export type CocktailMenu = 'signature' | 'classic' | 'na';
+
+export function cleanMenuSection(v: unknown): CocktailMenu | undefined {
+  return v === 'classic' || v === 'na' || v === 'signature' ? v : undefined;
 }
 
 function numberOrNull(text: string, min: number, max: number): number | null {
@@ -200,6 +212,7 @@ export function toCocktailRow(c: SavedCocktail): CocktailRow {
     spec: cleanSpec(c.spec),
     batch: c.batch ? (cleanBatch(c.batch) ?? null) : null,
     batch_plans: c.batchPlans?.length ? cleanPlans(c.batchPlans) : null,
+    menu_section: cleanMenuSection(c.menuSection) ?? null,
   };
 }
 
@@ -214,10 +227,11 @@ export function fromCocktailRow(r: CocktailRow): SavedCocktail {
     spec: cleanSpec(r.spec),
     ...(r.batch ? { batch: cleanBatch(r.batch) } : {}),
     ...(r.batch_plans ? { batchPlans: cleanPlans(r.batch_plans) } : {}),
+    ...(cleanMenuSection(r.menu_section) ? { menuSection: cleanMenuSection(r.menu_section) } : {}),
   };
 }
 
-const COLUMNS = 'id, name, ingredients, sell_price, target_pct, spec, batch, batch_plans';
+const COLUMNS = 'id, name, ingredients, sell_price, target_pct, spec, batch, batch_plans, menu_section';
 
 /** One venue's cocktails and house-made recipes. */
 export async function listAccountCocktails(db: SupabaseClient, venueId: string): Promise<SavedCocktail[]> {

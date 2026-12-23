@@ -1,4 +1,4 @@
--- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql, 026_edit_invoice_date.sql, 028_dated_deliveries.sql) and the Waste log (027_waste_log.sql) and batches on counts (029_count_batches.sql) on a local Postgres: invite links, the three roles, and
+-- Checks team access (019_team_access.sql, 020_new_venue_fix.sql) counts in progress (021_count_drafts.sql) and Invoices & sales (023_upload_history.sql, 024_upload_history_backfill.sql, 025_invoice_date.sql, 026_edit_invoice_date.sql, 028_dated_deliveries.sql) and the Waste log (027_waste_log.sql) batches on counts (029_count_batches.sql) and menu lists (030_menu_lists.sql) on a local Postgres: invite links, the three roles, and
 -- that nobody outside a venue sees or changes anything in it. Builds the same stand-in for Supabase
 -- as the other scripts, runs every migration (019 twice), then acts as four signed-in people:
 --   1 owns "Main Bar"   2 joins it as Manager   3 joins it as Staff   4 is not in it.
@@ -453,6 +453,29 @@ select public.as_user(4);
 insert into public.results (name, ok) values
   ('an outsider sees no batches', (select count(*) from public.inventory_counts where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd') = 0);
 reset role;
+
+-- 6g. Menu lists (030_menu_lists.sql): a manager moves a cocktail and marks a bottle N/A; Staff can't.
+\ir ../030_menu_lists.sql
+\ir ../030_menu_lists.sql
+insert into public.results (name, ok) values
+  ('cocktails start on no list (signature)', (select menu_section is null from public.cocktails where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')),
+  ('bottles start alcoholic', (select bool_and(not non_alcoholic) from public.price_items));
+set role authenticated;
+select public.as_user(2);
+update public.cocktails set menu_section = 'classic' where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+update public.price_items set non_alcoholic = true where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+insert into public.results (name, ok) values
+  ('manager moves a cocktail to the full menu', (select menu_section = 'classic' from public.cocktails where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')),
+  ('manager marks a bottle N/A', (select non_alcoholic from public.price_items where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')),
+  ('only the three menus', public.refused($$update public.cocktails set menu_section = 'dessert' where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$));
+select public.as_user(3);
+update public.cocktails set menu_section = 'na' where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+update public.price_items set non_alcoholic = false where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+reset role;
+insert into public.results (name, ok) values
+  ('staff cannot move a cocktail', (select menu_section = 'classic' from public.cocktails where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')),
+  ('staff cannot unmark a bottle', (select non_alcoholic from public.price_items where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'));
+update public.price_items set non_alcoholic = false where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 -- 7. Pro belongs to the venue. With counting locked to Pro, a paid Main Bar lets its Staff count;
 -- the staff member's own venue stays free.

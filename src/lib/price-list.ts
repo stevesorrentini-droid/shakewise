@@ -24,6 +24,8 @@ export interface PriceItem {
   pour_oz?: number | null;
   /** Inventory: how many to keep on hand (bottles, kegs or cases). Below it, the order list says how many to buy. */
   par?: number | null;
+  /** N/A beer, wine or spirits: listed on Menu check-up's N/A list instead of the wine or beer list. */
+  non_alcoholic?: boolean;
 }
 
 export type PriceItemInput = Omit<PriceItem, 'id'> & { id?: string };
@@ -107,6 +109,7 @@ export function toItem(row: Record<string, unknown>): PriceItem {
     ...('menu_price' in row ? { menu_price: numOrNull(row.menu_price) } : {}),
     ...('pour_oz' in row ? { pour_oz: numOrNull(row.pour_oz) } : {}),
     ...('par' in row ? { par: numOrNull(row.par) } : {}),
+    ...('non_alcoholic' in row ? { non_alcoholic: row.non_alcoholic === true } : {}),
   };
 }
 

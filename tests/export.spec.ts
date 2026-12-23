@@ -73,9 +73,11 @@ test.describe('Exports', () => {
 
     const [xlsx] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-menu').getByTestId('export-xlsx').click()]);
     expect(xlsx.suggestedFilename()).toMatch(/^shakewise-menu-\d{4}-\d{2}-\d{2}\.xlsx$/);
-    const menu = (await sheetsOf(xlsx))[1].data;
-    expect(menu[1]).toEqual(['Drink', 'Kind', 'Detail', 'Cost', 'Menu price', 'Cost %', 'Target', 'Status', 'Suggested', 'Gain per sale']);
-    expect(menu.map((r) => r[0])).toEqual(expect.arrayContaining(['Buffalo Trace', 'Miller Lite', 'Old Fashioned (example)']));
+    // The full menu comes out list by list, the way a menu reads.
+    const book = await sheetsOf(xlsx);
+    expect(book.map((s) => s.sheet)).toEqual(['Summary', 'Signature cocktails', 'Spirits', 'Beer list']);
+    expect(book[1].data[1]).toEqual(['Drink', 'Kind', 'Detail', 'Cost', 'Menu price', 'Cost %', 'Target', 'Status', 'Suggested', 'Gain per sale']);
+    expect(book.flatMap((s) => s.data.map((r) => r[0]))).toEqual(expect.arrayContaining(['Buffalo Trace', 'Miller Lite', 'Old Fashioned (example)']));
 
     const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-menu').getByTestId('export-pdf').click()]);
     expect((await bytes(pdf)).toString('latin1')).toContain('Menu check-up');

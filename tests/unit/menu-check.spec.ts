@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { exampleOldFashioned, ingredient, type SavedCocktail } from '../../src/lib/cocktails';
 import type { PriceItem } from '../../src/lib/price-list';
-import { cocktailLine, priceItemLine, sortLines, summarize, type MenuLine } from '../../src/lib/menu-check';
+import { cocktailLine, linesOn, listOf, priceItemLine, sortLines, summarize, type MenuLine } from '../../src/lib/menu-check';
+import { fromCocktailRow, toCocktailRow } from '../../src/lib/cocktails';
+import { toItem } from '../../src/lib/price-list';
 
 const HALF_BARREL_ML = 58673.84; // 15.5 gal
 
@@ -194,3 +196,46 @@ test.describe('Menu check-up reads prices the same way the Cocktails tab does', 
   });
 });
 
+
+test.describe('Menu lists: full menu, signature cocktails, wine, beer and N/A', () => {
+  const cocktail = (id: string, menuSection?: SavedCocktail['menuSection']): SavedCocktail => ({ ...exampleOldFashioned(), id, name: id, ...(menuSection ? { menuSection } : {}) });
+  const lines = [
+    cocktailLine(cocktail('House Old Fashioned')),
+    cocktailLine(cocktail('Classic Daiquiri', 'classic')),
+    cocktailLine(cocktail('Garden Spritz', 'na')),
+    priceItemLine(item({ id: 'bt' })),
+    priceItemLine(item({ id: 'meiomi', name: 'Meiomi', category: 'wine', type: 'Red' })),
+    priceItemLine(item({ id: 'sake', name: 'Dassai 45', category: 'sake', type: 'Junmai Daiginjo' })),
+    priceItemLine(item({ id: 'modelo', name: 'Modelo', category: 'beer', type: 'Lager', format: 'keg', size_ml: HALF_BARREL_ML })),
+    priceItemLine(item({ id: 'athletic', name: 'Athletic Run Wild', category: 'beer', type: 'N/A IPA', format: 'case', size_ml: 355, units_per_case: 24, non_alcoholic: true })),
+  ];
+  const names = (list: Parameters<typeof linesOn>[1]) => linesOn(lines, list).map((l) => l.name);
+
+  test('the full menu is everything', () => {
+    expect(names('full')).toHaveLength(8);
+  });
+
+  test('cocktails are signature unless moved; a full-menu-only one is on no other list', () => {
+    expect(names('signature')).toEqual(['House Old Fashioned']);
+    expect(listOf(lines[1])).toBeUndefined();
+  });
+
+  test('wine and sake are the wine list; beer is the beer list; spirits by the pour are on the full menu only', () => {
+    expect(names('wine')).toEqual(['Meiomi', 'Dassai 45']);
+    expect(names('beer')).toEqual(['Modelo']);
+    expect(listOf(lines[3])).toBeUndefined();
+  });
+
+  test('N/A is mocktails and anything marked non-alcoholic, which leaves the beer or wine list', () => {
+    expect(names('na')).toEqual(['Garden Spritz', 'Athletic Run Wild']);
+  });
+
+  test('saved with the cocktail and the bottle, and read back', () => {
+    expect(toCocktailRow(cocktail('x', 'na')).menu_section).toBe('na');
+    expect(toCocktailRow(cocktail('x')).menu_section).toBeNull();
+    expect(fromCocktailRow({ ...toCocktailRow(cocktail('x', 'classic')) }).menuSection).toBe('classic');
+    expect(fromCocktailRow({ ...toCocktailRow(cocktail('x')), menu_section: 'dessert' as never }).menuSection).toBeUndefined();
+    expect(toItem({ id: 'a', name: 'A', category: 'beer', size_ml: 355, cost: 1, non_alcoholic: true }).non_alcoholic).toBe(true);
+    expect('non_alcoholic' in toItem({ id: 'a', name: 'A', category: 'beer', size_ml: 355, cost: 1 })).toBe(false);
+  });
+});

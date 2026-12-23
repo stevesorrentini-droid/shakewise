@@ -6,15 +6,20 @@ import { exampleOldFashioned, withoutExample } from '@/lib/cocktails';
 import { batchCosts, isBatch } from '@/lib/batches';
 import { formatMoney, formatPct, formatPctVsTarget, formatTarget } from '@/lib/costing';
 import {
+  COCKTAIL_MENUS,
+  MENU_LISTS,
   cocktailLine,
+  linesOn,
   pourOf,
   priceItemLine,
   soldByTheUnit,
   sortLines,
   summarize,
   type MenuLine,
+  type MenuList,
   type MenuStatus,
 } from '@/lib/menu-check';
+import type { CocktailMenu } from '@/lib/cocktails';
 import { inputClass } from './ui';
 import { parseAmount } from '@/lib/parse';
 import { useCocktailStore } from './useCocktailStore';
@@ -34,6 +39,15 @@ const STATUS_BADGE: Record<MenuStatus, { text: string; className: string }> = {
 };
 
 const fieldClass = inputClass.replace('w-full ', '');
+
+/** What to say when a list has nothing on it yet. */
+const EMPTY_LIST: Record<MenuList, string> = {
+  full: 'Nothing here yet.',
+  signature: 'No signature cocktails yet. New cocktails start here; move one with "On the menu as".',
+  wine: 'No wine or sake saved yet. Add bottles on the Wine and Sake tabs, then price them here.',
+  beer: 'No beer saved yet. Add kegs, bottles or cases on the Beer tab, then price them here.',
+  na: 'Nothing on the N/A list yet. Set a cocktail to "N/A (mocktail)", or tick Non-alcoholic on an N/A beer, wine or spirit.',
+};
 
 /** A number box that saves when you leave it or press Enter (not on every keystroke). */
 function NumberField(props: {
@@ -105,6 +119,7 @@ export default function MenuCheck() {
     [store.cocktails, fallback],
   );
   const [filter, setFilter] = useState<Filter>('all');
+  const [list, setList] = useState<MenuList>('full');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const byId = useMemo(() => new Map(priceList.items.map((i) => [i.id, i])), [priceList.items]);
@@ -118,8 +133,16 @@ export default function MenuCheck() {
       ]),
     [cocktails, byId, batches, priceList.items],
   );
-  const summary = summarize(lines);
-  const shown = lines.filter((l) => filter === 'all' || l.status === filter);
+  const onList = linesOn(lines, list);
+  const summary = summarize(onList);
+  const shown = onList.filter((l) => filter === 'all' || l.status === filter);
+  const listLabel = MENU_LISTS.find((m) => m.key === list)?.label ?? 'Full menu';
+
+  function pickList(next: MenuList) {
+    setList(next);
+    setFilter('all');
+    track('menu_list_viewed', { list: next, drinks: linesOn(lines, next).length });
+  }
 
   function setError(key: string, text: string | null) {
     setErrors((prev) => {
@@ -130,12 +153,22 @@ export default function MenuCheck() {
     });
   }
 
-  async function saveLine(line: MenuLine, patch: { menuPrice?: number | null; pourOz?: number | null }) {
+  async function saveLine(
+    line: MenuLine,
+    patch: { menuPrice?: number | null; pourOz?: number | null; menuSection?: CocktailMenu; nonAlcoholic?: boolean },
+  ) {
     if (line.source === 'cocktail') {
-      if (patch.menuPrice === undefined) return;
-      const value = patch.menuPrice;
+      if (patch.menuPrice === undefined && patch.menuSection === undefined) return;
       store.commit(
-        cocktails.map((c) => (c.id === line.id ? { ...c, sellPrice: value === null ? '' : String(value) } : c)),
+        cocktails.map((c) =>
+          c.id !== line.id
+            ? c
+            : {
+                ...c,
+                ...(patch.menuPrice !== undefined ? { sellPrice: patch.menuPrice === null ? '' : String(patch.menuPrice) } : {}),
+                ...(patch.menuSection !== undefined ? { menuSection: patch.menuSection } : {}),
+              },
+        ),
         { saved: line.id },
       );
       return;
@@ -147,6 +180,7 @@ export default function MenuCheck() {
         ...item,
         ...(patch.menuPrice !== undefined ? { menu_price: patch.menuPrice } : {}),
         ...(patch.pourOz !== undefined ? { pour_oz: patch.pourOz } : {}),
+        ...(patch.nonAlcoholic !== undefined ? { non_alcoholic: patch.nonAlcoholic } : {}),
       });
       setError(line.key, null);
     } catch (e) {
@@ -166,6 +200,16 @@ export default function MenuCheck() {
     void saveLine(line, { menuPrice: line.suggested });
   }
 
+  function setMenuSection(line: MenuLine, section: CocktailMenu) {
+    track('menu_section_set', { section });
+    void saveLine(line, { menuSection: section });
+  }
+
+  function setNonAlcoholic(line: MenuLine, on: boolean) {
+    track('menu_non_alcoholic_set', { on, category: line.kind });
+    void saveLine(line, { nonAlcoholic: on });
+  }
+
   const chips: { key: Filter; label: string; count: number }[] = [
     { key: 'all', label: 'All', count: summary.total },
     { key: 'over', label: 'Over target', count: summary.over },
@@ -178,8 +222,31 @@ export default function MenuCheck() {
         <h2 className="font-serif text-3xl text-cream">Menu check-up</h2>
         <p className="mt-1 max-w-2xl text-sm text-muted">
           Every drink on your menu, worst cost % first. Type what you charge; anything over target shows the price that
-          fixes it.
+          fixes it. Look at the full menu, or one list at a time.
         </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Menu lists" data-testid="menu-lists">
+        {MENU_LISTS.map((m) => {
+          const count = linesOn(lines, m.key).length;
+          const on = list === m.key;
+          return (
+            <button
+              key={m.key}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => pickList(m.key)}
+              className={
+                'rounded-lg border px-3 py-1.5 text-sm ' +
+                (on ? 'border-brass bg-brass/15 text-cream' : 'border-line text-muted hover:text-cream')
+              }
+              data-testid={`menu-list-${m.key}`}
+            >
+              {m.label} <span className="tabular-nums text-muted">{count}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -213,8 +280,8 @@ export default function MenuCheck() {
       </div>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <MenuReportButton lines={lines} />
-        {lines.length > 0 && <ExportButtons what="menu" build={() => menuReport(lines)} />}
+        <MenuReportButton lines={onList} />
+        {onList.length > 0 && <ExportButtons what="menu" build={() => menuReport(onList, new Date(), '', list)} />}
       </div>
 
       {priceList.items.length === 0 && (
@@ -242,7 +309,7 @@ export default function MenuCheck() {
 
       {shown.length === 0 ? (
         <p className="rounded-xl border border-line p-6 text-sm text-muted" data-testid="menu-empty">
-          {filter === 'over' ? 'Nothing over target. Nice work.' : 'Nothing here yet.'}
+          {filter === 'over' ? `Nothing over target on the ${listLabel.toLowerCase()}. Nice work.` : filter === 'all' ? EMPTY_LIST[list] : 'Nothing here yet.'}
         </p>
       ) : (
         // Staff see the prices; only an owner or a Manager changes them.
@@ -322,22 +389,54 @@ export default function MenuCheck() {
                   </div>
                 </div>
 
-                {item && !soldByTheUnit(item) && (
-                  <div className="mt-3 flex items-center gap-2 text-xs text-muted">
-                    <span>Pour</span>
-                    <div className="w-24">
-                      <NumberField
-                        key={`${line.key}-pour-${item.pour_oz ?? ''}`}
-                        value={pourOf(item)}
-                        label={`${line.name} pour size`}
-                        placeholder="1.5"
-                        suffix="oz"
-                        testId="menu-line-pour"
-                        onCommit={(v) => void saveLine(line, { pourOz: v })}
-                      />
+                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+                  {item && !soldByTheUnit(item) && (
+                    <div className="flex items-center gap-2">
+                      <span>Pour</span>
+                      <div className="w-24">
+                        <NumberField
+                          key={`${line.key}-pour-${item.pour_oz ?? ''}`}
+                          value={pourOf(item)}
+                          label={`${line.name} pour size`}
+                          placeholder="1.5"
+                          suffix="oz"
+                          testId="menu-line-pour"
+                          onCommit={(v) => void saveLine(line, { pourOz: v })}
+                        />
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                  {line.source === 'cocktail' && (
+                    <label className="flex items-center gap-2">
+                      On the menu as
+                      <select
+                        className={fieldClass + ' py-1 text-xs'}
+                        value={line.menuSection ?? 'signature'}
+                        onChange={(e) => setMenuSection(line, e.target.value as CocktailMenu)}
+                        aria-label={`${line.name}: which menu`}
+                        data-testid="menu-line-section"
+                      >
+                        {COCKTAIL_MENUS.map((m) => (
+                          <option key={m.key} value={m.key}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {item && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={line.nonAlcoholic === true}
+                        onChange={(e) => setNonAlcoholic(line, e.target.checked)}
+                        className="h-4 w-4 accent-[#c2a061]"
+                        data-testid="menu-line-na"
+                      />
+                      Non-alcoholic (N/A list)
+                    </label>
+                  )}
+                </div>
                 {line.status === 'over' && line.gain !== null && (
                   <p className="mt-2 text-xs text-good" data-testid="menu-line-gain">
                     +{formatMoney(line.gain)} per sale at {formatMoney(line.suggested as number)}

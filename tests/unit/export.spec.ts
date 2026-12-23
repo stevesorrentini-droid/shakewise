@@ -184,20 +184,30 @@ test.describe('Menu export', () => {
     finish({ key: 'b', source: 'price_list', id: 'b', kind: 'beer', name: 'Lager', detail: '16 oz pour', cost: 1.23, menuPrice: null, target: 0.2 }),
   ];
 
-  test('every drink with its cost %, status and fix', () => {
+  test('every drink with its cost %, status and fix, laid out like a menu: each list with its own total', () => {
     const r = menuReport(lines, new Date('2026-12-02T15:00:00Z'));
     expect(r.fileName).toBe('shakewise-menu-2026-12-02');
     expect(r.summary).toContainEqual(['Over target', '1 of 1 priced']);
+    expect(r.sections.map((s) => s.title)).toEqual(['Signature cocktails', 'Beer list']);
     expect(r.sections[0].rows[0]).toEqual(['Old Fashioned', 'Cocktail', 'Bourbon, bitters', 2.84, 14, expect.closeTo(0.2029, 3), 0.2, 'Over target', 14.25, 0.25]);
-    expect(r.sections[0].rows[1]).toEqual(['Lager', 'Beer', '16 oz pour', 1.23, null, null, 0.2, 'Needs a menu price', 6.25, null]);
-    // The total row adds up what repricing gains per round.
-    expect(r.sections[0].total).toEqual(['Total', '2 drinks', null, null, null, null, null, '1 over target', null, 0.25]);
+    expect(r.sections[1].rows[0]).toEqual(['Lager', 'Beer', '16 oz pour', 1.23, null, null, 0.2, 'Needs a menu price', 6.25, null]);
+    // Each total adds up what repricing gains per round on that list.
+    expect(r.sections[0].total).toEqual(['Total', '1 drink', null, null, null, null, null, '1 over target', null, 0.25]);
+    expect(r.sections[1].total).toEqual(['Total', '1 drink', null, null, null, null, null, '0 over target', null, 0]);
+  });
+
+  test('one list on its own: its name in the title and the file', () => {
+    const r = menuReport([lines[1]], new Date('2026-12-02T15:00:00Z'), '', 'beer');
+    expect(r.title).toBe('Menu check-up · Beer list');
+    expect(r.fileName).toBe('shakewise-menu-beer-2026-12-02');
+    expect(r.sections.map((s) => s.title)).toEqual(['Beer list']);
+    expect(menuReport([], new Date('2026-12-02T15:00:00Z'), '', 'na').sections[0]).toMatchObject({ title: 'N/A', rows: [] });
   });
 
   test('Excel and PDF both carry it', async () => {
     const r = menuReport(lines, new Date('2026-12-02T15:00:00Z'));
     const book = await sheets(await toExcel(r));
-    expect(book.map((s) => s.sheet)).toEqual(['Summary', 'Menu']);
+    expect(book.map((s) => s.sheet)).toEqual(['Summary', 'Signature cocktails', 'Beer list']);
     expect(book[1].data[2]).toEqual(['Old Fashioned', 'Cocktail', 'Bourbon, bitters', 2.84, 14, expect.closeTo(0.2029, 3), 0.2, 'Over target', 14.25, 0.25]);
     const pdf = pdfString(toPdfBytes(r));
     expect(pdf).toContain('Old Fashioned');

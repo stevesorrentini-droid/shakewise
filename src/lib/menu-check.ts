@@ -15,10 +15,27 @@ import {
 } from './costing';
 import { unitPriceOf, type PriceCategory, type PriceItem } from './price-list';
 import { parseAmount } from './parse';
-import type { IngredientRow, SavedCocktail } from './cocktails';
+import type { CocktailMenu, IngredientRow, SavedCocktail } from './cocktails';
 import { costOfRow, linkedRow, type BatchCost } from './batches';
 
 export type MenuStatus = 'over' | 'on' | 'no_price' | 'no_cost';
+
+/** The lists Menu check-up is split into. Everything is on the full menu; each drink is on at most one other. */
+export type MenuList = 'full' | 'signature' | 'wine' | 'beer' | 'na';
+
+export const MENU_LISTS: { key: MenuList; label: string }[] = [
+  { key: 'full', label: 'Full menu' },
+  { key: 'signature', label: 'Signature cocktails' },
+  { key: 'wine', label: 'Wine list' },
+  { key: 'beer', label: 'Beer list' },
+  { key: 'na', label: 'N/A' },
+];
+
+export const COCKTAIL_MENUS: { key: CocktailMenu; label: string }[] = [
+  { key: 'signature', label: 'Signature cocktail' },
+  { key: 'classic', label: 'Full menu only' },
+  { key: 'na', label: 'N/A (mocktail)' },
+];
 
 export interface MenuLine {
   /** cocktail:<id> or item:<id> */
@@ -41,6 +58,29 @@ export interface MenuLine {
   suggested: number | null;
   /** How much more each sale brings in at the suggested price (over-target lines only). */
   gain: number | null;
+  /** The list it's on besides the full menu (none for spirits by the pour and full-menu-only cocktails). */
+  list?: Exclude<MenuList, 'full'>;
+  /** Cocktails: which menu it was put on. */
+  menuSection?: CocktailMenu;
+  /** Bottles: marked as N/A beer, wine or spirits. */
+  nonAlcoholic?: boolean;
+}
+
+/** Which list a cocktail or bottle goes on besides the full menu. Sake goes with the wine. */
+export function listOf(line: Pick<MenuLine, 'source' | 'kind' | 'menuSection' | 'nonAlcoholic'>): MenuLine['list'] {
+  if (line.source === 'cocktail') {
+    const section = line.menuSection ?? 'signature';
+    return section === 'classic' ? undefined : section;
+  }
+  if (line.nonAlcoholic) return 'na';
+  if (line.kind === 'wine' || line.kind === 'sake') return 'wine';
+  if (line.kind === 'beer') return 'beer';
+  return undefined;
+}
+
+/** The drinks on one list, in the order given. */
+export function linesOn(lines: MenuLine[], list: MenuList): MenuLine[] {
+  return list === 'full' ? lines : lines.filter((l) => listOf(l) === list);
 }
 
 /** The usual pour when none is saved. Beer in cans or bottles is sold one at a time (no pour). */
@@ -76,7 +116,8 @@ export function cocktailLine(
   const targetPct = num(c.targetPct);
   const ownTarget = targetPct === null ? null : targetPct / 100;
   const targetOk = ownTarget !== null && isValidTarget(ownTarget);
-  return finish({
+  const menuSection = c.menuSection ?? 'signature';
+  const line = finish({
     key: `cocktail:${c.id}`,
     source: 'cocktail',
     id: c.id,
@@ -87,7 +128,9 @@ export function cocktailLine(
     menuPrice: num(c.sellPrice),
     target: targetOk ? (ownTarget as number) : DEFAULT_TARGETS.cocktail,
     targetDefaulted: !targetOk,
+    menuSection,
   });
+  return { ...line, list: listOf(line) };
 }
 
 /** True for beer sold one can or bottle at a time (no pour size). */
@@ -119,7 +162,7 @@ export function priceItemLine(item: PriceItem): MenuLine {
       ? 'per can or bottle'
       : 'per bottle'
     : `${pourOf(item)} oz ${SERVING_LABEL[item.category]}`;
-  return finish({
+  const line = finish({
     key: `item:${item.id}`,
     source: 'price_list',
     id: item.id,
@@ -129,7 +172,9 @@ export function priceItemLine(item: PriceItem): MenuLine {
     cost: servingCost(item),
     menuPrice: item.menu_price ?? null,
     target: DEFAULT_TARGETS[item.category],
+    nonAlcoholic: item.non_alcoholic === true,
   });
+  return { ...line, list: listOf(line) };
 }
 
 const STATUS_ORDER: Record<MenuStatus, number> = { over: 0, on: 1, no_price: 2, no_cost: 3 };

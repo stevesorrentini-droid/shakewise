@@ -19,7 +19,7 @@ import {
   countsLooseUnits,
   type InventoryCount,
 } from './inventory';
-import { summarize, type MenuLine } from './menu-check';
+import { MENU_LISTS, listOf, summarize, type MenuLine, type MenuList } from './menu-check';
 import { STATUS_TEXT } from './menu-report';
 import type { PriceItem } from './price-list';
 import { priceOf } from './pass';
@@ -398,12 +398,68 @@ export function inventoryReport(
 const KIND_LABEL: Record<MenuLine['kind'], string> = { spirit: 'Spirit', wine: 'Wine', sake: 'Sake', beer: 'Beer', cocktail: 'Cocktail' };
 
 /** The Menu check-up as it is on screen: every drink, worst cost % first. */
-export function menuReport(lines: MenuLine[], today = new Date(), venue = ''): Report {
+const MENU_COLUMNS = [
+  col('Drink', 'text', 28),
+  col('Kind', 'text', 9),
+  col('Detail', 'text', 26),
+  col('Cost', 'money', 9),
+  col('Menu price', 'money', 11),
+  col('Cost %', 'percent', 8),
+  col('Target', 'percent', 8),
+  col('Status', 'text', 16),
+  col('Suggested', 'money', 11),
+  col('Gain per sale', 'money', 12),
+];
+
+/** One table of drinks, worst cost % first, with a Total. */
+function menuSection(title: string, lines: MenuLine[], note?: string): ReportSection {
   const s = summarize(lines);
   return {
-    title: 'Menu check-up',
+    title,
+    ...(note ? { note } : {}),
+    columns: MENU_COLUMNS,
+    rows: lines.map((l) => [
+      l.name,
+      KIND_LABEL[l.kind],
+      l.detail || null,
+      l.cost === null ? null : round(l.cost, 2),
+      l.menuPrice,
+      l.pct,
+      l.target,
+      STATUS_TEXT[l.status],
+      l.status === 'over' || l.status === 'no_price' ? l.suggested : null,
+      l.status === 'over' ? (l.gain ?? null) : null,
+    ]),
+    total: lines.length ? ['Total', `${lines.length} drink${lines.length === 1 ? '' : 's'}`, null, null, null, null, null, `${s.over} over target`, null, round(s.gainPerRound, 2)] : undefined,
+    empty: 'Nothing on the menu yet.',
+  };
+}
+
+const ROUND_UP_NOTE = 'Suggested prices round up to the next $0.25 so a drink never lands over target.';
+
+/**
+ * Menu check-up as a report. The full menu comes out the way a menu reads: signature cocktails,
+ * other cocktails, spirits, the wine list, the beer list and N/A, each with its own total.
+ * One list (the wine list, say) is that list alone.
+ */
+export function menuReport(lines: MenuLine[], today = new Date(), venue = '', list: MenuList = 'full'): Report {
+  const s = summarize(lines);
+  const label = MENU_LISTS.find((m) => m.key === list)?.label ?? 'Full menu';
+  const groups: [string, MenuLine[]][] =
+    list === 'full'
+      ? ([
+          ['Signature cocktails', lines.filter((l) => listOf(l) === 'signature')],
+          ['Cocktails', lines.filter((l) => l.source === 'cocktail' && listOf(l) === undefined)],
+          ['Spirits', lines.filter((l) => l.source === 'price_list' && listOf(l) === undefined)],
+          ['Wine list', lines.filter((l) => listOf(l) === 'wine')],
+          ['Beer list', lines.filter((l) => listOf(l) === 'beer')],
+          ['N/A', lines.filter((l) => listOf(l) === 'na')],
+        ] as [string, MenuLine[]][]).filter(([, these]) => these.length > 0)
+      : [[label, lines]];
+  return {
+    title: list === 'full' ? 'Menu check-up' : `Menu check-up · ${label}`,
     subtitle: [venue, longDate(today)].filter(Boolean).join(' · '),
-    fileName: `shakewise-menu-${fileDate(today)}`,
+    fileName: `shakewise-menu-${list === 'full' ? '' : `${list}-`}${fileDate(today)}`,
     summary: [
       ['Drinks', String(lines.length)],
       ['Over target', `${s.over} of ${s.checked} priced`],
@@ -411,37 +467,8 @@ export function menuReport(lines: MenuLine[], today = new Date(), venue = ''): R
       ['Needs a price', String(s.needsPrice)],
       ['Repricing adds', `${usd(s.gainPerRound)} per round`],
     ],
-    sections: [
-      {
-        title: 'Menu',
-        note: 'Suggested prices round up to the next $0.25 so a drink never lands over target.',
-        columns: [
-          col('Drink', 'text', 28),
-          col('Kind', 'text', 9),
-          col('Detail', 'text', 26),
-          col('Cost', 'money', 9),
-          col('Menu price', 'money', 11),
-          col('Cost %', 'percent', 8),
-          col('Target', 'percent', 8),
-          col('Status', 'text', 16),
-          col('Suggested', 'money', 11),
-          col('Gain per sale', 'money', 12),
-        ],
-        rows: lines.map((l) => [
-          l.name,
-          KIND_LABEL[l.kind],
-          l.detail || null,
-          l.cost === null ? null : round(l.cost, 2),
-          l.menuPrice,
-          l.pct,
-          l.target,
-          STATUS_TEXT[l.status],
-          l.status === 'over' || l.status === 'no_price' ? l.suggested : null,
-          l.status === 'over' ? (l.gain ?? null) : null,
-        ]),
-        total: lines.length ? ['Total', `${lines.length} drinks`, null, null, null, null, null, `${s.over} over target`, null, round(s.gainPerRound, 2)] : undefined,
-        empty: 'Nothing on the menu yet.',
-      },
-    ],
+    sections: groups.length
+      ? groups.map(([title, these], i) => menuSection(title, these, i === 0 ? ROUND_UP_NOTE : undefined))
+      : [menuSection(list === 'full' ? 'Menu' : label, [], ROUND_UP_NOTE)],
   };
 }

@@ -150,6 +150,7 @@ export type Row = {
   menu_price?: number | null;
   pour_oz?: number | null;
   par?: number | null;
+  non_alcoholic?: boolean;
 };
 
 /** A tiny fake of the price_items table: GET, insert, update and delete, kept in `rows`. */
