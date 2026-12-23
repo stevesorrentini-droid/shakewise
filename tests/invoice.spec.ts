@@ -200,13 +200,31 @@ test.describe('Scan an invoice', () => {
   });
 
   test('a PDF over 4 MB goes straight to Storage (Vercel takes 4.5 MB per request), then is read as usual', async ({ page }) => {
+    // Count the file bytes the app hands to fetch for a Storage upload. WebKit on Linux doesn't
+    // pass a multipart file part through to Playwright (postDataBuffer() held 289 bytes of a 6 MB
+    // upload), so the size is read in the page, where every browser sees the same Blob.
+    await page.addInitScript(() => {
+      const seen: number[] = [];
+      (window as unknown as { storageUploadBytes: number[] }).storageUploadBytes = seen;
+      const realFetch = window.fetch.bind(window);
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes('/storage/v1/object/uploads/')) {
+          const body = init?.body;
+          let bytes = 0;
+          if (body instanceof Blob) bytes = body.size;
+          else if (body instanceof FormData) for (const [, value] of body.entries()) if (value instanceof Blob) bytes += value.size;
+          seen.push(bytes);
+        }
+        return realFetch(input, init);
+      };
+    });
     const sent = await setup(page, myList());
-    const stored: { path: string; bytes: number; type: string }[] = [];
+    const stored: { path: string; type: string }[] = [];
     await page.route(`https://${ref}.supabase.co/storage/v1/object/uploads/**`, (route) => {
       const req = route.request();
       stored.push({
         path: decodeURIComponent(new URL(req.url()).pathname.replace('/storage/v1/object/uploads/', '')),
-        bytes: req.postDataBuffer()?.length ?? 0,
         type: req.headers()['content-type'] ?? '',
       });
       return route.fulfill({ json: { Key: 'uploads/x', Id: 'x' } });
@@ -216,7 +234,8 @@ test.describe('Scan an invoice', () => {
     await expect(page.getByTestId('invoice-review')).toContainText('Southern Glazer’s');
     expect(stored).toHaveLength(1);
     expect(stored[0].path).toMatch(/^00000000-0000-0000-0000-000000000001\/[0-9a-f-]{36}\.pdf$/);
-    expect(stored[0].bytes).toBeGreaterThan(6 * 1024 * 1024 - 1);
+    // The whole 6 MB file went to Storage, in one upload.
+    expect(await page.evaluate(() => (window as unknown as { storageUploadBytes: number[] }).storageUploadBytes)).toEqual([6 * 1024 * 1024]);
     // The read request carries only where the file is, not the file.
     const body = sent[0].body?.toString('latin1') ?? '';
     expect(body).toContain('name="upload"');

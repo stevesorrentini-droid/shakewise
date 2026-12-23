@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import type { SignInSource } from '@/lib/analytics';
 import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
@@ -44,6 +44,14 @@ export default function SignInForm({
   const browserApp = useSyncExternalStore(noSubscription, () => inAppBrowserName(navigator.userAgent), () => null);
   const googleLeftOut = browserApp !== null && enabledProviders().includes('google');
   const [going, setGoing] = useState<SignInProvider | null>(null);
+  // When the form opens on request (a dialog), bring the email box and its button fully into view.
+  // On a small phone, or with larger text, they can start just below the fold of a scrolling dialog.
+  const emailRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!autoFocus) return;
+    const frame = requestAnimationFrame(() => emailRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [autoFocus]);
   const [providerError, setProviderError] = useState('');
 
   async function continueWith(provider: SignInProvider) {
@@ -151,7 +159,7 @@ export default function SignInForm({
         <label className="text-sm text-muted" htmlFor={id}>
           {intro ?? <>We&apos;ll email you a link and a code. No password needed.</>}
         </label>
-        <div className="flex gap-2">
+        <div className="flex gap-2" ref={emailRow}>
           <input
             id={id}
             type="email"
@@ -159,7 +167,8 @@ export default function SignInForm({
             inputMode="email"
             enterKeyHint="send"
             placeholder="you@yourbar.com"
-            className={inputClass}
+            // min-w-0 lets the box narrow beside the button instead of pushing past a 320 px screen.
+            className={inputClass + ' min-w-0'}
             value={address}
             // Focus only when someone asked for the form; never steal it on page load.
             autoFocus={autoFocus}
