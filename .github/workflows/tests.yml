@@ -43,6 +43,11 @@ jobs:
         browser: [chromium, firefox, webkit]
     env:
       CI: true
+      # Accounts on, with no real project behind them: the tests answer every Supabase call
+      # themselves (page.route in tests/helpers.ts), so signed-in flows run here too. Both values
+      # are placeholders; nothing in CI can reach a real database.
+      NEXT_PUBLIC_SUPABASE_URL: https://shakewise-ci.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
     steps:
       - uses: actions/checkout@v7
 
@@ -57,8 +62,6 @@ jobs:
       - name: Install ${{ matrix.browser }} for Playwright
         run: npx playwright install --with-deps ${{ matrix.browser }}
 
-      # Tests that need a real Supabase project skip themselves here (no keys in CI) and are
-      # counted as "skipped" in the summary, so a green run never hides them.
       - name: End-to-end tests
         run: npx playwright test --project=${{ matrix.browser }}
 
