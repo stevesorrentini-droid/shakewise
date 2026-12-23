@@ -65,6 +65,9 @@ type Events = {
   cocktail_bottle_added: { source: 'price_list' | 'example' | 'house_made'; category: string };
   house_made_created: { count: number };
   menu_price_set: { source: 'cocktail' | 'price_list'; how: 'typed' | 'suggested' };
+  help_opened: { signed_in: boolean };
+  help_asked: { source: 'list' | 'ai' | 'signed_out'; topic?: string };
+  help_answered: { source: 'ai' };
   menu_list_viewed: { list: 'full' | 'signature' | 'wine' | 'beer' | 'na'; drinks: number };
   menu_section_set: { section: 'signature' | 'classic' | 'na' };
   menu_non_alcoholic_set: { on: boolean; category: string };

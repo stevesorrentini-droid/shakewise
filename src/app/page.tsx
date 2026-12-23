@@ -4,6 +4,7 @@ import ArrivalHero from '@/components/ArrivalHero';
 import { AuthProvider } from '@/components/AuthProvider';
 import Calculator from '@/components/Calculator';
 import FeedbackButton from '@/components/FeedbackButton';
+import HelpAgent from '@/components/HelpAgent';
 import JoinInvite from '@/components/JoinInvite';
 import { PriceListProvider } from '@/components/usePriceList';
 import VenueGate from '@/components/VenueGate';
@@ -48,6 +49,7 @@ export default function Home() {
             <FeedbackButton />
           </footer>
         </main>
+        <HelpAgent />
       </VenueProvider>
     </AuthProvider>
   );
