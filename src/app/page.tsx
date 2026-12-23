@@ -3,6 +3,7 @@ import AccountBar from '@/components/AccountBar';
 import ArrivalHero from '@/components/ArrivalHero';
 import { AuthProvider } from '@/components/AuthProvider';
 import Calculator from '@/components/Calculator';
+import ContactButton from '@/components/ContactButton';
 import FeedbackButton from '@/components/FeedbackButton';
 import HelpAgent from '@/components/HelpAgent';
 import JoinInvite from '@/components/JoinInvite';
@@ -24,7 +25,10 @@ export default function Home() {
                 Cost any pour, see your cost %, and get the price that hits your target. No login needed.
               </p>
             </div>
-            <AccountBar />
+            <div className="flex flex-col items-start gap-2 sm:items-end">
+              <ContactButton place="top" />
+              <AccountBar />
+            </div>
           </header>
 
           <div className="arrival-replaced">
@@ -45,6 +49,8 @@ export default function Home() {
             <Link href="/terms" className="inline-flex min-h-6 items-center underline" data-testid="terms-link">
               Terms
             </Link>
+            {' · '}
+            <ContactButton place="bottom" />
             {' · '}
             <FeedbackButton />
           </footer>

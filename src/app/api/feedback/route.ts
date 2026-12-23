@@ -6,12 +6,15 @@ import { errorResponse, getAdminDb, userFromRequest } from '@/lib/server/stripe'
 /** Notes per sender per day, so the button can't be used to flood the inbox. */
 const DAILY_LIMIT = 10;
 
-/** Feedback from the in-app button: saved, then emailed to Steven. Signed in or not. */
+/**
+ * Feedback from the in-app button, or a message from the Contact form: saved, then emailed to
+ * Steven. Signed in or not. A contact message needs an email to reply to.
+ */
 export async function POST(req: Request) {
   const db = getAdminDb();
   if (!db) return errorResponse(503, "Feedback isn't set up yet. Email stevesorrentini@gmail.com instead.");
 
-  let body: { message?: unknown; email?: unknown; context?: unknown; website?: unknown } = {};
+  let body: { message?: unknown; email?: unknown; context?: unknown; website?: unknown; kind?: unknown; name?: unknown } = {};
   try {
     body = (await req.json()) ?? {};
   } catch {
@@ -22,10 +25,15 @@ export async function POST(req: Request) {
   const message = typeof body.message === 'string' ? body.message.trim() : '';
   if (message.length < 3) return errorResponse(400, 'Write a few words first.');
   if (message.length > 2000) return errorResponse(400, 'That’s a bit long. Keep it under 2,000 characters.');
-  const context = typeof body.context === 'string' ? body.context.slice(0, 120) : '';
+  const kind = body.kind === 'contact' ? 'contact' : 'feedback';
+  const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 80) : '';
+  const page = typeof body.context === 'string' ? body.context.slice(0, 120) : '';
+  // Contact messages are told apart from feedback in the same table by their context.
+  const context = kind === 'contact' ? ['Contact', name, page].filter(Boolean).join(' · ').slice(0, 120) : page;
 
   const user = await userFromRequest(req, db);
   const email = user?.email ?? plausibleEmail(body.email);
+  if (kind === 'contact' && !email) return errorResponse(400, 'Add your email so we can reply.');
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
   const sender = user ? `u:${user.id}` : `ip:${createHash('sha256').update(ip).digest('hex').slice(0, 32)}`;
 
@@ -43,7 +51,7 @@ export async function POST(req: Request) {
     return errorResponse(503, "Couldn't send that just now. Try again in a minute.");
   }
   await sendEmail({
-    ...renderFeedbackEmail({ message, email, context, signedIn: Boolean(user) }),
+    ...renderFeedbackEmail({ message, email, context: page, signedIn: Boolean(user), kind, name }),
     from: process.env.REPORT_FROM_EMAIL ?? 'Shakewise <reports@shakewise.app>',
     to: process.env.FEEDBACK_TO_EMAIL ?? REPLY_TO,
     ...(email ? { replyTo: email } : {}),

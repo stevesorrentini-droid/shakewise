@@ -90,6 +90,13 @@ test.describe('Emails', () => {
     expect(e.text).toContain('from a@b.co (on Cocktails)');
   });
 
+  test('a Contact message says who it is from and is titled as a message', () => {
+    const e = renderFeedbackEmail({ message: 'Can I get a demo for my team?\nWe have 3 bars.', email: 'jo@bar.co', context: 'Spirits', signedIn: false, kind: 'contact', name: 'Jo Rivera' });
+    expect(e.subject).toBe('Shakewise contact from Jo Rivera: Can I get a demo for my team?');
+    expect(e.html).toContain('New message');
+    expect(e.text).toContain('New message from Jo Rivera · jo@bar.co (on Spirits)');
+  });
+
   test('only a plausible reply address is kept', () => {
     expect(plausibleEmail(' mike@bar.com ')).toBe('mike@bar.com');
     expect(plausibleEmail('not an email')).toBeNull();

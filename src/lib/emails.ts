@@ -73,18 +73,32 @@ ${tries.map(([t, d]) => `<li style="margin-bottom:8px;"><strong>${t}.</strong> $
   return { subject: 'Welcome to Shakewise', html, text };
 }
 
-export type FeedbackNote = { message: string; email: string | null; context: string; signedIn: boolean };
+export type FeedbackNote = {
+  message: string;
+  email: string | null;
+  context: string;
+  signedIn: boolean;
+  /** From the Contact form (a question, a demo) rather than Feedback. */
+  kind?: 'feedback' | 'contact';
+  name?: string;
+};
 
-/** New feedback, to Steven. */
+/** New feedback, or a message from the Contact form, to Steven. */
 export function renderFeedbackEmail(n: FeedbackNote): Email {
-  const who = n.email ? n.email : n.signedIn ? 'a signed-in account (no email)' : 'someone not signed in';
+  const contact = n.kind === 'contact';
+  const name = n.name?.trim() || '';
+  const who = [name, n.email ? n.email : n.signedIn ? 'a signed-in account (no email)' : 'someone not signed in'].filter(Boolean).join(' · ');
   const firstLine = n.message.trim().split('\n')[0].slice(0, 60);
-  const html = wrap(`<h1 style="margin:6px 0 12px;font-family:Georgia,serif;font-weight:600;font-size:24px;">New feedback</h1>
+  const html = wrap(`<h1 style="margin:6px 0 12px;font-family:Georgia,serif;font-weight:600;font-size:24px;">${contact ? 'New message' : 'New feedback'}</h1>
 <p style="margin:0 0 4px;color:#5f584e;font-size:13px;">From ${escapeHtml(who)}${n.context ? ` · on ${escapeHtml(n.context)}` : ''}</p>
 <div style="margin:12px 0 0;padding:14px;background:#fff;border:1px solid #e7e1d6;white-space:pre-wrap;">${escapeHtml(n.message.trim())}</div>
 ${n.email ? `<p style="margin:14px 0 0;font-size:13px;">Reply to this email to answer them.</p>` : ''}`);
-  const text = [`New feedback from ${who}${n.context ? ` (on ${n.context})` : ''}:`, '', n.message.trim()].join('\n');
-  return { subject: `Shakewise feedback: ${firstLine}`, html, text };
+  const text = [`${contact ? 'New message' : 'New feedback'} from ${who}${n.context ? ` (on ${n.context})` : ''}:`, '', n.message.trim()].join('\n');
+  return {
+    subject: contact ? `Shakewise contact${name ? ` from ${name.slice(0, 40)}` : ''}: ${firstLine}` : `Shakewise feedback: ${firstLine}`,
+    html,
+    text,
+  };
 }
 
 /** A plausible email address (for the optional "where can I reply?" box). */
