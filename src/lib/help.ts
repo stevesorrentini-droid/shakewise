@@ -75,7 +75,8 @@ export const FAQS: Faq[] = [
     id: 'voice',
     q: 'Can I count by voice?',
     a: 'Yes. On the count sheet, tap Start counting and walk the bar saying each bottle and how much, like "Tito’s three and a half, Campari two". Tap Fill in my count, check the matches, and they go onto the sheet.',
-    match: [['voice', 'speak', 'talk', 'say', 'dictate', 'microphone', 'mic']],
+    // The phrases beat "how" + "count" (the counting answer) when someone asks about counting by voice.
+    match: [['voice', 'speak', 'talk', 'say', 'dictate', 'microphone', 'mic', 'by voice', 'count by voice', 'counting by voice', 'voice count', 'voice counting', 'out loud']],
   },
   {
     id: 'variance',

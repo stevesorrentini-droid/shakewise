@@ -23,6 +23,8 @@ test.describe('Barback answers easy questions from its list, with no AI', () => 
     expect(answers('how do i add bottles')).toBe('add-bottle');
     expect(answers('How do I start a count')).toBe('count');
     expect(answers('can i count by voice')).toBe('voice');
+    expect(answers('how do I count by voice?')).toBe('voice');
+    expect(answers('how does voice counting work')).toBe('voice');
     expect(answers('what does the gap mean on my variance')).toBe('variance');
     expect(answers('how do I add my Toast sales')).toBe('sales');
     expect(answers('can I count my syrups in inventory?')).toBe('count-batches');
