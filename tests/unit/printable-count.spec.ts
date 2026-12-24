@@ -23,7 +23,7 @@ const items = [
   item('y', 'Yuengling', 'beer', 'Lager', 'keg', 58673.84),
   item('w', 'Whispering Angel', 'wine', 'Rosé', 'bottle', 750, { par: 12 }),
 ];
-const batch: BatchCountLine = { key: 'recipe:1', name: 'House Margarita', detail: 'Makes 1 L', yieldMl: 1000, cost: 9.5, full: 0, partial: 0 };
+const batch: BatchCountLine = { key: 'recipe:1', name: 'House Margarita', detail: 'Makes 1 L', yieldMl: 1000, cost: 9.5, full: 0, partial: 0, parts: [] };
 
 test.describe('Printable count sheet', () => {
   test('sections in count-screen order, A to Z, with the batches last and empty sections left off', () => {
