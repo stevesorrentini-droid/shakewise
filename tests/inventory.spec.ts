@@ -154,6 +154,18 @@ test.describe('Inventory', () => {
     await expect(page.getByTestId('order-row').filter({ hasText: 'Campari' }).getByTestId('order-qty')).toHaveText('Order 2 bottles');
     await expect(page.getByTestId('variance-needs-two')).toBeVisible();
 
+    // Send the order to a rep: copied as text, no prices; Email opens the mail app with it filled in.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+    await page.getByTestId('order-copy').click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
+    if (copied !== null) {
+      await expect(page.getByTestId('order-copy')).toHaveText('Copied');
+      expect(copied).toContain('Spirits\n- Buffalo Trace: 2 bottles\n- Campari: 2 bottles');
+      expect(copied).not.toContain('$');
+    }
+    const mail = await page.getByTestId('order-email').getAttribute('href');
+    expect(decodeURIComponent(mail!)).toContain('- Buffalo Trace: 2 bottles');
+
     // What was saved: every bottle, with the day's price and size.
     expect(counts).toHaveLength(1);
     expect(counts[0].lines).toHaveLength(4);
