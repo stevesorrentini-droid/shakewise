@@ -32,6 +32,7 @@ import OrderSend from './OrderSend';
 import { orderMessage } from '@/lib/order-message';
 import { listWaste, wasteBetween, type WasteEntry } from '@/lib/waste';
 import { listDeliveriesBetween, receivedByItem } from '@/lib/deliveries';
+import { lastVendors, ordersByVendor } from '@/lib/order-vendors';
 import { useHistoryVersion } from '@/lib/history-events';
 import type { PriceItem } from '@/lib/price-list';
 
@@ -168,6 +169,24 @@ export default function CountResults({
       cancelled = true;
     };
   }, [venueId, previousAt, count.countedAt, filedForInvoices]);
+  // Who last delivered each bottle (the past 400 days of scanned invoices), so the order splits by rep.
+  const [vendors, setVendors] = useState<Map<string, string>>(new Map());
+  const anyOrder = orders.length > 0;
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db || !venueId || !anyOrder) return;
+    let cancelled = false;
+    const from = new Date(new Date(count.countedAt).getTime() - 400 * 24 * 60 * 60 * 1000).toISOString();
+    listDeliveriesBetween(db, venueId, from, count.countedAt)
+      .then((list) => !cancelled && setVendors(lastVendors(list)))
+      .catch(() => {
+        // Without it the order is one list.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [venueId, anyOrder, count.countedAt, filedForInvoices]);
+  const byVendor = ordersByVendor(orders, vendors);
   const notReceived = invoiced
     ? count.lines
         .map((l) => ({ line: l, invoiced: invoiced[l.itemId] ?? 0 }))
@@ -431,29 +450,40 @@ export default function CountResults({
           <h4 className="text-lg text-cream">Order list</h4>
           {orders.length > 0 && <p className="text-sm text-muted">About {formatMoney(orderTotal)} at your current prices</p>}
         </div>
-        {orders.length > 0 && (
-          <OrderSend message={orderMessage(orders, { venue: venue?.name, date: new Date(count.countedAt) })} venue={venue?.name} items={orders.length} />
-        )}
         {orders.length === 0 ? (
           <p className="text-sm text-muted" data-testid="order-empty">
             {[...parById.values()].some((p) => p) ? 'Everything is at or above par.' : 'Set a par on the count sheet to get an order list.'}
           </p>
         ) : (
-          <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
-            {orders.map((o) => (
-              <li key={o.itemId} className="flex items-baseline justify-between gap-3 px-4 py-2" data-testid="order-row">
-                <span className="text-cream">
-                  {o.name}{' '}
-                  <span className="text-xs text-muted">
-                    {formatUnits(o.onHand, o.format)} on hand · par {o.par}
+          byVendor.map((g) => (
+            <div key={g.vendor ?? ''} className="flex flex-col gap-2" data-testid="order-vendor" data-vendor={g.vendor ?? ''}>
+              {(byVendor.length > 1 || g.vendor) && (
+                <h5 className="text-sm font-medium text-cream">
+                  {g.vendor ?? 'No vendor yet'}{' '}
+                  <span className="font-normal text-muted">
+                    · {g.orders.length} item{g.orders.length === 1 ? '' : 's'}
+                    {g.vendor ? '' : ' · scan their invoices to sort these by vendor'}
                   </span>
-                </span>
-                <span className="shrink-0 font-medium tabular-nums text-brass" data-testid="order-qty">
-                  Order {formatUnits(o.order, o.format)}
-                </span>
-              </li>
-            ))}
-          </ul>
+                </h5>
+              )}
+              <OrderSend message={orderMessage(g.orders, { venue: venue?.name, date: new Date(count.countedAt) })} venue={venue?.name} items={g.orders.length} />
+              <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
+                {g.orders.map((o) => (
+                  <li key={o.itemId} className="flex items-baseline justify-between gap-3 px-4 py-2" data-testid="order-row">
+                    <span className="text-cream">
+                      {o.name}{' '}
+                      <span className="text-xs text-muted">
+                        {formatUnits(o.onHand, o.format)} on hand · par {o.par}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-medium tabular-nums text-brass" data-testid="order-qty">
+                      Order {formatUnits(o.order, o.format)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
         )}
       </div>
 
