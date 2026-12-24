@@ -1,5 +1,6 @@
 'use client';
 
+import PrepLabels from './PrepLabels';
 import { useState } from 'react';
 import type { BatchCard } from '@/lib/batch-sheet';
 import { startCheckout } from '@/lib/checkout';
@@ -147,7 +148,12 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
       .map(({ cocktail, plan, result }) => batchCard(cocktail, plan, result));
   }
 
+  const labelNames = [...new Set([...plans.map((p) => `${p.cocktail.name.trim()} batch`), ...store.cocktails.filter(isBatch).map((c) => c.name.trim())])]
+    .filter((n) => n && n !== 'batch')
+    .sort((a, b) => a.localeCompare(b));
+
   return (
+    <div className="flex flex-col gap-6">
     <div className="grid gap-6 md:grid-cols-[240px_1fr]" data-testid="batches-view">
       <aside className="flex flex-col gap-2">
         {canEdit ? (
@@ -186,6 +192,8 @@ export default function BatchesView({ openPlan }: { openPlan?: string }) {
         onDelete={canEdit ? () => deletePlan(current.cocktail, current.plan.id) : undefined}
         sheet={<BatchSheetButtons count={plans.length} cards={cards} />}
       />
+    </div>
+    <PrepLabels names={labelNames} />
     </div>
   );
 }
