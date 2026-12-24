@@ -10,7 +10,7 @@ Built and tested by **Steven Sorrentini**: hospitality operations leader (P&L ow
 
 ## For reviewers
 
-- **What it is:** a live costing and inventory app for bars, with paying customers.
+- **What it is:** a live costing and inventory app for bars, with paid plans.
 - **Tests:** 454 unit tests and 357 end-to-end tests, the end-to-end ones run in Chromium, Firefox and WebKit, so 1,525 runs on every push and pull request ([CI](.github/workflows/tests.yml)). Plus 5 database rule scripts and 4 manual test checklists with answer keys.
 - **Where to look:** [Testing](#testing) for the approach, [page objects](tests/pages/) for the calculator tests, and three bug reports worth reading: [money typed two ways](../../issues/11), [sign-in tokens back in the address bar](../../issues/12) and [a case of wine at $144 a bottle](../../issues/13).
 - **Run it:** `npm install`, `npx playwright install`, then `npm test`.
