@@ -160,6 +160,29 @@ test.describe('Inventory', () => {
     expect(counts[0].lines).toContainEqual(expect.objectContaining({ itemId: 'ml', full: 2, partial: 6, cost: 28, unitsPerCase: 24 }));
   });
 
+  test('Enter goes down the column: a full count, then the next bottle\'s full box, and off the last one', async ({ page }) => {
+    await openInventory(page, bar(), []);
+    await page.getByTestId('inventory-start').click();
+    const fulls = page.getByTestId('count-sheet').locator('input[data-enter-next="full"]');
+    const n = await fulls.count();
+    expect(n).toBeGreaterThan(2);
+    await expect(fulls.first()).toHaveAttribute('enterkeyhint', 'next');
+    await fulls.nth(0).fill('2');
+    await fulls.nth(0).press('Enter');
+    await expect(fulls.nth(1)).toBeFocused();
+    await page.keyboard.type('1');
+    await page.keyboard.press('Enter');
+    await expect(fulls.nth(2)).toBeFocused();
+    await expect(fulls.nth(0)).toHaveValue('2');
+    await expect(fulls.nth(1)).toHaveValue('1');
+    await fulls.nth(n - 1).press('Enter');
+    await expect(fulls.nth(n - 1)).not.toBeFocused();
+    // Received runs on its own column.
+    const received = page.getByTestId('count-received');
+    await received.nth(0).press('Enter');
+    await expect(received.nth(1)).toBeFocused();
+  });
+
   test('print a blank count sheet to count on paper: every bottle by category, Par, and empty Full and Open boxes', async ({ page }) => {
     await openInventory(page, bar());
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('inventory-print-sheet').click()]);
