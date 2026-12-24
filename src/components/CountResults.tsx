@@ -28,6 +28,8 @@ import { getSupabase } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
 import { useVenue } from './VenueProvider';
 import ExportButtons from './ExportButtons';
+import OrderSend from './OrderSend';
+import { orderMessage } from '@/lib/order-message';
 import { listWaste, wasteBetween, type WasteEntry } from '@/lib/waste';
 import { listDeliveriesBetween, receivedByItem } from '@/lib/deliveries';
 import { useHistoryVersion } from '@/lib/history-events';
@@ -429,6 +431,9 @@ export default function CountResults({
           <h4 className="text-lg text-cream">Order list</h4>
           {orders.length > 0 && <p className="text-sm text-muted">About {formatMoney(orderTotal)} at your current prices</p>}
         </div>
+        {orders.length > 0 && (
+          <OrderSend message={orderMessage(orders, { venue: venue?.name, date: new Date(count.countedAt) })} venue={venue?.name} items={orders.length} />
+        )}
         {orders.length === 0 ? (
           <p className="text-sm text-muted" data-testid="order-empty">
             {[...parById.values()].some((p) => p) ? 'Everything is at or above par.' : 'Set a par on the count sheet to get an order list.'}
