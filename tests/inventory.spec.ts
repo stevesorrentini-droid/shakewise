@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockEmptyTables, TEST_VENUE, mockInventory, mockPriceItems, openApp, ref, signInAs, type CountRow, type Row } from './helpers';
+import { mockDeliveries, mockEmptyTables, TEST_VENUE, mockInventory, mockPriceItems, openApp, ref, signInAs, type CountRow, type Row } from './helpers';
 
 /**
  * Inventory (a Pro feature): count the bar, see what it's worth, get an order list, and compare
@@ -170,6 +170,28 @@ test.describe('Inventory', () => {
     expect(counts).toHaveLength(1);
     expect(counts[0].lines).toHaveLength(4);
     expect(counts[0].lines).toContainEqual(expect.objectContaining({ itemId: 'ml', full: 2, partial: 6, cost: 28, unitsPerCase: 24 }));
+  });
+
+  test('the order list splits by the vendor that last delivered each bottle, one message per rep', async ({ page }) => {
+    const rows = bar().map((r) => (r.id === 'cam' ? { ...r, par: 2 } : r));
+    await openInventory(page, rows, []);
+    await mockDeliveries(page, [
+      { price_item_id: 'bt', units: 1, vendor: 'RNDC', received_at: '2026-10-01T15:00:00Z' },
+      { price_item_id: 'bt', units: 1, vendor: "Southern Glazer's", received_at: '2026-11-01T15:00:00Z' },
+    ]);
+    await page.getByTestId('inventory-start').click();
+    await row(page, 'Buffalo Trace').getByTestId('count-full').fill('1');
+    await page.getByTestId('count-save').click();
+
+    const groups = page.getByTestId('order-vendor');
+    await expect(groups).toHaveCount(2);
+    await expect(groups.nth(0).locator('h5')).toHaveText("Southern Glazer's · 1 item");
+    await expect(groups.nth(0).getByTestId('order-row')).toContainText(['Buffalo Trace']);
+    await expect(groups.nth(1).locator('h5')).toContainText('No vendor yet · 1 item');
+    await expect(groups.nth(1).getByTestId('order-row')).toContainText(['Campari']);
+    const mail = decodeURIComponent((await groups.nth(0).getByTestId('order-email').getAttribute('href'))!);
+    expect(mail).toContain('- Buffalo Trace: 2 bottles');
+    expect(mail).not.toContain('Campari');
   });
 
   test('Enter goes down the column: a full count, then the next bottle\'s full box, and off the last one', async ({ page }) => {
