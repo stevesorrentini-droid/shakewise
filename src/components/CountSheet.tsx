@@ -19,6 +19,7 @@ import { inputClass } from './ui';
 import VoiceCount from './VoiceCount';
 import type { VoiceItem, VoiceLine, VoiceTotal } from '@/lib/voice-count';
 import { batchVoiceItem, draftBatchLines, type BatchEntry } from '@/lib/batch-count';
+import { enterToNext } from '@/lib/enter-next';
 
 /** What's typed for one bottle while counting. Kept as text so half-typed numbers aren't lost. */
 export interface DraftEntry {
@@ -205,6 +206,7 @@ export default function CountSheet({
     <section
       className="flex flex-col gap-5"
       data-testid="count-sheet"
+      onKeyDown={enterToNext}
       onBlur={(e) => {
         // Leaving one box for another inside the sheet saves too, so nothing waits on the Save button.
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) onLeaveField?.();
@@ -296,6 +298,8 @@ export default function CountSheet({
                         onChange={(ev) => setEntry(item.id, { full: ev.target.value.replace(/[^\d]/g, '') })}
                         aria-label={`${item.name} full`}
                         data-testid="count-full"
+                        enterKeyHint="next"
+                        data-enter-next="full"
                       />
                       <button
                         type="button"
@@ -319,6 +323,8 @@ export default function CountSheet({
                         onChange={(ev) => setEntry(item.id, { partial: Math.min(Number(ev.target.value.replace(/[^\d]/g, '')) || 0, (item.units_per_case ?? 1) - 1) })}
                         aria-label={`${item.name} loose cans`}
                         data-testid="count-partial"
+                        enterKeyHint="next"
+                        data-enter-next="loose"
                       />
                     ) : (
                       <select
@@ -346,6 +352,8 @@ export default function CountSheet({
                       onChange={(ev) => setEntry(item.id, { received: ev.target.value.replace(/[^\d.]/g, ''), invoiced: undefined })}
                       aria-label={`${item.name} received since last count`}
                       data-testid="count-received"
+                      enterKeyHint="next"
+                      data-enter-next="received"
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-muted">
@@ -358,6 +366,8 @@ export default function CountSheet({
                       onBlur={(ev) => void savePar(item, ev.target.value)}
                       aria-label={`${item.name} par`}
                       data-testid="count-par"
+                      enterKeyHint="next"
+                      data-enter-next="par"
                     />
                   </label>
                 </div>
@@ -414,6 +424,8 @@ export default function CountSheet({
                         onChange={(ev) => setBatch(b.key, { full: ev.target.value.replace(/[^\d]/g, '') })}
                         aria-label={`${b.name} full`}
                         data-testid="count-batch-full"
+                        enterKeyHint="next"
+                        data-enter-next="full"
                       />
                       <button
                         type="button"
