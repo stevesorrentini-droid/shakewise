@@ -4,6 +4,7 @@ import ArrivalHero from '@/components/ArrivalHero';
 import { AuthProvider } from '@/components/AuthProvider';
 import Calculator from '@/components/Calculator';
 import ContactButton from '@/components/ContactButton';
+import InstallButton from '@/components/InstallButton';
 import FeedbackButton from '@/components/FeedbackButton';
 import HelpAgent from '@/components/HelpAgent';
 import JoinInvite from '@/components/JoinInvite';
@@ -66,6 +67,8 @@ export default function Home() {
             <ContactButton place="bottom" />
             {' · '}
             <FeedbackButton />
+            {' · '}
+            <InstallButton app="Shakewise" />
             <p className="mt-3 max-w-3xl leading-relaxed" data-testid="about-shakewise">
               Shakewise is a free pour cost calculator and bar inventory app for bars and restaurants: cocktail and batch costing, liquor,
               wine and beer cost %, bar inventory counts by voice, invoice scanning, par levels and order lists, and menu pricing to your

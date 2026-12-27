@@ -63,6 +63,9 @@ type Events = {
   count_sheet_printed: { items: number };
   order_sent: { how: 'copy' | 'share' | 'email'; items: number };
   today_opened: { item: string; place: string };
+  install_opened: { how: 'prompt' | 'ios_steps' | 'steps' };
+  install_choice: { outcome: 'accepted' | 'dismissed' };
+  app_installed: Record<string, never>;
   prep_labels_printed: { labels: number; items: number };
   menu_report_sent: { lines: number; queued: boolean };
   add_bottle_opened: { from_tab: string };

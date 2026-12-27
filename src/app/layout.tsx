@@ -23,6 +23,8 @@ export const metadata: Metadata = {
     'Free pour cost calculator for bars: cost spirits, wine, sake, beer and cocktails, count bar inventory by voice, scan invoices and price your menu to your target pour cost %.',
   keywords: ['pour cost calculator', 'bar inventory app', 'cocktail costing', 'liquor cost calculator', 'beverage cost', 'bar inventory', 'pour cost'],
   applicationName: 'Shakewise',
+  // On the home screen (iPhone): opens full screen, with its own name under the icon.
+  appleWebApp: { capable: true, title: 'Shakewise', statusBarStyle: 'black-translucent' },
   // The preview card wherever the link is shared (LinkedIn, iMessage, Instagram DMs); the picture is opengraph-image.png.
   openGraph: {
     type: 'website',
