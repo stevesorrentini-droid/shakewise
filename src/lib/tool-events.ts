@@ -15,3 +15,9 @@ export function openBatch(planId: string) {
 export function openTool(tool: Tool): void {
   window.dispatchEvent(new CustomEvent<Tool>(OPEN_TOOL_EVENT, { detail: tool }));
 }
+
+/** A Today line: open the Inventory view, or a Costing tab. */
+export const OPEN_PLACE_EVENT = 'shakewise:open-place';
+export function openPlace(place: string): void {
+  window.dispatchEvent(new CustomEvent<string>(OPEN_PLACE_EVENT, { detail: place }));
+}
