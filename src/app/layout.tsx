@@ -18,17 +18,21 @@ export const metadata: Metadata = {
   // shakewise.app and shakewise.vercel.app serve the same pages: tell Google the www address is the one to index.
   metadataBase: new URL('https://www.shakewise.app'),
   alternates: { canonical: '/' },
-  title: 'Shakewise · Beverage costing for every pour',
+  title: 'Shakewise · Free pour cost calculator and bar inventory app',
   description:
-    'Free bar costing calculator for spirits, wine, sake, beer and cocktails. See your pour cost % and the price that hits your target.',
+    'Free pour cost calculator for bars: cost spirits, wine, sake, beer and cocktails, count bar inventory by voice, scan invoices and price your menu to your target pour cost %.',
+  keywords: ['pour cost calculator', 'bar inventory app', 'cocktail costing', 'liquor cost calculator', 'beverage cost', 'bar inventory', 'pour cost'],
+  applicationName: 'Shakewise',
   // The preview card wherever the link is shared (LinkedIn, iMessage, Instagram DMs); the picture is opengraph-image.png.
   openGraph: {
     type: 'website',
     siteName: 'Shakewise',
     url: '/',
-    title: 'Shakewise · Beverage costing for every pour',
-    description: 'Free bar costing calculator. Cost any pour, see your cost %, and get the price that hits your target.',
+    title: 'Shakewise · Free pour cost calculator and bar inventory app',
+    description: 'Cost any pour, see your pour cost %, count your bar by voice, and get the price that hits your target.',
   },
+  // Google Search Console's ownership check: the code from its "HTML tag" option, set as an environment variable in Vercel.
+  ...(process.env.GOOGLE_SITE_VERIFICATION ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } } : {}),
   twitter: { card: 'summary_large_image' },
 };
 

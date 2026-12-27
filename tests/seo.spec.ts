@@ -27,11 +27,25 @@ test.describe('Search engines', () => {
   });
 });
 
+test.describe('What Google reads', () => {
+  test('the title and description say what people search for; structured data says it is a free web app', async ({ page }) => {
+    await page.goto('/');
+    await expect(page).toHaveTitle('Shakewise · Free pour cost calculator and bar inventory app');
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /pour cost calculator/);
+    const data = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
+    expect(data).toMatchObject({ '@type': 'WebApplication', name: 'Shakewise', url: 'https://www.shakewise.app/', offers: { price: '0' } });
+    await expect(page.getByTestId('about-shakewise')).toContainText('free pour cost calculator and bar inventory app');
+    await expect(page.getByTestId('searwise-link')).toHaveAttribute('href', 'https://www.searwise.app');
+    // No ownership tag until GOOGLE_SITE_VERIFICATION is set in Vercel.
+    await expect(page.locator('meta[name="google-site-verification"]')).toHaveCount(0);
+  });
+});
+
 test.describe('Link previews', () => {
   test('a shared link shows a title, a description and a 1200×627 picture', async ({ page, request }) => {
     await page.goto('/');
     const meta = (p: string) => page.locator(`meta[property="${p}"]`).first();
-    await expect(meta('og:title')).toHaveAttribute('content', 'Shakewise · Beverage costing for every pour');
+    await expect(meta('og:title')).toHaveAttribute('content', 'Shakewise · Free pour cost calculator and bar inventory app');
     await expect(meta('og:url')).toHaveAttribute('content', 'https://www.shakewise.app');
     await expect(meta('og:image:width')).toHaveAttribute('content', '1200');
     await expect(meta('og:image:height')).toHaveAttribute('content', '627');
