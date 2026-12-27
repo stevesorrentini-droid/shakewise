@@ -62,6 +62,7 @@ type Events = {
   inventory_count_imported: { lines: number; matched: number; kind: string };
   count_sheet_printed: { items: number };
   order_sent: { how: 'copy' | 'share' | 'email'; items: number };
+  today_opened: { item: string; place: string };
   prep_labels_printed: { labels: number; items: number };
   menu_report_sent: { lines: number; queued: boolean };
   add_bottle_opened: { from_tab: string };

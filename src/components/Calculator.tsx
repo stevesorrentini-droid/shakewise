@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { OPEN_VOICE_EVENT } from './ArrivalHero';
-import { OPEN_BATCH_EVENT, OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
+import { OPEN_BATCH_EVENT, OPEN_PLACE_EVENT, OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
 import { takeReturnTo } from '@/lib/return-to';
 import { track } from '@/lib/analytics';
 import { CATEGORY_LABELS } from '@/lib/bottle-types';
@@ -12,6 +12,7 @@ import InvoiceScanner from './InvoiceScanner';
 import { usePriceList } from './usePriceList';
 import UnsavedBanner from './UnsavedBanner';
 import InventoryView from './InventoryView';
+import TodayCard from './TodayCard';
 import PendingReportSender from './PendingReportSender';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
@@ -86,6 +87,21 @@ export default function Calculator() {
     return () => window.removeEventListener(OPEN_BATCH_EVENT, open);
   }, []);
 
+  // A Today line: the Inventory view, or a Costing tab.
+  useEffect(() => {
+    const open = (e: Event) => {
+      const place = (e as CustomEvent<string>).detail;
+      if (place === 'inventory') setView('inventory');
+      else if (TABS.some((t) => t.key === place)) {
+        setView('costing');
+        setTab(place as TabKey);
+      }
+      requestAnimationFrame(() => document.querySelector('[aria-label="Costing or inventory"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    };
+    window.addEventListener(OPEN_PLACE_EVENT, open);
+    return () => window.removeEventListener(OPEN_PLACE_EVENT, open);
+  }, []);
+
   // "Try it →" on the Instagram first screen: open Inventory and bring the voice count into view.
   useEffect(() => {
     function openVoice() {
@@ -151,6 +167,7 @@ export default function Calculator() {
 
   return (
     <div className="flex flex-col gap-8" data-hydrated={hydrated ? 'true' : 'false'}>
+      <TodayCard />
       <div className="-mb-2 grid grid-cols-2 rounded-full border border-line p-1 sm:w-fit" role="group" aria-label="Costing or inventory">
         {(
           [
