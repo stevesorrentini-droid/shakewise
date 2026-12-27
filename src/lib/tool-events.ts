@@ -21,3 +21,15 @@ export const OPEN_PLACE_EVENT = 'shakewise:open-place';
 export function openPlace(place: string): void {
   window.dispatchEvent(new CustomEvent<string>(OPEN_PLACE_EVENT, { detail: place }));
 }
+
+/** Search: open a bottle on its tab. */
+export const OPEN_ITEM_EVENT = 'shakewise:open-item';
+export function openItem(id: string): void {
+  window.dispatchEvent(new CustomEvent<string>(OPEN_ITEM_EVENT, { detail: id }));
+}
+
+/** Search: open a cocktail (or house-made recipe) on the Cocktails tab. */
+export const OPEN_COCKTAIL_EVENT = 'shakewise:open-cocktail';
+export function openCocktail(id: string): void {
+  window.dispatchEvent(new CustomEvent<string>(OPEN_COCKTAIL_EVENT, { detail: id }));
+}

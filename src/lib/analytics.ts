@@ -62,6 +62,7 @@ type Events = {
   inventory_count_imported: { lines: number; matched: number; kind: string };
   count_sheet_printed: { items: number };
   order_sent: { how: 'copy' | 'share' | 'email'; items: number };
+  search_opened: { kind: string; chars: number };
   today_opened: { item: string; place: string };
   install_opened: { how: 'prompt' | 'ios_steps' | 'steps' };
   install_choice: { outcome: 'accepted' | 'dismissed' };
