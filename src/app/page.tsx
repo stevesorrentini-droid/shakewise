@@ -11,6 +11,19 @@ import { PriceListProvider } from '@/components/usePriceList';
 import VenueGate from '@/components/VenueGate';
 import { VenueProvider } from '@/components/VenueProvider';
 
+/** Tells Google what Shakewise is: a free web app for bars (schema.org, for search results). */
+const STRUCTURED_DATA = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'Shakewise',
+  url: 'https://www.shakewise.app/',
+  description:
+    'Free pour cost calculator and bar inventory app: cocktail and batch costing, bar inventory counts by voice, invoice scanning and menu pricing to your target pour cost.',
+  applicationCategory: 'BusinessApplication',
+  operatingSystem: 'Any (web browser)',
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+};
+
 export default function Home() {
   return (
     <AuthProvider>
@@ -53,7 +66,17 @@ export default function Home() {
             <ContactButton place="bottom" />
             {' · '}
             <FeedbackButton />
+            <p className="mt-3 max-w-3xl leading-relaxed" data-testid="about-shakewise">
+              Shakewise is a free pour cost calculator and bar inventory app for bars and restaurants: cocktail and batch costing, liquor,
+              wine and beer cost %, bar inventory counts by voice, invoice scanning, par levels and order lists, and menu pricing to your
+              target pour cost. For the kitchen, its sister app{' '}
+              <a href="https://www.searwise.app" className="inline-flex min-h-6 items-center underline hover:text-cream" data-testid="searwise-link">
+                Searwise
+              </a>{' '}
+              is a free food cost and plate cost calculator.
+            </p>
           </footer>
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }} />
         </main>
         <HelpAgent />
       </VenueProvider>
