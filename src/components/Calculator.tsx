@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { OPEN_VOICE_EVENT } from './ArrivalHero';
-import { OPEN_BATCH_EVENT, OPEN_PLACE_EVENT, OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
+import { OPEN_BATCH_EVENT, OPEN_COCKTAIL_EVENT, OPEN_ITEM_EVENT, OPEN_PLACE_EVENT, OPEN_TOOL_EVENT, type Tool } from '@/lib/tool-events';
 import { takeReturnTo } from '@/lib/return-to';
 import { track } from '@/lib/analytics';
 import { CATEGORY_LABELS } from '@/lib/bottle-types';
@@ -13,6 +13,7 @@ import { usePriceList } from './usePriceList';
 import UnsavedBanner from './UnsavedBanner';
 import InventoryView from './InventoryView';
 import TodayCard from './TodayCard';
+import SearchBox from './SearchBox';
 import PendingReportSender from './PendingReportSender';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
@@ -121,6 +122,8 @@ export default function Calculator() {
   // Tests wait for data-hydrated="true" before typing, so keystrokes aren't lost on slow browsers.
   const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   const priceList = usePriceList();
+
+
   // Back from signing in that started in Inventory (Google, Apple or the email link open a fresh
   // page, which starts on Costing): open Inventory again, where they were about to count.
   useEffect(() => {
@@ -135,6 +138,35 @@ export default function Calculator() {
   const [importing, setImporting] = useState(false);
   const plan = usePlan();
   const [justAdded, setJustAdded] = useState<PriceItem | null>(null);
+
+  // Search: a bottle opens selected on its tab; a cocktail on Cocktails.
+  const [opened, setOpened] = useState<PriceItem | null>(null);
+  const [cocktailOpen, setCocktailOpen] = useState<string | undefined>(undefined);
+  const itemsRef = useRef(priceList.items);
+  useEffect(() => {
+    itemsRef.current = priceList.items;
+  }, [priceList.items]);
+  useEffect(() => {
+    const onItem = (e: Event) => {
+      const item = itemsRef.current.find((i) => i.id === (e as CustomEvent<string>).detail);
+      if (!item) return;
+      setJustAdded(null);
+      setOpened(item);
+      setView('costing');
+      setTab(TAB_FOR[item.category]);
+    };
+    const onCocktail = (e: Event) => {
+      setCocktailOpen((e as CustomEvent<string>).detail);
+      setView('costing');
+      setTab('cocktails');
+    };
+    window.addEventListener(OPEN_ITEM_EVENT, onItem);
+    window.addEventListener(OPEN_COCKTAIL_EVENT, onCocktail);
+    return () => {
+      window.removeEventListener(OPEN_ITEM_EVENT, onItem);
+      window.removeEventListener(OPEN_COCKTAIL_EVENT, onCocktail);
+    };
+  }, []);
 
   // The tools can also be opened from elsewhere (an empty Inventory offers them).
   useEffect(() => {
@@ -162,12 +194,13 @@ export default function Calculator() {
   }
 
   // A newly added item opens selected in its tab; key= remounts that tab so it starts on the new item.
-  const addedHere = (cat: PriceCategory) => (justAdded?.category === cat ? justAdded : undefined);
+  const addedHere = (cat: PriceCategory) => (justAdded?.category === cat ? justAdded : opened?.category === cat ? opened : undefined);
   const tabKey = (cat: PriceCategory) => `${cat}-${addedHere(cat)?.id ?? 'start'}`;
 
   return (
     <div className="flex flex-col gap-8" data-hydrated={hydrated ? 'true' : 'false'}>
       <TodayCard />
+      <SearchBox />
       <div className="-mb-2 grid grid-cols-2 rounded-full border border-line p-1 sm:w-fit" role="group" aria-label="Costing or inventory">
         {(
           [
@@ -320,7 +353,7 @@ export default function Calculator() {
       {view === 'costing' && tab === 'wine' && <PourCalculator key={tabKey('wine')} category="wine" initialSaved={addedHere('wine')} />}
       {view === 'costing' && tab === 'sake' && <PourCalculator key={tabKey('sake')} category="sake" initialSaved={addedHere('sake')} />}
       {view === 'costing' && tab === 'beer' && <BeerCalculator key={tabKey('beer')} initialSaved={addedHere('beer')} />}
-      {view === 'costing' && tab === 'cocktails' && <CocktailCalculator />}
+      {view === 'costing' && tab === 'cocktails' && <CocktailCalculator key={cocktailOpen ?? 'start'} initialId={cocktailOpen} />}
       {view === 'costing' && tab === 'batches' && <BatchesView key={batchPlan ?? 'start'} openPlan={batchPlan} />}
       {view === 'costing' && tab === 'menu' && <MenuCheck />}
 

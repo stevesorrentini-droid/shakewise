@@ -108,13 +108,14 @@ function rowCost(r: IngredientRow) {
 }
 
 /** Cocktails: cost a spec ingredient by ingredient. Synced to the account when signed in. */
-export default function CocktailCalculator() {
+/** `initialId`: open on this cocktail (from search) once it's loaded. */
+export default function CocktailCalculator({ initialId }: { initialId?: string } = {}) {
   const store = useCocktailStore();
   const canEdit = useCanEdit();
   const [fallback] = useState(exampleOldFashioned);
   // The starter example steps aside once you have a cocktail of your own.
   const cocktails = store.cocktails.length > 0 ? withoutExample(store.cocktails) : [fallback];
-  const [selectedId, setSelectedId] = useState<string>(() => cocktails[0].id);
+  const [selectedId, setSelectedId] = useState<string>(() => initialId ?? cocktails[0].id);
 
   const selected = cocktails.find((c) => c.id === selectedId) ?? cocktails[0];
 
