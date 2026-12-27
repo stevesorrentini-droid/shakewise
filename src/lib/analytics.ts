@@ -63,6 +63,8 @@ type Events = {
   count_sheet_printed: { items: number };
   order_sent: { how: 'copy' | 'share' | 'email'; items: number };
   search_opened: { kind: string; chars: number };
+  handoff_written: { lines: number };
+  handoff_seen: Record<string, never>;
   today_opened: { item: string; place: string };
   install_opened: { how: 'prompt' | 'ios_steps' | 'steps' };
   install_choice: { outcome: 'accepted' | 'dismissed' };

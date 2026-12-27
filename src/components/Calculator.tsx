@@ -14,6 +14,7 @@ import UnsavedBanner from './UnsavedBanner';
 import InventoryView from './InventoryView';
 import TodayCard from './TodayCard';
 import SearchBox from './SearchBox';
+import HandoffCard from './HandoffCard';
 import PendingReportSender from './PendingReportSender';
 import BeerCalculator from './BeerCalculator';
 import CocktailCalculator from './CocktailCalculator';
@@ -199,6 +200,7 @@ export default function Calculator() {
 
   return (
     <div className="flex flex-col gap-8" data-hydrated={hydrated ? 'true' : 'false'}>
+      <HandoffCard />
       <TodayCard />
       <SearchBox />
       <div className="-mb-2 grid grid-cols-2 rounded-full border border-line p-1 sm:w-fit" role="group" aria-label="Costing or inventory">
