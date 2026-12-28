@@ -66,7 +66,7 @@ type Events = {
   handoff_written: { lines: number };
   handoff_seen: Record<string, never>;
   today_opened: { item: string; place: string };
-  install_opened: { how: 'prompt' | 'ios_steps' | 'steps' };
+  install_opened: { how: 'prompt' | 'tip' | 'auto_tip' | 'steps'; layout?: string };
   install_choice: { outcome: 'accepted' | 'dismissed' };
   app_installed: Record<string, never>;
   prep_labels_printed: { labels: number; items: number };
