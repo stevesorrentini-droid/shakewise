@@ -198,7 +198,7 @@ The free beta ended on December 14, 2026, and Pro is now a paid plan. In a new e
 - [x] Upload a POS sales report for Inventory variance (Pro)
 - [x] Count inventory by voice (Pro)
 - [x] Continue with Google / Apple (built; switch on after setup)
-- [x] Instagram visitors open on "Count your bar by voice. Try it →"
+- [x] Instagram visitors open on a quick pour cost calculator, then a free sign-up
 - [x] Fill "received" from scanned invoices automatically (Pro)
 
 ---

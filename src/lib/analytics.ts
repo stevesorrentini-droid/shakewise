@@ -6,7 +6,7 @@ import posthog from 'posthog-js';
  */
 export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu' | 'batches';
 
-export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import' | 'spec_sheet' | 'sales_report' | 'batch_sheet' | 'team_invite';
+export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import' | 'spec_sheet' | 'sales_report' | 'batch_sheet' | 'team_invite' | 'arrival';
 
 type Events = {
   calculator_tab_changed: { tab: CalculatorName };
@@ -136,6 +136,8 @@ type Events = {
   arrival_hero_shown: { from: 'instagram' };
   arrival_hero_try: { from: 'instagram' };
   arrival_hero_skip: { from: 'instagram' };
+  /** Changed a number in the Instagram screen's pour cost calculator (once a visit). */
+  arrival_costed: { from: 'instagram' };
   upgrade_clicked: { trial?: boolean; product?: 'shakewise' | 'bundle' };
   checkout_returned: { result: 'success' | 'cancelled' };
   billing_portal_opened: Record<string, never>;

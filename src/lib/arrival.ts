@@ -1,7 +1,7 @@
 /**
- * Visitors from Instagram (the link in bio, a story link, Instagram's own browser) open on one line
- * and one button that match the post: "Count your bar by voice. Try it →". Everyone else, and anyone
- * who taps past it, gets the plain calculator.
+ * Visitors from Instagram (the link in bio, a story link, Instagram's own browser) open on a screen that
+ * matches the posts: a pour cost calculator that answers in 10 seconds, then a free account to keep the
+ * bar's prices. Everyone else, and anyone who taps past it, gets the plain calculator.
  *
  * The check runs as a tiny script before the first paint (ARRIVAL_SCRIPT, in the layout), so the page
  * never flashes the calculator first. It marks <html data-arrival="instagram">, and CSS does the rest.
