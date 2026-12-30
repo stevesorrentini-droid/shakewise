@@ -11,6 +11,7 @@ import type { SavedCocktail } from './cocktails';
 import { expectedUsage, usageBetween, type InventoryCount } from './inventory';
 import { priceOf } from './pass';
 import type { PriceCategory, PriceItem } from './price-list';
+import { monthCost, monthSalesTotal, type MonthTotals } from './month-totals';
 
 export type Grain = 'month' | 'quarter' | 'year';
 export type CategoryPick = 'all' | PriceCategory;
@@ -31,6 +32,8 @@ export interface Bucket {
   sales: Amounts;
   periods: number;
   periodsWithoutSales: number;
+  /** Months in it whose numbers came from the bar's own sheet (month totals), not counts. */
+  sheetMonths?: number;
 }
 
 /** The month, quarter or year a count falls in (in the viewer's time zone). */
@@ -115,4 +118,54 @@ export function usedShares(b: Bucket): { category: PriceCategory; value: number;
   return CATEGORIES.map((c) => ({ category: c, value: Math.max(0, b.used[c]), share: Math.max(0, b.used[c]) / total }))
     .filter((x) => x.value > 0.005)
     .sort((a, b) => b.value - a.value);
+}
+
+/**
+ * A month from the bar's own sheet: its cost (opening + purchases − closing − other out) and its sales.
+ * Its cost isn't split by category (the sheet doesn't say), so it only counts toward All drinks;
+ * its sales by category still show where the money came from.
+ */
+export function sheetBucket(t: MonthTotals): Bucket {
+  const cost = Math.max(0, monthCost(t));
+  const total = monthSalesTotal(t);
+  const used = { ...zero(), all: cost };
+  return {
+    key: t.month,
+    label: bucketLabel(t.month),
+    used,
+    usedWithSales: total > 0 ? { ...used } : zero(),
+    sales: { all: total, spirit: t.sales.spirit, wine: t.sales.wine, sake: 0, beer: t.sales.beer },
+    periods: 1,
+    periodsWithoutSales: total > 0 ? 0 : 1,
+    sheetMonths: 1,
+  };
+}
+
+/**
+ * compareBuckets with the months entered from a sheet. A month with a sheet uses the sheet's numbers
+ * in place of whatever counts ended in it (the sheet is the bar's own close for that month); the
+ * rest come from counts. Quarters and years add their months up.
+ */
+export function compareWithSheets(counts: InventoryCount[], cocktails: SavedCocktail[], items: PriceItem[], grain: Grain, sheets: MonthTotals[]): Bucket[] {
+  if (sheets.length === 0) return compareBuckets(counts, cocktails, items, grain);
+  const months = new Map(compareBuckets(counts, cocktails, items, 'month').map((b) => [b.key, b]));
+  for (const t of sheets) months.set(t.month, sheetBucket(t));
+  const byKey = new Map<string, Bucket>();
+  for (const m of months.values()) {
+    const [y, mo] = m.key.split('-').map(Number);
+    const key = grain === 'month' ? m.key : grain === 'year' ? String(y) : `${y}-Q${Math.floor((mo - 1) / 3) + 1}`;
+    const b =
+      byKey.get(key) ??
+      ({ key, label: bucketLabel(key), used: zero(), usedWithSales: zero(), sales: zero(), periods: 0, periodsWithoutSales: 0, sheetMonths: 0 } as Bucket);
+    byKey.set(key, b);
+    for (const k of Object.keys(b.used) as CategoryPick[]) {
+      b.used[k] += m.used[k];
+      b.usedWithSales[k] += m.usedWithSales[k];
+      b.sales[k] += m.sales[k];
+    }
+    b.periods += m.periods;
+    b.periodsWithoutSales += m.periodsWithoutSales;
+    b.sheetMonths = (b.sheetMonths ?? 0) + (m.sheetMonths ?? 0);
+  }
+  return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
 }

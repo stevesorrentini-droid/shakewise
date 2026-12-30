@@ -48,6 +48,11 @@ type Events = {
   inventory_received_updated: { items: number };
   inventory_month_picked: { months: number };
   compare_changed: { grain: string; category: string };
+  /** Add a past month: a month-end sheet was read (how many numbers were found). */
+  month_totals_read: { found: number };
+  /** Add a past month: a month's totals were saved, from a sheet or typed in. */
+  month_totals_saved: { from_file: boolean; replaced: boolean };
+  month_totals_removed: Record<string, never>;
   sales_report_placed: { matched: boolean; latest: boolean; drinks: number };
   sales_report_moved: { drinks: number };
   /** An invoice or sales report was filed on the Invoices & sales tab. */
