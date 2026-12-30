@@ -9,6 +9,7 @@ import { activeMonths, dayOfIso, inRange, monthLabel, monthRange, periodSummary,
 import { listUploads, type UploadRecord } from '@/lib/upload-history';
 import { useHistoryVersion } from '@/lib/history-events';
 import { listWaste, type WasteEntry } from '@/lib/waste';
+import { deleteMonthTotals, listMonthTotals, monthCost, monthPct, monthSalesTotal, saveMonthTotals, type MonthTotals } from '@/lib/month-totals';
 import TermsNote from './TermsNote';
 import { countValue, onHand, type InventoryCount, type SaleLine } from '@/lib/inventory';
 import { DEMO_ITEMS, demoCounted, forgetDemoCount, moveDemoEntries, readDemoCount, recallDemoCount, rememberDemoCount, type DemoCount } from '@/lib/inventory-demo';
@@ -24,6 +25,7 @@ import SalesByPeriod from './SalesByPeriod';
 import CompareCost from './CompareCost';
 import { salesPeriods } from '@/lib/sales-periods';
 import CountImport from './CountImport';
+import MonthTotalsForm from './MonthTotalsForm';
 import type { VoiceItem, VoiceTotal } from '@/lib/voice-count';
 import CountSheet, { draftLines, emptyEntry, type AutosaveState, type CountDraft } from './CountSheet';
 import { deleteAccountDraft, loadAccountDraft, newerDraft, saveAccountDraft } from '@/lib/count-drafts';
@@ -235,6 +237,21 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   // Invoices (by the date on them) and waste (by the day it happened), for the summary.
   const [history, setHistory] = useState<{ uploads: UploadRecord[]; waste: WasteEntry[] }>({ uploads: [], waste: [] });
   const filed = useHistoryVersion();
+  // Past months entered from the bar's own sheet (Add a past month).
+  const [sheets, setSheets] = useState<MonthTotals[]>([]);
+  // The Add a past month form: closed, open for a new month, or open on a saved one.
+  const [addingMonth, setAddingMonth] = useState<false | 'new' | MonthTotals>(false);
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db) return;
+    let cancelled = false;
+    listMonthTotals(db, venueId)
+      .then((rows) => !cancelled && setSheets(rows))
+      .catch(() => !cancelled && setSheets([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [venueId]);
   useEffect(() => {
     const db = getSupabase();
     if (!db) return;
@@ -659,10 +676,27 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
   }
 
   const latest = byDate[byDate.length - 1];
-  const months = activeMonths(byDate, history.uploads, history.waste);
+  const months = [...new Set([...activeMonths(byDate, history.uploads, history.waste), ...sheets.map((t) => t.month)])].sort().reverse();
+  async function saveSheet(t: MonthTotals) {
+    const db = getSupabase();
+    if (!db) throw new Error('offline');
+    await saveMonthTotals(db, venueId, t);
+    setSheets((prev) => [t, ...prev.filter((p) => p.month !== t.month)].sort((a, b) => b.month.localeCompare(a.month)));
+    setAddingMonth(false);
+    setCustomRange(null);
+    setPickedMonth(t.month);
+  }
+  async function removeSheet(month: string) {
+    const db = getSupabase();
+    if (!db) return;
+    await deleteMonthTotals(db, venueId, month);
+    setSheets((prev) => prev.filter((p) => p.month !== month));
+    track('month_totals_removed', {});
+  }
   const shownMonth = pickedMonth && months.includes(pickedMonth) ? pickedMonth : (months[0] ?? null);
   const range: DayRange | null = customRange ?? (shownMonth ? monthRange(shownMonth) : null);
   const rangeName = customRange ? rangeLabel(customRange) : shownMonth ? monthLabel(shownMonth) : '';
+  const sheetShown = !customRange && shownMonth ? (sheets.find((t) => t.month === shownMonth) ?? null) : null;
   const countsShown = range ? [...byDate].reverse().filter((c) => inRange(dayOfIso(c.countedAt), range)) : [];
   return (
     <div className="flex flex-col gap-6">
@@ -678,6 +712,16 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
             data-testid="inventory-import-count"
           >
             Upload an existing count
+          </button>
+        )}
+        {!counting && canEdit && (
+          <button
+            type="button"
+            onClick={() => setAddingMonth('new')}
+            className="rounded-md border border-line px-4 py-2 text-sm text-cream hover:border-brass"
+            data-testid="inventory-add-month"
+          >
+            Add a past month
           </button>
         )}
         <button
@@ -700,6 +744,17 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
           </span>
         )}
       </div>
+
+      {addingMonth && !counting && (
+        <MonthTotalsForm
+          key={addingMonth === 'new' ? 'new' : addingMonth.month}
+          today={today()}
+          existing={sheets}
+          start={addingMonth === 'new' ? undefined : addingMonth}
+          onSave={saveSheet}
+          onClose={() => setAddingMonth(false)}
+        />
+      )}
 
       {importing && !counting && (
         <CountImport items={[...voiceItemsFor(items), ...countBatches.map(batchVoiceItem)]} today={today()} onApply={applyImported} onClose={() => setImporting(false)} />
@@ -728,11 +783,12 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
         />
       )}
 
-      {counts.length === 0 ? (
+      {counts.length === 0 && (
         <p className="text-sm text-muted" data-testid="inventory-no-counts">
           No counts yet. {items.length} bottles are on your list, ready to count.
         </p>
-      ) : (
+      )}
+      {(counts.length > 0 || sheets.length > 0) && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h3 className="text-lg text-cream">Counts</h3>
@@ -791,7 +847,16 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
               )}
             </div>
           </div>
-          {range && (
+          {sheetShown ? (
+            <SheetMonthCard
+              name={rangeName}
+              totals={sheetShown}
+              counts={countsShown.length}
+              canChange={canEdit}
+              onEdit={() => setAddingMonth(sheetShown)}
+              onRemove={() => removeSheet(sheetShown.month)}
+            />
+          ) : range && (
             <PeriodCard
               name={rangeName}
               summary={periodSummary(byDate, range, store.cocktails, items)}
@@ -799,6 +864,7 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
               waste={wasteIn(history.waste, range)}
             />
           )}
+          {counts.length > 0 && (
           <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
             {countsShown.length === 0 && (
               <li className="px-4 py-3 text-sm text-muted" data-testid="inventory-no-counts-in-range">
@@ -823,10 +889,11 @@ function Workspace({ userId, venueId, openSales, wasteVersion = 0 }: { userId: s
                 </li>
               ))}
           </ul>
+          )}
         </div>
       )}
 
-      {byDate.length >= 2 && <CompareCost counts={byDate} cocktails={store.cocktails} items={items} />}
+      {(byDate.length >= 2 || sheets.length > 0) && <CompareCost counts={byDate} cocktails={store.cocktails} items={items} sheets={sheets} />}
     </div>
   );
 }
@@ -911,6 +978,109 @@ function PeriodCard({
   );
 }
 
+/** A month entered from the bar's own sheet: its beverage cost and the numbers behind it. */
+function SheetMonthCard({
+  name,
+  totals: t,
+  counts,
+  canChange,
+  onEdit,
+  onRemove,
+}: {
+  name: string;
+  totals: MonthTotals;
+  counts: number;
+  canChange: boolean;
+  onEdit: () => void;
+  onRemove: () => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const pct = monthPct(t);
+  const stat = (label: string, value: string, testId: string, hint?: string) => (
+    <div>
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className="tabular-nums text-cream" data-testid={testId}>
+        {value}
+      </dd>
+      {hint && <dd className="text-xs text-muted">{hint}</dd>}
+    </div>
+  );
+  const salesParts = [
+    ['Liquor', t.sales.spirit],
+    ['Wine', t.sales.wine],
+    ['Beer', t.sales.beer],
+    ['Other', t.sales.other],
+  ].filter(([, v]) => (v as number) > 0) as [string, number][];
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4" data-testid="month-card">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-cream" data-testid="month-name">
+          {name} beverage cost
+          <span className="ml-2 rounded-full border border-brass/60 px-2 py-0.5 text-[11px] text-brass" data-testid="month-from-sheet">
+            From your sheet
+          </span>
+        </p>
+        {/* Two decimals, as month-end sheets write it, so it reads the same as theirs. */}
+        <p className="font-serif text-3xl tabular-nums text-cream" data-testid="month-pct">
+          {pct === null ? '—' : `${(pct * 100).toFixed(2)}%`}
+        </p>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+        {stat('Used, at cost', formatMoney(monthCost(t)), 'month-used')}
+        {stat('Sales', formatMoney(monthSalesTotal(t)), 'month-sales', salesParts.map(([k, v]) => `${k} ${formatMoney(v)}`).join(' · '))}
+        {stat('Purchases', formatMoney(t.purchases), 'month-purchases')}
+        {stat('Opening stock', formatMoney(t.opening), 'month-opening')}
+        {stat('Closing stock', formatMoney(t.closing), 'month-closing')}
+        {stat('Left without being sold', formatMoney(t.otherOut), 'month-other-out', t.otherNote || undefined)}
+      </dl>
+      <p className="text-xs text-muted" data-testid="month-counts">
+        Entered from {t.source ? `“${t.source}”` : 'your numbers'}: opening stock + purchases − closing stock − what left without being
+        sold, over sales.
+        {counts > 0 ? ` ${counts} ${counts === 1 ? 'count is' : 'counts are'} in ${name} too; this month's % uses your sheet.` : ''}
+      </p>
+      {canChange && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <button type="button" onClick={onEdit} className="text-brass hover:underline" data-testid="month-sheet-edit">
+            Edit numbers
+          </button>
+          {confirming ? (
+            <>
+              <span className="text-muted">Remove {name}&apos;s numbers? This can&apos;t be undone.</span>
+              <button
+                type="button"
+                disabled={removing === 'busy'}
+                onClick={() => {
+                  setRemoving('busy');
+                  onRemove().then(
+                    () => setRemoving('idle'),
+                    () => setRemoving('failed'),
+                  );
+                }}
+                className="text-bad hover:underline disabled:opacity-50"
+                data-testid="month-sheet-remove-confirm"
+              >
+                Remove
+              </button>
+              <button type="button" onClick={() => setConfirming(false)} className="text-muted hover:text-cream">
+                Keep
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setConfirming(true)} className="text-muted hover:text-cream" data-testid="month-sheet-remove">
+              Remove
+            </button>
+          )}
+          {removing === 'failed' && (
+            <span className="text-bad" role="alert">
+              It couldn&apos;t be removed. Try again.
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Signed out: count an example bar right away (by voice too), and only asked for an email at Save.

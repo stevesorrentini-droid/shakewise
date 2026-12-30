@@ -3,10 +3,11 @@
 import { useMemo, useState } from 'react';
 import { track } from '@/lib/analytics';
 import type { SavedCocktail } from '@/lib/cocktails';
-import { CATEGORIES, compareBuckets, costPct, usedShares, type Bucket, type CategoryPick, type Grain } from '@/lib/compare';
+import { CATEGORIES, compareWithSheets, costPct, usedShares, type Bucket, type CategoryPick, type Grain } from '@/lib/compare';
 import { formatMoney, formatPct } from '@/lib/costing';
 import { INVENTORY_CATEGORY_LABEL, type InventoryCount } from '@/lib/inventory';
 import type { PriceCategory, PriceItem } from '@/lib/price-list';
+import type { MonthTotals } from '@/lib/month-totals';
 
 const GRAINS: { value: Grain; label: string }[] = [
   { value: 'month', label: 'Monthly' },
@@ -25,12 +26,23 @@ const SHOWN = 12;
  * category, and see where the money went in any one of them. Bars, not a pie: lengths compare at a
  * glance, and every bar is a % on the same scale.
  */
-export default function CompareCost({ counts, cocktails, items }: { counts: InventoryCount[]; cocktails: SavedCocktail[]; items: PriceItem[] }) {
+export default function CompareCost({
+  counts,
+  cocktails,
+  items,
+  sheets = [],
+}: {
+  counts: InventoryCount[];
+  cocktails: SavedCocktail[];
+  items: PriceItem[];
+  /** Months entered from the bar's own sheet (Add a past month). */
+  sheets?: MonthTotals[];
+}) {
   const [grain, setGrain] = useState<Grain>('month');
   const [category, setCategory] = useState<CategoryPick>('all');
   const [picked, setPicked] = useState<string | null>(null);
 
-  const buckets = useMemo(() => compareBuckets(counts, cocktails, items, grain).slice(-SHOWN), [counts, cocktails, items, grain]);
+  const buckets = useMemo(() => compareWithSheets(counts, cocktails, items, grain, sheets).slice(-SHOWN), [counts, cocktails, items, grain, sheets]);
   const present = CATEGORIES.filter((c) => buckets.some((b) => b.used[c] > 0.005));
   const shownCategory: CategoryPick = category === 'all' || present.includes(category) ? category : 'all';
   const selected = buckets.find((b) => b.key === picked) ?? buckets[buckets.length - 1];
@@ -109,6 +121,14 @@ export default function CompareCost({ counts, cocktails, items }: { counts: Inve
             : ''}
           {selectedPct === null && selected.sales[shownCategory] <= 0.005 ? ' · add POS sales (and sell prices) to see the %' : ''}
         </p>
+        {(selected.sheetMonths ?? 0) > 0 && (
+          <p className="text-xs text-muted" data-testid="compare-from-sheet">
+            {selected.sheetMonths === selected.periods
+              ? 'From your sheet'
+              : `${selected.sheetMonths} ${selected.sheetMonths === 1 ? 'month' : 'months'} from your sheet, the rest from counts`}
+            {shownCategory === 'all' ? '.' : '. A sheet gives one cost for all drinks, so its months show under All drinks only.'}
+          </p>
+        )}
 
         {shares.length > 0 && (
           <div className="flex flex-col gap-2" data-testid="compare-shares">
