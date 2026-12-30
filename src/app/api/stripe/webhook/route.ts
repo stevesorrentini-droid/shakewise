@@ -1,5 +1,6 @@
 import type Stripe from 'stripe';
 import { handleStripeEvent, type SubscriptionLike } from '@/lib/billing';
+import { heycatchEvent, heycatchIdentify } from '@/lib/server/heycatch';
 import { errorResponse, getAdminDb, getStripe, NOT_SET_UP } from '@/lib/server/stripe';
 
 /**
@@ -41,6 +42,15 @@ export async function POST(req: Request) {
         return (data?.[0] as { user_id?: string } | undefined)?.user_id ?? null;
       },
     });
+    // HeyCatch: a finished checkout is a new subscription (Stripe only sends it once it's paid or
+    // the trial started). Sent after it's saved; it never fails the webhook.
+    if (result === 'saved' && event.type === 'checkout.session.completed') {
+      const session = event.data.object as Stripe.Checkout.Session;
+      if (session.client_reference_id) {
+        await heycatchIdentify(session.client_reference_id, { plan: 'pro' });
+        await heycatchEvent('subscription_started', session.client_reference_id, { plan: 'pro' });
+      }
+    }
     return Response.json({ received: true, result });
   } catch (err) {
     // A 500 makes Stripe retry later, so a brief database hiccup doesn't lose a payment.

@@ -93,6 +93,7 @@ I build Shakewise with Claude Code as a pair programmer. I decide what each feat
 | App | [Next.js 16](https://nextjs.org) (App Router) + TypeScript + Tailwind CSS |
 | Accounts and data | [Supabase](https://supabase.com): email-link auth, Postgres with row-level security |
 | Analytics | [PostHog](https://posthog.com): page views plus a typed event contract (`src/lib/analytics.ts`) |
+| Attribution | [HeyCatch](https://heycatch.ai): `src/instrumentation-client.ts` (pageviews, clicks, who's signed in from `AuthProvider`), server events `signup_completed` (welcome route) and `subscription_started` (Stripe webhook) via `src/lib/server/heycatch.ts`; short links `/a`–`/z`, `/0`–`/9` in `next.config.ts` |
 | Hosting | [Vercel](https://vercel.com): every push to `main` deploys |
 | Testing | Playwright (unit + end-to-end, 3 browsers) |
 

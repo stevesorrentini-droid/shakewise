@@ -1,8 +1,23 @@
+import { analytics } from '@heycatch/sdk';
 import posthog from 'posthog-js';
 import { scrubEventProperties, stashSignInLinkFromUrl } from './lib/sign-in-link';
 
 // Before anything records the page address: take a sign-in link's tokens out of it.
 stashSignInLinkFromUrl();
+
+/**
+ * HeyCatch analytics: where visitors come from (its short links like shakewise.app/i) and what
+ * they do. The key is publishable, so it lives here. Pageviews and clicks are captured on their
+ * own; who's signed in is set in AuthProvider, sign-ups and subscriptions from the server.
+ */
+analytics.init({
+  projectKey: 'hck_pk_4rp3eZzak_f7OwP0k5FOYUP7tiTvRnPQ',
+  install: {
+    framework: 'nextjs',
+    frameworkVersion: '16',
+    agent: 'claude-code',
+  },
+});
 
 /**
  * PostHog analytics: see who opens Shakewise and which tools they use.
