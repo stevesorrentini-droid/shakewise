@@ -6,6 +6,17 @@
 import type Stripe from 'stripe';
 
 export const PRO_PRICE_LABEL = '$29/month per venue';
+/** What Pro adds, for the pricing cards and table, in the words the Terms use (keep the two in step). */
+export const PRO_FEATURES = [
+  'Inventory counts by voice, with pars and order lists',
+  'Sales reports from your POS, and variance: what was poured against what sold',
+  'Bottle-list import from Excel, CSV or a photo',
+  'Price alerts when an invoice price jumps',
+  'Exports and spec sheets',
+];
+
+/** The monthly number alone, for price tags ("$29"). */
+export const PRO_PRICE = PRO_PRICE_LABEL.split('/')[0];
 /** Shakewise Pro and Searwise Pro together, on one plan. */
 export const BUNDLE_PRICE_LABEL = '$69/month per venue';
 

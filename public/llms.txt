@@ -1,0 +1,26 @@
+# Shakewise
+
+> Free pour cost calculator and bar inventory app for single-venue bars and restaurants. Cost any pour, cocktail, batch, wine or beer, see your cost %, and get the price that hits your target. No login needed for the calculator.
+
+Shakewise is run by Steven Sorrentini, a bartender and sole proprietor in Florida, doing business as Shakewise. Updated December 30, 2026.
+
+## Pricing
+
+- Free: the pour cost calculator, cocktail and batch costing, and pricing to a target cost %, with or without an account. A free account saves your price list and scans invoices.
+- Shakewise Pro: $29/month per venue, billed monthly, no contract, no setup fee. 30-day free trial (a card is needed to start it; cancel anytime before it ends and pay nothing). Pro adds inventory counts by voice with pars and order lists, POS sales reports and variance, bottle-list imports, price alerts, exports and spec sheets.
+
+## Pages
+
+- [Home and calculator](https://www.shakewise.app/): cost a pour, price the menu, count by voice
+- [Pricing](https://www.shakewise.app/pricing): Free and Pro, line by line, with common questions
+- [Shakewise vs Backbar](https://www.shakewise.app/vs/backbar): side-by-side pricing and features
+- [About](https://www.shakewise.app/about): who runs Shakewise and why
+- [Terms](https://www.shakewise.app/terms) and [Privacy](https://www.shakewise.app/privacy)
+
+## Not for
+
+Multi-venue groups and finance teams. Shakewise does not connect directly to a POS yet; it reads an uploaded item sales report (Excel, CSV, PDF or a photo).
+
+## Sister app
+
+[Searwise](https://www.searwise.app): food cost and plate cost calculator for the kitchen.

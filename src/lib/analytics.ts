@@ -6,7 +6,7 @@ import posthog from 'posthog-js';
  */
 export type CalculatorName = 'spirits' | 'wine' | 'sake' | 'beer' | 'cocktail' | 'menu' | 'batches';
 
-export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import' | 'spec_sheet' | 'sales_report' | 'batch_sheet' | 'team_invite' | 'arrival';
+export type SignInSource = 'header' | 'unsaved_banner' | 'menu_report' | 'invoice_scan' | 'inventory' | 'export' | 'bottle_import' | 'spec_sheet' | 'sales_report' | 'batch_sheet' | 'team_invite' | 'arrival' | 'pricing';
 
 type Events = {
   calculator_tab_changed: { tab: CalculatorName };
@@ -48,6 +48,10 @@ type Events = {
   inventory_received_updated: { items: number };
   inventory_month_picked: { months: number };
   compare_changed: { grain: string; category: string };
+  /** The homepage pricing cards: which button, and whether the visitor was signed in. */
+  pricing_cta_clicked: { plan: 'free' | 'pro'; signed_in: boolean; place: 'home' | 'pricing_page' };
+  /** The hero buttons under the headline (regular homepage and the Instagram screen). */
+  hero_cta_clicked: { cta: 'start_free' | 'see_pro'; place: 'header' | 'instagram' };
   /** Add a past month: a month-end sheet was read (how many numbers were found). */
   month_totals_read: { found: number };
   /** Add a past month: a month's totals were saved, from a sheet or typed in. */
