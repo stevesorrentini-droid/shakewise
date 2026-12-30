@@ -5,6 +5,9 @@ import { track } from '@/lib/analytics';
 import { DISMISSED_KEY } from '@/lib/arrival';
 import { costPerOz, formatMoney, formatTarget, isValidTarget, ozToMl, pourCost, suggestedPrice } from '@/lib/costing';
 import { parseAmount } from '@/lib/parse';
+import { PRO_PRICE } from '@/lib/billing';
+import { accountsConfigured } from '@/lib/supabase';
+import { UsageLine } from './Proof';
 import { useAuth } from './AuthProvider';
 import SignInForm from './SignInForm';
 
@@ -48,7 +51,7 @@ const field = 'w-full rounded-lg border border-line bg-raised px-3 py-3 text-lg 
  * Hidden by CSS unless <html data-arrival="instagram"> (set before the first paint).
  */
 export default function ArrivalHero() {
-  const { session, enabled } = useAuth();
+  const { session } = useAuth();
   const [price, setPrice] = useState('28');
   const [sizeMl, setSizeMl] = useState(750);
   const [pour, setPour] = useState('1.5');
@@ -79,8 +82,9 @@ export default function ArrivalHero() {
 
   return (
     <section className="arrival-hero min-h-[78svh] flex-col items-stretch justify-center gap-6 sm:max-w-xl" data-testid="arrival-hero">
-      <span className="text-xs uppercase tracking-[0.3em] text-brass">Shakewise · free pour cost calculator</span>
-      <h1 className="font-serif text-5xl leading-[1.05] text-cream sm:text-6xl">What does your pour really cost?</h1>
+      <span className="text-xs uppercase tracking-[0.3em] text-brass">Shakewise · free pour cost calculator for bars and restaurants</span>
+      {/* Not an h1: the page's one h1 is the same line in the regular header (this screen replaces it). */}
+      <p className="font-serif text-5xl leading-[1.05] text-cream sm:text-6xl">What does your pour really cost?</p>
 
       <div className="grid grid-cols-2 gap-3" data-testid="arrival-calc">
         <label className="flex flex-col gap-1 text-sm text-muted">
@@ -129,7 +133,9 @@ export default function ArrivalHero() {
         )}
       </div>
 
-      {enabled && (
+      <UsageLine />
+
+      {accountsConfigured && (
         <div className="flex flex-col gap-3" data-testid="arrival-save">
           {!saving ? (
             <button
@@ -154,7 +160,7 @@ export default function ArrivalHero() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      <div className="flex flex-wrap gap-3 text-sm">
         <button
           type="button"
           onClick={() => {
@@ -162,7 +168,7 @@ export default function ArrivalHero() {
             track('arrival_hero_skip', { from: 'instagram' });
             window.scrollTo({ top: 0 });
           }}
-          className="py-1 text-muted underline underline-offset-4 hover:text-cream"
+          className="rounded-full border border-brass px-5 py-2.5 font-medium text-brass hover:bg-brass/10"
           data-testid="arrival-skip"
         >
           Cost cocktails, wine and beer
@@ -174,11 +180,19 @@ export default function ArrivalHero() {
             track('arrival_hero_try', { from: 'instagram' });
             window.dispatchEvent(new Event(OPEN_VOICE_EVENT));
           }}
-          className="py-1 text-muted underline underline-offset-4 hover:text-cream"
+          className="rounded-full border border-brass px-5 py-2.5 font-medium text-brass hover:bg-brass/10"
           data-testid="arrival-try"
         >
           Count your bar by voice
         </button>
+        <a
+          href="#pricing"
+          onClick={() => track('hero_cta_clicked', { cta: 'see_pro', place: 'instagram' })}
+          className="rounded-full border border-line px-5 py-2.5 font-medium text-cream hover:border-brass"
+          data-testid="arrival-see-pro"
+        >
+          See Pro, {PRO_PRICE}/month
+        </a>
       </div>
     </section>
   );

@@ -32,8 +32,17 @@ test.describe('What Google reads', () => {
     await page.goto('/');
     await expect(page).toHaveTitle('Shakewise · Free pour cost calculator and bar inventory app');
     await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /pour cost calculator/);
-    const data = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
-    expect(data).toMatchObject({ '@type': 'WebApplication', name: 'Shakewise', url: 'https://www.shakewise.app/', offers: { price: '0' } });
+    const blocks = await page.locator('script[type="application/ld+json"]').allTextContents();
+    const nodes = blocks.flatMap((b) => {
+      const d = JSON.parse(b);
+      return d['@graph'] ?? [d];
+    });
+    expect(nodes.find((n) => n['@type'] === 'WebApplication')).toMatchObject({ name: 'Shakewise', url: 'https://www.shakewise.app/' });
+    expect(nodes.find((n) => n['@type'] === 'WebApplication').offers[0]).toMatchObject({ price: '0' });
+    expect(nodes.find((n) => n['@type'] === 'Organization')).toMatchObject({ name: 'Shakewise', founder: { name: 'Steven Sorrentini' } });
+    expect(nodes.find((n) => n['@type'] === 'FAQPage').mainEntity.length).toBeGreaterThan(3);
+    // One headline per page.
+    await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.getByTestId('about-shakewise')).toContainText('free pour cost calculator and bar inventory app');
     await expect(page.getByTestId('searwise-link')).toHaveAttribute('href', 'https://www.searwise.app');
     // No ownership tag until GOOGLE_SITE_VERIFICATION is set in Vercel.

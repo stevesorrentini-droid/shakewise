@@ -19,6 +19,9 @@ export function takeSignInLink(): SignInLink | null {
   return link;
 }
 
+/** Accounts are set up on this deployment: known on the server too, so sign-up buttons can be in the page's HTML. */
+export const accountsConfigured = Boolean(url && key);
+
 /** The browser's Supabase client, or null when accounts aren't configured (the free calculator still works). */
 export function getSupabase(): SupabaseClient | null {
   if (typeof window === 'undefined') return null;

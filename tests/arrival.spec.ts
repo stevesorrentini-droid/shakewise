@@ -20,13 +20,15 @@ test.describe('The first screen for Instagram visitors', () => {
     const errors: string[] = [];
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     await openApp(page, FROM_IG);
-    await expect(page.getByRole('heading', { name: 'What does your pour really cost?' })).toBeVisible();
+    await expect(page.getByTestId('arrival-hero').getByText('What does your pour really cost?')).toBeVisible();
     // The post's example: $28 for 750 ml, a 1.5 oz pour, 20% target.
     await expect(page.getByTestId('arrival-cost')).toHaveText('$1.66');
     await expect(page.getByTestId('arrival-charge')).toHaveText('$8.50');
     await expect(page.getByTestId('arrival-try')).toHaveText('Count your bar by voice');
     await expect(page.getByTestId('tab-spirits')).toBeHidden();
-    await expect(page.getByText('Free beverage calculator')).toBeHidden();
+    // The regular header (and its one h1) is hidden behind this screen.
+    await expect(page.getByRole('heading', { level: 1 })).toBeHidden();
+    await expect(page.getByTestId('arrival-see-pro')).toHaveAttribute('href', '#pricing');
     expect(errors.filter((e) => /hydrat/i.test(e))).toEqual([]);
   });
 
