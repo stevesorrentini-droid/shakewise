@@ -1,5 +1,19 @@
 import type { NextConfig } from "next";
 
+// HeyCatch short links: one letter or digit per channel (shakewise.app/i for Instagram), each
+// sent to the home page with what HeyCatch reads to credit the visit. First match wins.
+const CATCH_PLATFORMS: Record<string, string> = {
+  x: "x",
+  f: "facebook",
+  i: "instagram",
+  r: "reddit",
+  l: "linkedin",
+  t: "tiktok",
+  y: "youtube",
+  h: "threads",
+  p: "pinterest",
+};
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
@@ -36,6 +50,16 @@ const nextConfig: NextConfig = {
       {
         source: "/ig",
         destination: "/?utm_source=ig&utm_medium=social&utm_content=link_in_bio",
+        permanent: false,
+      },
+      ...Object.entries(CATCH_PLATFORMS).map(([letter, platform]) => ({
+        source: `/${letter}`,
+        destination: `/?utm_source=${platform}&utm_campaign=heycatch&utm_content=${letter}`,
+        permanent: false,
+      })),
+      {
+        source: "/:l([a-z0-9])",
+        destination: "/?utm_campaign=heycatch&utm_content=:l",
         permanent: false,
       },
     ];

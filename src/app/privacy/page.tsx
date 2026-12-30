@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 /** Who to write to about privacy. Also shown on Google's and Apple's sign-in screens. */
 const CONTACT = 'stevesorrentini@gmail.com';
-const UPDATED = 'December 7, 2026';
+const UPDATED = 'December 30, 2026';
 
 /**
  * The privacy policy, in plain words. Keep it true: when the app starts collecting something new or
@@ -77,6 +77,7 @@ export default function PrivacyPage() {
           <li><strong className="text-cream">Vercel</strong>: hosts the website.</li>
           <li><strong className="text-cream">Anthropic</strong>: the AI that reads uploaded invoices, sales reports, bottle lists and voice counts, and answers questions you type to Barback, the help assistant. Anthropic doesn&apos;t use this data to train its models.</li>
           <li><strong className="text-cream">PostHog</strong>: site usage analytics (stored in the US).</li>
+          <li><strong className="text-cream">HeyCatch</strong>: site usage analytics and which link or post brought you here.</li>
           <li><strong className="text-cream">Stripe</strong>: subscriptions and payments.</li>
           <li><strong className="text-cream">Resend</strong>: sends emails you ask for, such as a report to your own address, and one welcome email when you make an account.</li>
           <li><strong className="text-cream">Google and Apple</strong>: only if you choose to sign in with them.</li>

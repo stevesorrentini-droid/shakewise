@@ -1,5 +1,6 @@
 import { renderWelcomeEmail, WELCOME_FROM, WELCOME_SINCE, welcomeReplyTo } from '@/lib/emails';
 import { sendEmail } from '@/lib/server/email';
+import { heycatchEvent } from '@/lib/server/heycatch';
 import { errorResponse, getAdminDb, siteOrigin } from '@/lib/server/stripe';
 
 /**
@@ -26,6 +27,8 @@ export async function POST(req: Request) {
     return errorResponse(503, 'Not set up.');
   }
   if (!isNew) return Response.json({ sent: false, reason: 'older account' });
+  // A new account, claimed here exactly once: the sign-up for HeyCatch, joined to this visit.
+  await heycatchEvent('signup_completed', user.id, undefined, req);
 
   const sent = await sendEmail({ ...renderWelcomeEmail(siteOrigin(req)), from: process.env.WELCOME_FROM_EMAIL ?? WELCOME_FROM, to: user.email, replyTo: welcomeReplyTo() });
   // Not sent: let a later sign-in try again.

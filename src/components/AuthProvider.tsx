@@ -7,6 +7,7 @@ import { EXPIRED_LINK_MESSAGE } from '@/lib/sign-in-link';
 import { HANDOFF_FAILED_MESSAGE } from '@/lib/app-switch';
 import { markVenuePicked, setOpenVenueId } from '@/lib/venues';
 import type { SignInProvider } from '@/lib/sign-in-providers';
+import { analytics } from '@heycatch/sdk';
 import { isNewSignIn, track, type SignInSource } from '@/lib/analytics';
 
 /** Work to finish before signing out (e.g. a cocktail edit still waiting to save). */
@@ -82,6 +83,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(next);
       const user = next?.user.id ?? null;
       if (isNewSignIn(event, signedInUser, user)) track('signed_in', {});
+      // HeyCatch: who this is, once per change of account (not on every token refresh). Signed
+      // out: forget them, so the next person on this browser starts anonymous.
+      if (user !== signedInUser && next) {
+        const name = next.user.user_metadata?.full_name ?? next.user.user_metadata?.name;
+        analytics.setIdentity(user!, { email: next.user.email, ...(name ? { name } : {}) }, { signup_date: next.user.created_at });
+      } else if (!user && signedInUser) {
+        analytics.resetIdentity();
+      }
       signedInUser = user;
     });
 
