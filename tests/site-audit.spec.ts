@@ -80,6 +80,8 @@ test.describe('Pages linked from the homepage', () => {
     await expect(page.getByTestId('vs-table')).toContainText('Essential $99/month');
     await expect(page.getByText('When Backbar is the better fit')).toBeVisible();
     await expect(page.getByRole('link', { name: 'its pricing page' })).toHaveAttribute('href', 'https://getbackbar.com/pricing');
+    await expect(page.getByTestId('vs-table')).toContainText('Connect Toast');
+    await expect(page.getByText('No direct POS connection')).toHaveCount(0);
   });
 
   test('/about: who runs it and why', async ({ page }) => {
