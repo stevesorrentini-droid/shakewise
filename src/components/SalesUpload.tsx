@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { track } from '@/lib/analytics';
 import { importFileKind } from '@/lib/bottle-import';
 import { cleanSalesRead, soldByDrink, type Drink, type SalesReportLine } from '@/lib/sales-report';
@@ -13,10 +13,11 @@ import { getSupabase } from '@/lib/supabase';
 import { logUpload, salesUpload } from '@/lib/upload-history';
 import { historyChanged } from '@/lib/history-events';
 import PourLoader from './PourLoader';
+import { loadToastConnection, toastHeaders, toastLocationLabel, type ToastConnection } from '@/lib/toast-connection';
 
 type Step =
   | { kind: 'idle'; error?: string }
-  | { kind: 'reading' }
+  | { kind: 'reading'; from?: 'toast' }
   | { kind: 'review'; lines: SalesReportLine[]; from: string; to: string; fileName: string };
 
 /** The dates a report covers, as yyyy-mm-dd ('' when none were printed on it). */
@@ -32,18 +33,33 @@ export default function SalesUpload({
   drinks,
   onApply,
   applyLabel,
+  defaultDates,
 }: {
   /** With each drink's price, when known, so the Invoices & sales tab shows what the report brought in. */
   drinks: (Drink & { price?: number | null })[];
   onApply: (sold: Record<string, number>, dates: ReportDates) => void;
   /** What the button does with the checked lines (default: fill in Drinks sold below). */
   applyLabel?: (drinks: number) => string;
+  /** The business days to pull from Toast unless changed (yyyy-mm-dd), e.g. the count's period. */
+  defaultDates?: ReportDates;
 }) {
   const { session } = useAuth();
   const venueId = useVenue().venue?.id ?? null;
   const [step, setStep] = useState<Step>({ kind: 'idle' });
   const input = useRef<HTMLInputElement>(null);
   const byKey = new Map(drinks.map((d) => [d.key, d]));
+  const [toast, setToast] = useState<ToastConnection | null>(null);
+  const [toastDates, setToastDates] = useState<ReportDates>(() => defaultDates ?? lastWeek());
+
+  useEffect(() => {
+    const db = getSupabase();
+    if (!db || !venueId) return;
+    let live = true;
+    void loadToastConnection(db, venueId).then((c) => live && setToast(c));
+    return () => {
+      live = false;
+    };
+  }, [venueId]);
 
   async function read(file: File) {
     const kind = importFileKind(file);
@@ -64,6 +80,36 @@ export default function SalesUpload({
     } else {
       form.append('file', file, file.name);
     }
+    await readForm(form, file.name);
+  }
+
+  /** Pull from Toast: the items sold over the chosen business days, then the same reader and review. */
+  async function pullFromToast() {
+    if (!session || !venueId) return;
+    const { from, to } = toastDates;
+    setStep({ kind: 'reading', from: 'toast' });
+    try {
+      const res = await fetch('/api/toast/sales', { method: 'POST', headers: toastHeaders(session.access_token, venueId), body: JSON.stringify({ from, to }) });
+      const body = (await res.json().catch(() => ({}))) as { text?: string; items?: unknown[]; orders?: number; days?: number; error?: string };
+      if (!res.ok || typeof body.text !== 'string') {
+        track('toast_pull_failed', { status: res.status });
+        throw new Error(body.error ?? "Couldn't pull sales from Toast. Try again.");
+      }
+      track('toast_sales_pulled', { days: body.days ?? 0, items: body.items?.length ?? 0, orders: body.orders ?? 0 });
+      if (!body.items?.length) throw new Error(`Toast has no items sold from ${reportLabel(from, to)}. Check the dates.`);
+      const form = new FormData();
+      form.append('drinks', JSON.stringify(drinks.map(({ key, name, detail }) => ({ key, name, detail }))));
+      form.append('text', body.text);
+      await readForm(form, `Toast sales ${from} to ${to}`, { from, to });
+    } catch (e) {
+      const offline = e instanceof TypeError;
+      setStep({ kind: 'idle', error: offline ? 'No connection, so nothing was pulled. Try again.' : e instanceof Error ? e.message : 'Try again.' });
+    }
+  }
+
+  /** Reads a report (a file, or its text) and opens the review. `dates` wins over any found on it. */
+  async function readForm(form: FormData, fileName: string, dates?: ReportDates) {
+    if (step.kind !== 'reading') setStep({ kind: 'reading' });
     const started = Date.now();
     try {
       const res = await fetch('/api/sales/read', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token ?? ''}`, ...venueHeaders() }, body: form });
@@ -73,7 +119,11 @@ export default function SalesUpload({
       const lines = cleanSalesRead({ lines: body.lines }, drinks);
       if (lines.length === 0) throw new Error('No drinks found in that report. Check it shows quantities sold, or type them in below.');
       const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
-      setStep({ kind: 'review', lines, from: day(body.from), to: day(body.to) || day(body.from), fileName: file.name });
+      setStep(
+        dates
+          ? { kind: 'review', lines, from: dates.from, to: dates.to, fileName }
+          : { kind: 'review', lines, from: day(body.from), to: day(body.to) || day(body.from), fileName },
+      );
       track('sales_report_read', { lines: lines.length, matched: lines.filter((l) => l.match).length, seconds: Math.round((Date.now() - started) / 1000) });
     } catch (e) {
       const offline = e instanceof TypeError;
@@ -197,10 +247,57 @@ export default function SalesUpload({
         className="w-fit rounded-md border border-brass px-3 py-2 text-sm text-brass hover:bg-brass/10 disabled:opacity-60"
         data-testid="sales-upload"
       >
-        {step.kind === 'reading' ? 'Reading your report…' : 'Upload your POS sales report'}
+        {step.kind === 'reading' && !step.from ? 'Reading your report…' : 'Upload your POS sales report'}
       </button>
-      {step.kind === 'reading' && <PourLoader size="sm" label="Reading your report…" hint="Usually under a minute." testId="sales-reading" />}
+      {step.kind === 'reading' && (
+        <PourLoader
+          size="sm"
+          label={step.from === 'toast' ? 'Pulling sales from Toast…' : 'Reading your report…'}
+          hint={step.from === 'toast' ? 'A day at a time, then matched to your drinks. Up to a couple of minutes.' : 'Usually under a minute.'}
+          testId="sales-reading"
+        />
+      )}
       <p className="text-xs text-muted">The product mix (item sales) report from Toast, Square or any POS, for the same dates: Excel, CSV, PDF or a photo.</p>
+      {toast && step.kind !== 'reading' && (
+        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line p-3" data-testid="toast-pull">
+          <p className="text-sm text-cream">
+            Or pull it from Toast <span className="text-xs text-muted">({toastLocationLabel(toast)})</span>
+          </p>
+          <div className="flex flex-wrap items-end gap-2 text-xs text-muted">
+            <label className="flex flex-col gap-1">
+              First business day
+              <input
+                type="date"
+                className={field}
+                value={toastDates.from}
+                max={toastDates.to}
+                onChange={(e) => setToastDates({ ...toastDates, from: e.target.value })}
+                data-testid="toast-pull-from"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              Last business day
+              <input
+                type="date"
+                className={field}
+                value={toastDates.to}
+                min={toastDates.from}
+                onChange={(e) => setToastDates({ ...toastDates, to: e.target.value })}
+                data-testid="toast-pull-to"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void pullFromToast()}
+              disabled={!toastDates.from || !toastDates.to}
+              className="rounded-md border border-brass px-3 py-2 text-sm text-brass hover:bg-brass/10 disabled:opacity-50"
+              data-testid="toast-pull-go"
+            >
+              Pull from Toast
+            </button>
+          </div>
+        </div>
+      )}
       {step.kind === 'idle' && step.error && (
         <p className="text-sm text-bad" data-testid="sales-upload-error">
           {step.error}
@@ -208,4 +305,14 @@ export default function SalesUpload({
       )}
     </div>
   );
+}
+
+/** The last seven business days, ending yesterday (yyyy-mm-dd, local time). */
+function lastWeek(): ReportDates {
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const to = new Date();
+  to.setDate(to.getDate() - 1);
+  const from = new Date(to);
+  from.setDate(from.getDate() - 6);
+  return { from: iso(from), to: iso(to) };
 }

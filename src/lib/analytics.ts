@@ -48,6 +48,13 @@ type Events = {
   inventory_received_updated: { items: number };
   inventory_month_picked: { months: number };
   compare_changed: { grain: string; category: string };
+  /** Connect Toast (venue settings): saved, removed, or refused by Toast. */
+  toast_connected: { replaced: boolean };
+  toast_disconnected: Record<string, never>;
+  toast_connect_failed: { status: number };
+  /** Pull from Toast (sales report): how much came back, or why not. */
+  toast_sales_pulled: { days: number; items: number; orders: number };
+  toast_pull_failed: { status: number };
   /** The homepage pricing cards: which button, and whether the visitor was signed in. */
   pricing_cta_clicked: { plan: 'free' | 'pro'; signed_in: boolean; place: 'home' | 'pricing_page' };
   /** The hero buttons under the headline (regular homepage and the Instagram screen). */

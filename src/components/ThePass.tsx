@@ -27,6 +27,7 @@ import { MAX_VENUE_NAME, type Venue } from '@/lib/venues';
 import { useAuth } from './AuthProvider';
 import { inputClass } from './ui';
 import { useVenue } from './VenueProvider';
+import ToastConnect from './ToastConnect';
 import VenueTeam from './VenueTeam';
 
 type Loaded = { data: Map<string, VenueData>; onPro: Set<string> };
@@ -486,6 +487,7 @@ function EditVenue({ venue, canDelete, onPro, onDone }: { venue: Venue; canDelet
           onDone();
         }}
       />
+      <ToastConnect venue={venue} />
       {canDelete && (
         <div className="mt-auto border-t border-line pt-3 text-sm">
           {onPro ? (
