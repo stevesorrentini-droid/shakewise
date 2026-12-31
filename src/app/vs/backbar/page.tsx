@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PRO_PRICE_LABEL, PRO_TRIAL_DAYS } from '@/lib/billing';
 
-const CHECKED = 'December 30, 2026';
+const CHECKED = 'December 31, 2026';
 
 export const metadata: Metadata = {
   title: 'Shakewise vs Backbar (2026): pricing and features compared · Shakewise',
@@ -55,7 +55,7 @@ const ROWS: { topic: string; shakewise: string; backbar: string }[] = [
   },
   {
     topic: 'POS sales',
-    shakewise: 'Upload the item sales report from any POS (Excel, CSV, PDF or a photo). No direct POS connection yet.',
+    shakewise: 'Connect Toast and pull sales for each count, or upload the item sales report from any other POS (Excel, CSV, PDF or a photo). Pro.',
     backbar: 'Direct POS integrations with select systems for real-time depletions.',
   },
   {
@@ -127,7 +127,10 @@ export default function VsBackbarPage() {
       <section className="flex flex-col gap-3">
         <h2 className="font-serif text-3xl text-cream">When Backbar is the better fit</h2>
         <ul className="list-disc space-y-2 pl-5">
-          <li>You want your POS connected directly, so depletions come in on their own. Shakewise reads an uploaded sales report instead.</li>
+          <li>
+            You want stock to update on its own as drinks sell. Shakewise connects to Toast, but you pull the sales when you do a count; with any
+            other POS, you upload a sales report.
+          </li>
           <li>You run several locations: Backbar&apos;s paid plans add locations, and Shakewise is built for one venue.</li>
           <li>You want a tool that has been around longer, with a bigger customer base behind it.</li>
         </ul>

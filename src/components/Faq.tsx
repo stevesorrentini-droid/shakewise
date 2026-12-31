@@ -24,7 +24,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: 'Does it connect to my POS?',
-    a: 'Not directly yet. Export the item sales (product mix) report from Toast, Square or any POS as Excel, CSV, PDF or a photo, and upload it. Shakewise matches each item to your drinks and shows what was poured against what sold.',
+    a: "Toast, yes. With Pro, an owner or manager connects it once (your Toast plan needs API access), and you pull each count's sales straight from Toast. On Square or any other POS, export the item sales (product mix) report as Excel, CSV, PDF or a photo, and upload it. Either way, Shakewise matches each item to your drinks and shows what was poured against what sold.",
   },
   {
     q: 'Who is Shakewise for?',
