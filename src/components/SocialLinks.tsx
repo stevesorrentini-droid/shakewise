@@ -12,7 +12,7 @@ export default function SocialLinks() {
             href={p.href}
             target="_blank"
             rel="me noopener noreferrer"
-            className="inline-flex min-h-6 items-center underline hover:text-cream"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center underline hover:text-cream"
             data-testid={`social-${p.label.toLowerCase()}`}
           >
             {p.label}
