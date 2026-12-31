@@ -1,9 +1,11 @@
+import { correctArticle } from '@/content/blog/heycatch-corrections';
 import { cleanArticleHtml, languageProps, splitAfterTakeaways, tableOfContents, type HeyCatchArticle } from '@/lib/heycatch-blog';
 
 /** A HeyCatch article's text, cleaned, with a table of contents after its Key takeaways. Styles: .article-html in globals.css. */
 export default function HeyCatchBody({ article }: { article: HeyCatchArticle }) {
   // Each table gets a frame that scrolls sideways on a phone.
-  const html = cleanArticleHtml(article.content_html).replace(/<table>/g, '<div class="article-table"><table>').replace(/<\/table>/g, '</table></div>');
+  const html = cleanArticleHtml(correctArticle(article.slug, article.content_html))
+    .replace(/<table>/g, '<div class="article-table"><table>').replace(/<\/table>/g, '</table></div>');
   const [takeaways, rest] = splitAfterTakeaways(html);
   const contents = tableOfContents(html);
   return (
