@@ -40,7 +40,7 @@ test.describe('Blog', () => {
   });
 
   test("an unknown article says so, and asks Google not to list it", async ({ page }) => {
-    await page.goto('/blog/no-such-article');
+    expect((await page.goto('/blog/no-such-article'))!.status()).toBe(404);
     await expect(page.getByText('This page could not be found.')).toBeVisible();
     await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute('content', /noindex/);
   });

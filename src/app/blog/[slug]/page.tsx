@@ -1,49 +1,100 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
-import { formatPostDate, getPost, POSTS } from '@/content/blog';
+import { notFound, unstable_rethrow } from 'next/navigation';
+import type { ReactNode } from 'react';
+import HeyCatchBody from '@/components/HeyCatchBody';
+import { formatPostDate, getPost } from '@/content/blog';
+import { jsonForScript } from '@/lib/heycatch-blog';
+import { blogEntries, heycatchArticle } from '@/lib/server/blog';
 
-export function generateStaticParams() {
-  return POSTS.map((p) => ({ slug: p.slug }));
+/** The articles known at build time. Ones published later are made on their first visit. */
+export async function generateStaticParams() {
+  return (await blogEntries()).map((p) => ({ slug: p.slug }));
+}
+
+interface View {
+  title: string;
+  description: string;
+  published: string;
+  updated: string;
+  minutes: number;
+  url: string;
+  structuredData: Record<string, unknown>;
+  body: ReactNode;
+}
+
+/** One article, from this project or from HeyCatch, in the shape the page shows. */
+async function load(params: Promise<{ slug: string }>): Promise<View> {
+  const slug = decodeURIComponent((await params).slug);
+  const url = `https://www.shakewise.app/blog/${encodeURIComponent(slug)}`;
+  const own = getPost(slug);
+  const article = own ? null : await heycatchArticle(slug);
+  if (!own && !article) notFound();
+
+  const about = own
+    ? { title: own.title, description: own.description, published: own.published, updated: own.updated ?? own.published, minutes: own.minutes }
+    : {
+        title: article!.title,
+        description: article!.meta_description,
+        published: article!.published,
+        updated: article!.updated || article!.published,
+        minutes: article!.read_time,
+      };
+  const theirs = article?.jsonLd;
+  return {
+    ...about,
+    url,
+    structuredData:
+      theirs && Object.keys(theirs).length > 0
+        ? { ...theirs, ...(theirs.url ? {} : { url, mainEntityOfPage: url }) }
+        : {
+            '@context': 'https://schema.org',
+            '@type': 'BlogPosting',
+            headline: about.title,
+            description: about.description,
+            datePublished: about.published,
+            dateModified: about.updated,
+            mainEntityOfPage: url,
+            image: 'https://www.shakewise.app/opengraph-image.png',
+            author: { '@type': 'Organization', name: 'Shakewise', url: 'https://www.shakewise.app/' },
+            publisher: { '@type': 'Organization', name: 'Shakewise', logo: 'https://www.shakewise.app/apple-icon.png' },
+          },
+    body: own ? (
+      <div className="flex flex-col gap-4" data-testid="blog-body">
+        <own.Body />
+      </div>
+    ) : (
+      <HeyCatchBody article={article!} />
+    ),
+  };
 }
 
 export async function generateMetadata({ params }: PageProps<'/blog/[slug]'>): Promise<Metadata> {
-  const post = getPost((await params).slug);
-  if (!post) notFound();
-  const url = `/blog/${post.slug}`;
+  // If HeyCatch is down, only the page itself reports it: failing in both places can stall the response.
+  const post = await load(params).catch((error) => {
+    unstable_rethrow(error);
+    return null;
+  });
+  if (!post) return { title: 'Shakewise' };
   return {
     title: `${post.title} · Shakewise`,
     description: post.description,
-    alternates: { canonical: url },
+    alternates: { canonical: post.url },
     openGraph: {
       type: 'article',
       siteName: 'Shakewise',
-      url,
+      url: post.url,
       title: post.title,
       description: post.description,
       publishedTime: post.published,
-      modifiedTime: post.updated ?? post.published,
+      modifiedTime: post.updated,
       images: [{ url: '/opengraph-image.png', width: 1200, height: 627 }],
     },
   };
 }
 
 export default async function BlogPostPage({ params }: PageProps<'/blog/[slug]'>) {
-  const post = getPost((await params).slug);
-  if (!post) notFound();
-  const { Body } = post;
-  const structuredData = {
-    '@context': 'https://schema.org',
-    '@type': 'BlogPosting',
-    headline: post.title,
-    description: post.description,
-    datePublished: post.published,
-    dateModified: post.updated ?? post.published,
-    mainEntityOfPage: `https://www.shakewise.app/blog/${post.slug}`,
-    image: 'https://www.shakewise.app/opengraph-image.png',
-    author: { '@type': 'Organization', name: 'Shakewise', url: 'https://www.shakewise.app/' },
-    publisher: { '@type': 'Organization', name: 'Shakewise', logo: 'https://www.shakewise.app/apple-icon.png' },
-  };
+  const post = await load(params);
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-10 px-5 py-10 leading-relaxed text-cream/90 sm:px-8">
@@ -63,16 +114,14 @@ export default async function BlogPostPage({ params }: PageProps<'/blog/[slug]'>
           <h1 className="font-serif text-4xl leading-[1.1] text-cream sm:text-5xl">{post.title}</h1>
           <p className="text-xs text-muted">
             <time dateTime={post.published}>{formatPostDate(post.published)}</time>
-            {post.updated && <> · Updated {formatPostDate(post.updated)}</>} · {post.minutes} min read
+            {post.updated !== post.published && <> · Updated {formatPostDate(post.updated)}</>} · {post.minutes} min read
           </p>
         </header>
-        <div className="flex flex-col gap-4" data-testid="blog-body">
-          <Body />
-        </div>
+        {post.body}
       </article>
 
-      <aside className="flex flex-col gap-3 rounded-2xl border border-line bg-panel p-6" aria-labelledby="try-it">
-        <h2 id="try-it" className="font-serif text-3xl text-cream">
+      <aside className="flex flex-col gap-3 rounded-2xl border border-line bg-panel p-6" aria-labelledby="blog-try-heading">
+        <h2 id="blog-try-heading" className="font-serif text-3xl text-cream">
           Run it with your own prices
         </h2>
         <p className="text-muted">The Shakewise calculator is free. Type in your bottle price and pour, and see the cost and the price to charge.</p>
@@ -80,7 +129,7 @@ export default async function BlogPostPage({ params }: PageProps<'/blog/[slug]'>
           Cost a pour now, free
         </Link>
       </aside>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(post.structuredData) }} />
     </main>
   );
 }

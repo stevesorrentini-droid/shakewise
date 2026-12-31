@@ -6,7 +6,7 @@ export interface Post {
   /** The address: /blog/<slug>. Don't change it once an article is live. */
   slug: string;
   title: string;
-  /** One or two sentences for the blog list and for Google (160 characters at most). */
+  /** One or two sentences for Google and link previews (160 characters at most). */
   description: string;
   /** YYYY-MM-DD. */
   published: string;
@@ -17,7 +17,7 @@ export interface Post {
 }
 
 /**
- * Every article on the blog. To add one: write its body as a component in this folder, then add it
+ * The articles kept in this project; HeyCatch's come from its API (lib/server/blog.ts). To add one: write its body as a component in this folder, then add it
  * here. The list, its page, the sitemap and the search markup all read from this. Work out any
  * numbers with lib/costing, so an article never disagrees with the calculator.
  */
