@@ -72,6 +72,19 @@ test.describe('Who is behind the site', () => {
   }
 });
 
+test.describe('Profiles in the footer', () => {
+  for (const path of ['/', '/privacy', '/terms']) {
+    test(`${path} links Instagram, X and LinkedIn, the same ones the markup names`, async ({ page }) => {
+      await page.goto(path);
+      const links = page.getByTestId('social-links');
+      await expect(links.getByTestId('social-instagram')).toHaveAttribute('href', 'https://www.instagram.com/shakewise.app/');
+      await expect(links.getByTestId('social-x')).toHaveAttribute('href', 'https://x.com/shakewiseapp');
+      await expect(links.getByTestId('social-linkedin')).toHaveAttribute('href', 'https://www.linkedin.com/company/shakewise');
+      await expect(links.getByTestId('social-x')).toHaveAttribute('rel', /\bme\b/);
+    });
+  }
+});
+
 test.describe('Link previews', () => {
   test('a shared link shows a title, a description and a 1200×627 picture', async ({ page, request }) => {
     await page.goto('/');

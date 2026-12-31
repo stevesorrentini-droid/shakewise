@@ -17,6 +17,7 @@ import JobSections from '@/components/JobSections';
 import PricingSection from '@/components/PricingSection';
 import { FounderBlock, QuoteStrip, UsageLine } from '@/components/Proof';
 import { ORGANIZATION_ID } from '@/lib/organization';
+import SocialLinks from '@/components/SocialLinks';
 
 /**
  * Tells Google and AI assistants what Shakewise is (schema.org): the web app with its free price.
@@ -123,6 +124,9 @@ export default function Home() {
             <FeedbackButton />
             {' · '}
             <InstallButton app="Shakewise" />
+            <p className="mt-3">
+              <SocialLinks />
+            </p>
             <p className="mt-3 max-w-3xl leading-relaxed" data-testid="about-shakewise">
               Shakewise is a free pour cost calculator and bar inventory app for bars and restaurants: cocktail and batch costing, liquor,
               wine and beer cost %, bar inventory counts by voice, invoice scanning, par levels and order lists, and menu pricing to your

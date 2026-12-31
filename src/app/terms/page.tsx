@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import SocialLinks from '@/components/SocialLinks';
 import { BETA_ENDS_LABEL, BETA_PASS_UNTIL_LABEL, PRO_PRICE_LABEL, PRO_TRIAL_DAYS } from '@/lib/billing';
 
 export const metadata: Metadata = {
@@ -168,13 +169,14 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <footer className="mt-auto flex gap-4 border-t border-line pt-6 text-xs text-muted/70">
+      <footer className="mt-auto flex flex-wrap gap-4 border-t border-line pt-6 text-xs text-muted/70">
         <Link href="/" className="inline-flex min-h-6 items-center underline">
           Back to Shakewise
         </Link>
         <Link href="/privacy" className="inline-flex min-h-6 items-center underline">
           Privacy
         </Link>
+        <SocialLinks />
       </footer>
     </main>
   );

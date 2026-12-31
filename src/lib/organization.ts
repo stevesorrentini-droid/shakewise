@@ -7,6 +7,13 @@ import { FOUNDER } from '@/lib/proof';
  */
 export const ORGANIZATION_ID = 'https://www.shakewise.app/#org';
 
+/** Shakewise's own profiles: linked in the footer and listed as sameAs, so both always match. */
+export const PROFILES = [
+  { label: 'Instagram', href: 'https://www.instagram.com/shakewise.app/' },
+  { label: 'X', href: 'https://x.com/shakewiseapp' },
+  { label: 'LinkedIn', href: 'https://www.linkedin.com/company/shakewise' },
+];
+
 export const ORGANIZATION = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
@@ -16,7 +23,7 @@ export const ORGANIZATION = {
   logo: 'https://www.shakewise.app/icon-512.png',
   email: FOUNDER.email,
   founder: { '@type': 'Person', name: FOUNDER.name },
-  sameAs: ['https://www.instagram.com/shakewise.app/', 'https://x.com/shakewiseapp', 'https://www.linkedin.com/company/shakewise'],
+  sameAs: PROFILES.map((p) => p.href),
 };
 
 /** JSON for a <script type="application/ld+json">, with "<" escaped so no value can close the tag. */
