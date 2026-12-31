@@ -79,3 +79,20 @@ export function salesFromSold(sold: Record<string, number>, drinks: Drink[]): Sa
     .filter(([key, n]) => names.has(key) && n > 0)
     .map(([key, n]) => ({ key, name: names.get(key) as string, sold: Math.floor(n) }));
 }
+
+/**
+ * The business days whose sales belong to the period between two counts (yyyy-mm-dd, local).
+ * A count before 3 pm is taken before that day's service (the morning after close), so that day's
+ * sales come after it; a count later is taken after service, so its day's sales came before it.
+ */
+export function businessDaysBetween(fromIso: string, toIso: string): { from: string; to: string } {
+  const local = (iso: string, shift: number) => {
+    const d = new Date(iso);
+    d.setDate(d.getDate() + shift);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const before3pm = (iso: string) => new Date(iso).getHours() < 15;
+  const from = local(fromIso, before3pm(fromIso) ? 0 : 1);
+  const to = local(toIso, before3pm(toIso) ? -1 : 0);
+  return to < from ? { from, to: from } : { from, to };
+}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SavedCocktail } from '@/lib/cocktails';
 import SalesUpload from './SalesUpload';
-import { periodForReport, periodLabel, reportLabel, salesFromSold, type SalesPeriod } from '@/lib/sales-periods';
+import { businessDaysBetween, periodForReport, periodLabel, reportLabel, salesFromSold, type SalesPeriod } from '@/lib/sales-periods';
 import { formatMoney, formatPct } from '@/lib/costing';
 import {
   batchOnHand,
@@ -307,6 +307,7 @@ export default function CountResults({
           <>
           <SalesUpload
             drinks={drinks}
+            defaultDates={businessDaysBetween(previous.countedAt, count.countedAt)}
             onApply={(fromReport, dates) => {
               setSold(Object.fromEntries(Object.entries(fromReport).map(([key, n]) => [key, String(n)])));
               setSalesState({ kind: 'idle', text: undefined });

@@ -51,6 +51,13 @@ export default function PrivacyPage() {
           Invoices, sales reports and bottle lists are read once to fill in your data, then discarded. We don&apos;t keep the
           file. We keep a small log (the file type, its size, how many lines were read and when) to apply daily limits.
         </Item>
+        <Item title="If you connect Toast">
+          An owner or Manager can connect a venue to Toast with the venue&apos;s read-only Toast API credentials. We keep the
+          API address, client ID and location ID, and the client secret encrypted; nobody can see the secret after it&apos;s saved.
+          When you pull sales, we read that location&apos;s orders from Toast for the dates you pick and total the items sold. The
+          orders themselves aren&apos;t kept, only the totals you save to a count. Shakewise can&apos;t change anything in Toast.
+          Disconnecting deletes the credentials.
+        </Item>
         <Item title="Counting by voice">
           Your phone or browser turns speech into text (Safari uses Apple&apos;s speech service, Chrome uses Google&apos;s). Shakewise
           only receives the text, and only when you tap to fill in your count. We don&apos;t record or keep audio.
@@ -79,6 +86,7 @@ export default function PrivacyPage() {
           <li><strong className="text-cream">PostHog</strong>: site usage analytics (stored in the US).</li>
           <li><strong className="text-cream">HeyCatch</strong>: site usage analytics and which link or post brought you here.</li>
           <li><strong className="text-cream">Stripe</strong>: subscriptions and payments.</li>
+          <li><strong className="text-cream">Toast</strong>: only if a venue connects it; Shakewise reads that location&apos;s orders.</li>
           <li><strong className="text-cream">Resend</strong>: sends emails you ask for, such as a report to your own address, and one welcome email when you make an account.</li>
           <li><strong className="text-cream">Google and Apple</strong>: only if you choose to sign in with them.</li>
         </ul>
