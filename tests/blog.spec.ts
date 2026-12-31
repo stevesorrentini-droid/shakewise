@@ -29,7 +29,9 @@ test.describe('Blog', () => {
     await page.goto('/blog/how-to-price-a-cocktail');
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://www.shakewise.app/blog/how-to-price-a-cocktail');
     await expect(page.locator('meta[property="og:type"]')).toHaveAttribute('content', 'article');
-    const data = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
+    // Every page also carries the site's Organization (root layout); pick the article's own block.
+    const blocks = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((b) => JSON.parse(b));
+    const data = blocks.find((d) => d['@type'] === 'BlogPosting');
     expect(data).toMatchObject({ '@type': 'BlogPosting', headline: 'How to price a cocktail to hit a 20% pour cost' });
   });
 
