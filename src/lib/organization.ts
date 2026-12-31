@@ -16,7 +16,7 @@ export const ORGANIZATION = {
   logo: 'https://www.shakewise.app/icon-512.png',
   email: FOUNDER.email,
   founder: { '@type': 'Person', name: FOUNDER.name },
-  sameAs: ['https://www.instagram.com/shakewise.app/', 'https://x.com/shakewiseapp'],
+  sameAs: ['https://www.instagram.com/shakewise.app/', 'https://x.com/shakewiseapp', 'https://www.linkedin.com/company/shakewise'],
 };
 
 /** JSON for a <script type="application/ld+json">, with "<" escaped so no value can close the tag. */

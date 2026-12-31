@@ -67,7 +67,7 @@ test.describe('Who is behind the site', () => {
         url: 'https://www.shakewise.app/',
         logo: 'https://www.shakewise.app/icon-512.png',
       });
-      expect(orgs[0].sameAs).toEqual(expect.arrayContaining(['https://www.instagram.com/shakewise.app/', 'https://x.com/shakewiseapp']));
+      expect(orgs[0].sameAs).toEqual(expect.arrayContaining(['https://www.instagram.com/shakewise.app/', 'https://x.com/shakewiseapp', 'https://www.linkedin.com/company/shakewise']));
     });
   }
 });
