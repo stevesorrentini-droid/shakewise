@@ -110,3 +110,88 @@ html[data-arrival='instagram'] .arrival-replaced {
     transform: translateY(22px);
   }
 }
+
+/* Articles written in HeyCatch arrive as plain HTML (components/HeyCatchBody.tsx): same look as content/blog/parts.tsx. */
+.article-html,
+.article-html > div,
+.article-html > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.article-html h2 {
+  margin-top: 1.5rem;
+  scroll-margin-top: 1.5rem;
+  font-family: var(--font-serif);
+  font-size: 1.875rem;
+  line-height: 1.2;
+  color: var(--color-cream);
+}
+.article-html h3,
+.article-html h4 {
+  margin-top: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 500;
+  color: var(--color-cream);
+}
+.article-html ul,
+.article-html ol {
+  padding-inline-start: 1.25rem;
+}
+.article-html ul {
+  list-style: disc;
+}
+.article-html ol {
+  list-style: decimal;
+}
+.article-html li + li {
+  margin-top: 0.5rem;
+}
+.article-html li::marker,
+.article-html a {
+  color: var(--color-brass);
+}
+.article-html a {
+  text-decoration: underline;
+}
+.article-html strong,
+.article-html b {
+  color: var(--color-cream);
+}
+.article-html blockquote {
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  background: var(--color-panel);
+  padding: 1rem 1.25rem;
+}
+.article-html pre,
+.article-table {
+  overflow-x: auto;
+}
+.article-table {
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  overflow-wrap: normal;
+}
+.article-html table {
+  width: 100%;
+  font-size: 0.875rem;
+}
+.article-html th,
+.article-html td {
+  border-bottom: 1px solid var(--color-line);
+  padding: 0.75rem 1rem;
+  text-align: start;
+  vertical-align: top;
+}
+.article-html tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.article-html th {
+  font-weight: 500;
+  color: var(--color-cream);
+}
+.article-html thead {
+  background: var(--color-panel);
+}

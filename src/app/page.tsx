@@ -108,6 +108,10 @@ export default function Home() {
               Pricing
             </Link>
             {' · '}
+            <Link href="/blog" className="inline-flex min-h-6 items-center underline" data-testid="footer-blog-link">
+              Blog
+            </Link>
+            {' · '}
             <Link href="/about" className="inline-flex min-h-6 items-center underline" data-testid="footer-about-link">
               About
             </Link>

@@ -14,6 +14,7 @@ Shakewise is run by Steven Sorrentini, a bartender and sole proprietor in Florid
 - [Home and calculator](https://www.shakewise.app/): cost a pour, price the menu, count by voice
 - [Pricing](https://www.shakewise.app/pricing): Free and Pro, line by line, with common questions
 - [Shakewise vs Backbar](https://www.shakewise.app/vs/backbar): side-by-side pricing and features
+- [Blog](https://www.shakewise.app/blog): guides to pour cost, drink pricing and bar inventory
 - [About](https://www.shakewise.app/about): who runs Shakewise and why
 - [Terms](https://www.shakewise.app/terms) and [Privacy](https://www.shakewise.app/privacy)
 
