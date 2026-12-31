@@ -16,11 +16,10 @@ import HeroCtas, { SignedOutOnly } from '@/components/HeroCtas';
 import JobSections from '@/components/JobSections';
 import PricingSection from '@/components/PricingSection';
 import { FounderBlock, QuoteStrip, UsageLine } from '@/components/Proof';
-import { FOUNDER } from '@/lib/proof';
+import { ORGANIZATION_ID } from '@/lib/organization';
 
 /**
- * Tells Google and AI assistants what Shakewise is (schema.org): the web app with its free price,
- * and who's behind it.
+ * Tells Google and AI assistants what Shakewise is (schema.org): the web app with its free price.
  */
 const STRUCTURED_DATA = {
   '@context': 'https://schema.org',
@@ -44,17 +43,8 @@ const STRUCTURED_DATA = {
           priceSpecification: { '@type': 'UnitPriceSpecification', price: '29', priceCurrency: 'USD', unitText: 'month per venue' },
         },
       ],
-      publisher: { '@id': 'https://www.shakewise.app/#org' },
-    },
-    {
-      '@type': 'Organization',
-      '@id': 'https://www.shakewise.app/#org',
-      name: 'Shakewise',
-      url: 'https://www.shakewise.app/',
-      logo: 'https://www.shakewise.app/apple-icon.png',
-      email: FOUNDER.email,
-      founder: { '@type': 'Person', name: FOUNDER.name },
-      sameAs: ['https://www.instagram.com/shakewise.app/'],
+      // The Organization node itself is in the root layout (lib/organization.ts), on every page.
+      publisher: { '@id': ORGANIZATION_ID },
     },
   ],
 };

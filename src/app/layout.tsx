@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Cormorant_Garamond, Geist } from 'next/font/google';
 import './globals.css';
+import { ORGANIZATION, jsonLd } from '@/lib/organization';
 import { ARRIVAL_SCRIPT } from '@/lib/arrival';
 
 const geistSans = Geist({
@@ -49,6 +50,8 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       <head>
         {/* Before the first paint: visitors from Instagram open on the voice-count screen (lib/arrival.ts). */}
         <script dangerouslySetInnerHTML={{ __html: ARRIVAL_SCRIPT }} />
+        {/* Who is behind the site (schema.org Organization), on every page. */}
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(ORGANIZATION) }} />
       </head>
       <body className="flex min-h-full flex-col">{children}</body>
     </html>

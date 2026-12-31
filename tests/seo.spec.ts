@@ -50,6 +50,28 @@ test.describe('What Google reads', () => {
   });
 });
 
+test.describe('Who is behind the site', () => {
+  // One Organization, the same everywhere, from the root layout: home, landing, plain and blog pages.
+  for (const path of ['/', '/pricing', '/about', '/vs/backbar', '/privacy', '/terms', '/blog']) {
+    test(`${path} says Shakewise is the organization`, async ({ page }) => {
+      await page.goto(path);
+      const nodes = (await page.locator('script[type="application/ld+json"]').allTextContents()).flatMap((b) => {
+        const d = JSON.parse(b);
+        return d['@graph'] ?? [d];
+      });
+      const orgs = nodes.filter((n) => n['@type'] === 'Organization' && n['@id']);
+      expect(orgs).toHaveLength(1);
+      expect(orgs[0]).toMatchObject({
+        '@id': 'https://www.shakewise.app/#org',
+        name: 'Shakewise',
+        url: 'https://www.shakewise.app/',
+        logo: 'https://www.shakewise.app/icon-512.png',
+      });
+      expect(orgs[0].sameAs).toContain('https://www.instagram.com/shakewise.app/');
+    });
+  }
+});
+
 test.describe('Link previews', () => {
   test('a shared link shows a title, a description and a 1200×627 picture', async ({ page, request }) => {
     await page.goto('/');
