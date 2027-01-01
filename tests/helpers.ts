@@ -24,6 +24,14 @@ export async function skipArrival(page: Page): Promise<void> {
   await page.getByTestId('sign-in-open').waitFor();
 }
 
+/**
+ * An ISO time `n` days from now (negative: in the past). For mocked dates the app compares with the
+ * clock, such as a Pro pass's end, so a test never expires on a calendar date.
+ */
+export function daysFromNow(n: number): string {
+  return new Date(Date.now() + n * 24 * 60 * 60 * 1000).toISOString();
+}
+
 export function supabaseRef(): string | null {
   const fromEnv = process.env.NEXT_PUBLIC_SUPABASE_URL;
   let url = fromEnv;

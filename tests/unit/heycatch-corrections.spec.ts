@@ -42,6 +42,6 @@ test('paragraphs open by naming their subject, so they read on their own', () =>
   expect(fixed).toContain('<p>The bill for liquor inventory software usually grows through');
   expect(fixed).toContain('<p>Over-pouring is the quietest source of shrinkage:');
   expect(fixed).toContain('<p>No special hardware is needed to count a bar. Several tools count');
-  expect(fixed).toContain('A spreadsheet struggles when prices change.');
+  expect(fixed).toContain('<p>A spreadsheet handles one count fine. Week-to-week inventory tracking gets harder when prices change.</p>');
   expect(fixed).not.toMatch(/<p>(No\. |It |The usual )/);
 });

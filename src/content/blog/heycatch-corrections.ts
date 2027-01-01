@@ -41,9 +41,9 @@ export const CORRECTIONS: Record<string, { why: string; find: string; replace: s
       replace: 'No special hardware is needed to count a bar. Several tools count by weight or by eye',
     },
     {
-      why: 'Self-contained: "It" after the first sentence.',
+      why: 'Self-contained: say what gets harder instead of "It".',
       find: 'A spreadsheet handles one count fine. It struggles when',
-      replace: 'A spreadsheet handles one count fine. A spreadsheet struggles when',
+      replace: 'A spreadsheet handles one count fine. Week-to-week inventory tracking gets harder when',
     },
     {
       why: "The guide's real name.",

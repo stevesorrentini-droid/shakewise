@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { TEST_VENUE, openApp, ref, signInAs } from './helpers';
+import { codeDay } from '../src/lib/pro-codes';
+import { TEST_VENUE, daysFromNow, openApp, ref, signInAs } from './helpers';
 
 /**
  * Shakewise Pro, tested without Stripe or a real database:
@@ -7,6 +8,11 @@ import { TEST_VENUE, openApp, ref, signInAs } from './helpers';
  */
 
 const PREVIEW_KEY = 'shakewise.billing-preview';
+
+/** A subscription's date as the badge writes it: in the browser's own time zone, which here is this machine's. */
+function localDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
 
 async function turnOnBillingPreview(page: Page) {
   await page.addInitScript((key) => window.localStorage.setItem(key, '1'), PREVIEW_KEY);
@@ -28,7 +34,7 @@ async function mockSubscription(
                 venue_id: TEST_VENUE.id,
                 status: state.status,
                 cancel_at_period_end: false,
-                current_period_end: state.current_period_end ?? '2027-01-01T00:00:00Z',
+                current_period_end: state.current_period_end ?? daysFromNow(30),
                 cancel_at: state.cancel_at ?? null,
                 product: state.product ?? null,
               },
@@ -53,17 +59,32 @@ test.describe('Shakewise Pro (signed in)', () => {
   });
 
   test('after the beta, a beta pass gives Pro free until its last day, and the plans are still there to start early', async ({ page }) => {
+    const until = daysFromNow(30);
     await turnOnBillingPreview(page);
     await signInAs(page, 'owner@testbar.com');
     await mockSubscription(page, { status: null });
-    await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [{ pro_until: '2099-03-01T12:00:00Z' }] }));
+    await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [{ pro_until: until }] }));
     await openApp(page);
 
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free until Mar 1, 2099');
+    await expect(page.getByTestId('plan-badge')).toHaveText(`Pro · free until ${codeDay(until)}`);
     await page.getByTestId('start-pro').click();
-    await expect(page.getByTestId('start-pro-panel')).toContainText('Your Pro is free until Mar 1, 2099. Start your plan now to keep it after that.');
+    await expect(page.getByTestId('start-pro-panel')).toContainText(`Your Pro is free until ${codeDay(until)}. Start your plan now to keep it after that.`);
     await expect(page.getByTestId('upgrade-button')).toContainText('Start 30-day free trial');
     await expect(page.getByTestId('upgrade-bundle')).toBeVisible();
+  });
+
+  test('a beta pass that has run out no longer gives Pro: no badge, inventory locked, and the trial on offer', async ({ page }) => {
+    await turnOnBillingPreview(page);
+    await signInAs(page, 'owner@testbar.com');
+    await mockSubscription(page, { status: null });
+    await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [{ pro_until: daysFromNow(-1) }] }));
+    await openApp(page);
+
+    await expect(page.getByTestId('upgrade-button')).toContainText('Start 30-day free trial');
+    // The lock shows only once the pass has been read, so the missing badge isn't just a slow load.
+    await page.getByTestId('view-inventory').click();
+    await expect(page.getByTestId('inventory-locked')).toBeVisible();
+    await expect(page.getByTestId('plan-badge')).toHaveCount(0);
   });
 
   test('during the beta anyone can start Shakewise Pro or both apps early, with the trial', async ({ page }) => {
@@ -88,7 +109,7 @@ test.describe('Shakewise Pro (signed in)', () => {
 
   test('during the beta, a plan already paid for shows as Pro with Manage billing', async ({ page }) => {
     await signInAs(page, 'owner@testbar.com');
-    await mockSubscription(page, { status: 'trialing', current_period_end: '2027-01-10T12:00:00Z' });
+    await mockSubscription(page, { status: 'trialing', current_period_end: daysFromNow(9) });
     await openApp(page);
 
     await expect(page.getByTestId('plan-badge')).toContainText('Pro · free trial until');
@@ -97,7 +118,7 @@ test.describe('Shakewise Pro (signed in)', () => {
   });
 
   test('a new account starts the 30-day free trial, and Pro shows with the trial end date', async ({ page }) => {
-    const state = { status: null as string | null, current_period_end: '2027-01-01T12:00:00Z' };
+    const state = { status: null as string | null, current_period_end: daysFromNow(30) };
     let authHeader: string | undefined;
     await signInAs(page, 'owner@testbar.com');
     await turnOnBillingPreview(page);
@@ -117,7 +138,7 @@ test.describe('Shakewise Pro (signed in)', () => {
     await page.getByTestId('upgrade-button').click();
 
     await expect(page.getByTestId('billing-message')).toContainText('Your free trial has started');
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free trial until Jan 1, 2027');
+    await expect(page.getByTestId('plan-badge')).toHaveText(`Pro · free trial until ${localDay(state.current_period_end)}`);
     await expect(page.getByTestId('manage-billing')).toBeVisible();
     expect(authHeader).toBe('Bearer test-access-token');
     await expect(page).not.toHaveURL(/checkout=/);
@@ -136,10 +157,11 @@ test.describe('Shakewise Pro (signed in)', () => {
   test('a trial that was cancelled shows the day it ends', async ({ page }) => {
     await signInAs(page, 'owner@testbar.com');
     await turnOnBillingPreview(page);
-    await mockSubscription(page, { status: 'trialing', cancel_at: '2027-01-15T12:00:00Z' });
+    const endsAt = daysFromNow(14);
+    await mockSubscription(page, { status: 'trialing', cancel_at: endsAt });
     await openApp(page);
 
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · ends Jan 15, 2027');
+    await expect(page.getByTestId('plan-badge')).toHaveText(`Pro · ends ${localDay(endsAt)}`);
   });
 
   test('a paid Pro account (after the trial) shows plain Pro', async ({ page }) => {
@@ -180,10 +202,11 @@ test.describe('Shakewise Pro (signed in)', () => {
   test('a cancelled plan stays Pro and shows when it ends', async ({ page }) => {
     await signInAs(page, 'owner@testbar.com');
     await turnOnBillingPreview(page);
-    await mockSubscription(page, { status: 'active', cancel_at: '2027-01-15T12:00:00Z' });
+    const endsAt = daysFromNow(14);
+    await mockSubscription(page, { status: 'active', cancel_at: endsAt });
     await openApp(page);
 
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · ends Jan 15, 2027');
+    await expect(page.getByTestId('plan-badge')).toHaveText(`Pro · ends ${localDay(endsAt)}`);
     await expect(page.getByTestId('manage-billing')).toBeVisible();
   });
 

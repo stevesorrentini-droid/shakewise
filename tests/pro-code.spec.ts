@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockEmptyTables, openApp, ref, signInAs } from './helpers';
+import { codeDay } from '../src/lib/pro-codes';
+import { daysFromNow, mockEmptyTables, openApp, ref, signInAs } from './helpers';
 
 /**
  * Pro codes: 30 days of Pro with no card, for invited testers. Typed in under the plan badge, or
@@ -7,7 +8,7 @@ import { mockEmptyTables, openApp, ref, signInAs } from './helpers';
  * /api/pro-code route and the pro_codes table mocked.
  */
 
-const UNTIL = '2027-01-31T05:00:00.000Z';
+const UNTIL = daysFromNow(30);
 
 /** Fakes /api/pro-code and the pro_codes table: a code works once; after that the table shows it. */
 async function mockCodes(page: Page, valid: string, sent: { code: string; auth: string | null }[] = []) {
@@ -40,7 +41,7 @@ test.describe('Pro codes', () => {
 
     await page.getByTestId('pro-code-input').fill(' sw-mike-4f7q ');
     await page.getByTestId('pro-code-apply').click();
-    await expect(page.getByTestId('pro-code-active')).toHaveText('Your code gives you Pro free until Jan 31, 2027.');
+    await expect(page.getByTestId('pro-code-active')).toHaveText(`Your code gives you Pro free until ${codeDay(UNTIL)}.`);
     await expect(page.getByTestId('pro-code-form')).toHaveCount(0);
     // Sent tidied up, as the signed-in account.
     expect(sent.map((s) => s.code)).toEqual(['WRONG-CODE', 'SW-MIKE-4F7Q']);
@@ -60,7 +61,7 @@ test.describe('Pro codes', () => {
     await mockEmptyTables(page);
     await mockCodes(page, 'SW-MIKE-4F7Q', sent);
     await openApp(page);
-    await expect(page.getByTestId('pro-code-active')).toHaveText('Your code gives you Pro free until Jan 31, 2027.');
+    await expect(page.getByTestId('pro-code-active')).toHaveText(`Your code gives you Pro free until ${codeDay(UNTIL)}.`);
     expect(sent.map((s) => s.code)).toEqual(['SW-MIKE-4F7Q']);
     await expect(page.getByTestId('pro-code-waiting')).toHaveCount(0);
 
@@ -85,7 +86,7 @@ test.describe('Pro codes', () => {
     await mockEmptyTables(page);
     await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [{ pro_until: UNTIL }] }));
     await openApp(page);
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free until Jan 31, 2027');
+    await expect(page.getByTestId('plan-badge')).toHaveText(`Pro · free until ${codeDay(UNTIL)}`);
     await expect(page.getByTestId('upgrade-button')).toHaveCount(0);
     await expect(page.getByTestId('manage-billing')).toHaveCount(0);
     await expect(page.getByTestId('start-pro')).toBeVisible();
