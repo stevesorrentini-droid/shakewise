@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   DEFAULT_TARGETS,
   costPerOz,
@@ -55,6 +55,7 @@ function sizeLabel(ml: number): string {
 
 /** Cost of a pour from a bottle, for one category: spirits, wine or sake. */
 export default function PourCalculator({ category, initialSaved }: { category: BottleCategory; initialSaved?: PriceItem }) {
+  const groupId = useId();
   const inCategory = bottlesIn(category);
   const copy = COPY[category];
   const priceList = usePriceList();
@@ -232,22 +233,27 @@ export default function PourCalculator({ category, initialSaved }: { category: B
                 Nothing saved yet. Use “+ Add a bottle”, or pick an example below and save it at your price.
               </p>
             )}
-            {myGroups.map((g) => (
+            {/* Category names are labels for their lists, not page headings: they sit right under the page's h1. */}
+            {myGroups.map((g, i) => (
               <section key={g.type}>
-                <h3 className="px-1 pb-1 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="my-type-group-name">
+                <p id={`${groupId}-mine-${i}`} className="px-1 pb-1 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="my-type-group-name">
                   {g.type}
-                </h3>
-                <ul className="flex flex-col gap-1">{g.bottles.map((b) => bottleButton(b, 'my-bottle-item'))}</ul>
+                </p>
+                <ul aria-labelledby={`${groupId}-mine-${i}`} className="flex flex-col gap-1">
+                  {g.bottles.map((b) => bottleButton(b, 'my-bottle-item'))}
+                </ul>
               </section>
             ))}
             {!hasMine && <p className="px-1 pt-1 text-xs font-medium text-cream">Examples</p>}
           </div>
-          {groups.map((g) => (
+          {groups.map((g, i) => (
             <section key={g.type} data-testid="type-group">
-              <h3 className="sticky top-0 bg-ink px-1 pb-1 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="type-group-name">
+              <p id={`${groupId}-ex-${i}`} className="sticky top-0 bg-ink px-1 pb-1 text-[11px] uppercase tracking-[0.2em] text-brass" data-testid="type-group-name">
                 {g.type}
-              </h3>
-              <ul className="flex flex-col gap-1">{g.bottles.map((b) => bottleButton(b, 'spirit-item'))}</ul>
+              </p>
+              <ul aria-labelledby={`${groupId}-ex-${i}`} className="flex flex-col gap-1">
+                {g.bottles.map((b) => bottleButton(b, 'spirit-item'))}
+              </ul>
             </section>
           ))}
           {matches.length === 0 && myGroups.length === 0 && <p className="px-3 py-2 text-sm text-muted">{copy.empty}</p>}

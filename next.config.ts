@@ -26,6 +26,22 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Security headers on every response. The Content-Security-Policy only covers what the site never
+  // does (being framed by another site, changing <base>, plugins), so it can't block the site's own
+  // scripts. Tightening it to script/connect sources should start as Report-Only with a report endpoint.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+    ];
+  },
   // PostHog: send analytics through our own domain (/ingest) so ad blockers don't drop them.
   async rewrites() {
     return [

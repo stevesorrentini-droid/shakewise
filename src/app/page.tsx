@@ -16,39 +16,11 @@ import HeroCtas, { SignedOutOnly } from '@/components/HeroCtas';
 import JobSections from '@/components/JobSections';
 import PricingSection from '@/components/PricingSection';
 import { FounderBlock, QuoteStrip, UsageLine } from '@/components/Proof';
-import { ORGANIZATION_ID } from '@/lib/organization';
+import { SHAKEWISE_APP } from '@/lib/organization';
 import SocialLinks from '@/components/SocialLinks';
 
-/**
- * Tells Google and AI assistants what Shakewise is (schema.org): the web app with its free price.
- */
-const STRUCTURED_DATA = {
-  '@context': 'https://schema.org',
-  '@graph': [
-    {
-      '@type': 'WebApplication',
-      '@id': 'https://www.shakewise.app/#app',
-      name: 'Shakewise',
-      url: 'https://www.shakewise.app/',
-      description:
-        'Free pour cost calculator and bar inventory app for bars and restaurants: cocktail and batch costing, bar inventory counts by voice, invoice scanning and menu pricing to your target pour cost.',
-      applicationCategory: 'BusinessApplication',
-      operatingSystem: 'Any (web browser)',
-      offers: [
-        { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD' },
-        {
-          '@type': 'Offer',
-          name: 'Shakewise Pro',
-          price: '29',
-          priceCurrency: 'USD',
-          priceSpecification: { '@type': 'UnitPriceSpecification', price: '29', priceCurrency: 'USD', unitText: 'month per venue' },
-        },
-      ],
-      // The Organization node itself is in the root layout (lib/organization.ts), on every page.
-      publisher: { '@id': ORGANIZATION_ID },
-    },
-  ],
-};
+/** Tells Google and AI assistants what Shakewise is (schema.org): the web app with its free price. */
+const STRUCTURED_DATA = { '@context': 'https://schema.org', ...SHAKEWISE_APP };
 
 export default function Home() {
   return (

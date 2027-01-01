@@ -2,13 +2,25 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { FounderBlock } from '@/components/Proof';
 import { PRO_PRICE_LABEL } from '@/lib/billing';
+import { authorPerson } from '@/lib/author';
+import { ORGANIZATION_ID, jsonLd } from '@/lib/organization';
 import { FOUNDER } from '@/lib/proof';
 
+/** The page itself (schema.org): about Shakewise, run by Steven. */
+const PAGE_DATA = {
+  '@context': 'https://schema.org',
+  '@type': 'AboutPage',
+  url: 'https://www.shakewise.app/about',
+  name: 'About Shakewise',
+  about: { '@id': ORGANIZATION_ID },
+  author: authorPerson(),
+};
+
 export const metadata: Metadata = {
-  title: 'About · Shakewise',
+  title: { absolute: 'About Shakewise: the bartender behind the app' },
   description: `Who runs Shakewise and why: ${FOUNDER.name}, a bartender who built a free pour cost calculator and bar inventory app for bars and restaurants.`,
   alternates: { canonical: '/about' },
-  openGraph: { type: 'website', siteName: 'Shakewise', url: '/about', title: 'About · Shakewise', images: [{ url: '/opengraph-image.png', width: 1200, height: 627 }] },
+  openGraph: { type: 'website', siteName: 'Shakewise', url: '/about', title: 'About Shakewise: the bartender behind the app', images: [{ url: '/opengraph-image.png', width: 1200, height: 627 }] },
 };
 
 /** Who's behind Shakewise, in plain words. Keep it true: only what Steven has said about himself. */
@@ -55,6 +67,7 @@ export default function AboutPage() {
           to Steven.
         </p>
       </section>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(PAGE_DATA) }} />
     </main>
   );
 }

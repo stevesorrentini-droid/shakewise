@@ -11,6 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: 'https://www.shakewise.app/blog', changeFrequency: 'weekly', priority: 0.7 },
     ...articles.map((a) => ({ url: `https://www.shakewise.app/blog/${encodeURIComponent(a.slug)}`, lastModified: a.updated, priority: 0.7 })),
     { url: 'https://www.shakewise.app/about', changeFrequency: 'monthly', priority: 0.5 },
+    { url: 'https://www.shakewise.app/author/steven-sorrentini', changeFrequency: 'monthly', priority: 0.4 },
     { url: 'https://www.shakewise.app/privacy', changeFrequency: 'yearly', priority: 0.3 },
     { url: 'https://www.shakewise.app/terms', changeFrequency: 'yearly', priority: 0.3 },
   ];
