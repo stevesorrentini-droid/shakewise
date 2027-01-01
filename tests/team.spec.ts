@@ -101,7 +101,10 @@ test.describe('Team access', () => {
     await page.goto(`/?join=${TOKEN}`);
     await expect(page.getByTestId('join-invalid')).toContainText('expired');
 
-    const signedIn = await page.context().newPage();
+    // Tabs share storage: left open, the signed-out tab picks up the session below and can use up the invite first.
+    const context = page.context();
+    await page.close();
+    const signedIn = await context.newPage();
     await setup(signedIn);
     await signedIn.route(rpc('accept_venue_invite'), (r) =>
       r.fulfill({ status: 400, json: { code: 'P0001', message: 'This invite link has expired. Ask for a new one.', details: null, hint: null } }),

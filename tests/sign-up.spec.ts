@@ -48,8 +48,13 @@ async function mockAuth(page: Page, otpRequests: string[] = [], codes: string[] 
   await mockVenues(page, [{ ...TEST_VENUE }]);
 }
 
-/** Opens the emailed sign-in link, the way an email app does: in a new tab. */
+/**
+ * Opens the emailed sign-in link, the way an email app does: in a new tab. The venue counts as
+ * picked already: arriving signed in otherwise opens The Pass over the calculator (always in a real
+ * build, only sometimes with the dev server), and these tests are about what's behind it.
+ */
 async function openEmailLink(page: Page) {
+  await page.addInitScript(() => window.sessionStorage.setItem('shakewise:venue-picked', '1'));
   const { access_token, expires_at } = session();
   await page.goto(`/#access_token=${access_token}&expires_at=${expires_at}&expires_in=3600&refresh_token=r&token_type=bearer&type=magiclink`);
 }
