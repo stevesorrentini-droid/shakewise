@@ -52,17 +52,16 @@ test.describe('Shakewise Pro (signed in)', () => {
     await expect(page.getByTestId('start-pro')).toBeVisible();
   });
 
-  test('after the beta, a beta pass gives Pro free until its date, and the plans are still there to start early', async ({ page }) => {
+  test('after the beta, a beta pass gives Pro free until its last day, and the plans are still there to start early', async ({ page }) => {
     await turnOnBillingPreview(page);
     await signInAs(page, 'owner@testbar.com');
     await mockSubscription(page, { status: null });
-    // A pass that hasn't run out yet (a fixed past date would fail once that day came).
-    await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [{ pro_until: '2099-01-01T17:00:00Z' }] }));
+    await page.route(`https://${ref}.supabase.co/rest/v1/pro_codes**`, (r) => r.fulfill({ json: [{ pro_until: '2099-03-01T12:00:00Z' }] }));
     await openApp(page);
 
-    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free until Jan 1, 2099');
+    await expect(page.getByTestId('plan-badge')).toHaveText('Pro · free until Mar 1, 2099');
     await page.getByTestId('start-pro').click();
-    await expect(page.getByTestId('start-pro-panel')).toContainText('Your Pro is free until Jan 1, 2099. Start your plan now to keep it after that.');
+    await expect(page.getByTestId('start-pro-panel')).toContainText('Your Pro is free until Mar 1, 2099. Start your plan now to keep it after that.');
     await expect(page.getByTestId('upgrade-button')).toContainText('Start 30-day free trial');
     await expect(page.getByTestId('upgrade-bundle')).toBeVisible();
   });
