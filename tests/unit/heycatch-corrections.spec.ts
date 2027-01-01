@@ -29,3 +29,19 @@ test('the corrected gin sum matches the calculator', () => {
 test('a passage that is not there leaves the article alone', () => {
   expect(correctArticle(SLUG, '<p>New text.</p>')).toBe('<p>New text.</p>');
 });
+
+test('paragraphs open by naming their subject, so they read on their own', () => {
+  const html =
+    '<p>The integration that matters most is the one that passes sales data out of your POS, because variance tracking is meaningless without it. You need item-level sales.</p>' +
+    '<p>The usual drivers are add-on modules, per-user seats, onboarding fees, and annual-only contracts that lock you in.</p>' +
+    '<p>Over-pouring is the quiet one: a jigger drifting.</p>' +
+    '<p>No. Several tools count by weight or by eye, and some count by voice.</p>' +
+    '<p>A spreadsheet handles one count fine. It struggles when prices change.</p>';
+  const fixed = correctArticle(SLUG, html);
+  expect(fixed).toContain('<p>The POS integration that matters most for liquor inventory control is the one that passes item sales out of your POS');
+  expect(fixed).toContain('<p>The bill for liquor inventory software usually grows through');
+  expect(fixed).toContain('<p>Over-pouring is the quietest source of shrinkage:');
+  expect(fixed).toContain('<p>No special hardware is needed to count a bar. Several tools count');
+  expect(fixed).toContain('A spreadsheet struggles when prices change.');
+  expect(fixed).not.toMatch(/<p>(No\. |It |The usual )/);
+});

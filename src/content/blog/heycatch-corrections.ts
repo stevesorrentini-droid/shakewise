@@ -16,6 +16,35 @@ export const CORRECTIONS: Record<string, { why: string; find: string; replace: s
       find: 'Most tools do not push data straight into QuickBooks, so plan on exporting counts, invoice costs, and variance reports and entering them as journal entries or bills yourself.',
       replace: 'Some tools connect to QuickBooks directly, sometimes as a paid add-on, and others only export files.',
     },
+    // The audit's self-contained check: a paragraph should still make sense quoted on its own, so its
+    // first sentence names its subject instead of leaning on "it", "the one" or the heading above.
+    {
+      why: 'Self-contained: name the integration and say what variance needs.',
+      find: 'The integration that matters most is the one that passes sales data out of your POS, because variance tracking is meaningless without it.',
+      replace:
+        'The POS integration that matters most for liquor inventory control is the one that passes item sales out of your POS, because variance tracking needs those sales.',
+    },
+    {
+      why: 'Self-contained: say whose bill grows.',
+      find: 'The usual drivers are add-on modules, per-user seats, onboarding fees, and annual-only contracts that lock you in.',
+      replace:
+        'The bill for liquor inventory software usually grows through add-on modules, per-user seats, onboarding fees, and annual-only contracts that lock you in.',
+    },
+    {
+      why: 'Self-contained: "the quiet one" only makes sense under its heading.',
+      find: 'Over-pouring is the quiet one:',
+      replace: 'Over-pouring is the quietest source of shrinkage:',
+    },
+    {
+      why: 'Self-contained: the FAQ answer opened with a bare "No."',
+      find: 'No. Several tools count by weight or by eye',
+      replace: 'No special hardware is needed to count a bar. Several tools count by weight or by eye',
+    },
+    {
+      why: 'Self-contained: "It" after the first sentence.',
+      find: 'A spreadsheet handles one count fine. It struggles when',
+      replace: 'A spreadsheet handles one count fine. A spreadsheet struggles when',
+    },
     {
       why: "The guide's real name.",
       find: 'Restaurant Uniform System of Accounts',

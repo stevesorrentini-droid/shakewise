@@ -4,12 +4,23 @@ import { AuthProvider } from '@/components/AuthProvider';
 import FaqSection from '@/components/Faq';
 import PricingSection from '@/components/PricingSection';
 import { PRO_FEATURES, PRO_PRICE_LABEL, PRO_TRIAL_DAYS } from '@/lib/billing';
+import { ORGANIZATION_ID, SHAKEWISE_APP, jsonLd } from '@/lib/organization';
+
+/** The page itself (schema.org): what it's about, and the app with its two plans. */
+const PAGE_DATA = {
+  '@context': 'https://schema.org',
+  '@type': 'WebPage',
+  url: 'https://www.shakewise.app/pricing',
+  name: 'Shakewise pricing',
+  publisher: { '@id': ORGANIZATION_ID },
+  mainEntity: SHAKEWISE_APP,
+};
 
 export const metadata: Metadata = {
-  title: 'Pricing · Shakewise',
+  title: 'Pricing: free pour cost calculator and Pro plan · Shakewise',
   description: `Shakewise pricing: the pour cost calculator is free. Shakewise Pro is ${PRO_PRICE_LABEL}, with a ${PRO_TRIAL_DAYS}-day free trial. No contract, no setup fee.`,
   alternates: { canonical: '/pricing' },
-  openGraph: { type: 'website', siteName: 'Shakewise', url: '/pricing', title: 'Pricing · Shakewise', images: [{ url: '/opengraph-image.png', width: 1200, height: 627 }] },
+  openGraph: { type: 'website', siteName: 'Shakewise', url: '/pricing', title: 'Pricing: free pour cost calculator and Pro plan', images: [{ url: '/opengraph-image.png', width: 1200, height: 627 }] },
 };
 
 /** Free and Pro, side by side, then what each one includes, row by row. */
@@ -65,6 +76,7 @@ export default function PricingPage() {
         </section>
 
         <FaqSection />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(PAGE_DATA) }} />
       </main>
     </AuthProvider>
   );

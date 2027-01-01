@@ -4,7 +4,9 @@ import { notFound, unstable_rethrow } from 'next/navigation';
 import type { ReactNode } from 'react';
 import HeyCatchBody from '@/components/HeyCatchBody';
 import { formatPostDate, getPost } from '@/content/blog';
+import { AUTHOR, EDITORIAL_NOTE, authorPerson, pageTitle } from '@/lib/author';
 import { jsonForScript } from '@/lib/heycatch-blog';
+import { ORGANIZATION_ID } from '@/lib/organization';
 import { blogEntries, heycatchArticle } from '@/lib/server/blog';
 
 /** The articles known at build time. Ones published later are made on their first visit. */
@@ -41,12 +43,15 @@ async function load(params: Promise<{ slug: string }>): Promise<View> {
         minutes: article!.read_time,
       };
   const theirs = article?.jsonLd;
+  // Every article names its author (a Person with an author page) and points to the one Organization,
+  // including HeyCatch's, whose markup comes without an author.
+  const byline = { author: authorPerson(), publisher: { '@id': ORGANIZATION_ID } };
   return {
     ...about,
     url,
     structuredData:
       theirs && Object.keys(theirs).length > 0
-        ? { ...theirs, ...(theirs.url ? {} : { url, mainEntityOfPage: url }) }
+        ? { ...theirs, ...(theirs.url ? {} : { url, mainEntityOfPage: url }), ...byline }
         : {
             '@context': 'https://schema.org',
             '@type': 'BlogPosting',
@@ -56,8 +61,7 @@ async function load(params: Promise<{ slug: string }>): Promise<View> {
             dateModified: about.updated,
             mainEntityOfPage: url,
             image: 'https://www.shakewise.app/opengraph-image.png',
-            author: { '@type': 'Organization', name: 'Shakewise', url: 'https://www.shakewise.app/' },
-            publisher: { '@type': 'Organization', name: 'Shakewise', logo: 'https://www.shakewise.app/apple-icon.png' },
+            ...byline,
           },
     body: own ? (
       <div className="flex flex-col gap-4" data-testid="blog-body">
@@ -77,7 +81,8 @@ export async function generateMetadata({ params }: PageProps<'/blog/[slug]'>): P
   });
   if (!post) return { title: 'Shakewise' };
   return {
-    title: `${post.title} · Shakewise`,
+    title: pageTitle(post.title),
+    authors: [{ name: AUTHOR.name, url: AUTHOR.path }],
     description: post.description,
     alternates: { canonical: post.url },
     openGraph: {
@@ -112,12 +117,26 @@ export default async function BlogPostPage({ params }: PageProps<'/blog/[slug]'>
             </Link>
           </nav>
           <h1 className="font-serif text-4xl leading-[1.1] text-cream sm:text-5xl">{post.title}</h1>
+          <p className="text-sm text-cream/80" data-testid="byline">
+            By{' '}
+            <Link href={AUTHOR.path} rel="author" className="text-brass underline">
+              {AUTHOR.name}
+            </Link>
+            , founder of Shakewise
+          </p>
           <p className="text-xs text-muted">
             <time dateTime={post.published}>{formatPostDate(post.published)}</time>
             {post.updated !== post.published && <> · Updated {formatPostDate(post.updated)}</>} · {post.minutes} min read
           </p>
         </header>
         {post.body}
+        <p className="border-t border-line pt-4 text-xs text-muted" data-testid="editorial-note">
+          {EDITORIAL_NOTE} Spot a mistake? Email{' '}
+          <a href="mailto:stevesorrentini@gmail.com" className="underline">
+            stevesorrentini@gmail.com
+          </a>
+          . <Link href={AUTHOR.path} className="underline">More about {AUTHOR.name}</Link>.
+        </p>
       </article>
 
       <aside className="flex flex-col gap-3 rounded-2xl border border-line bg-panel p-6" aria-labelledby="blog-try-heading">

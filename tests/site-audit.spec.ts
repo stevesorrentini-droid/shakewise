@@ -67,7 +67,7 @@ test.describe('Starting Pro from the pricing card', () => {
 test.describe('Pages linked from the homepage', () => {
   test('/pricing: the cards, the plans line by line, and the questions', async ({ page }) => {
     await page.goto('/pricing');
-    await expect(page).toHaveTitle('Pricing · Shakewise');
+    await expect(page).toHaveTitle('Pricing: free pour cost calculator and Pro plan · Shakewise');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pricing');
     await expect(page.getByTestId('plans-table')).toContainText('Inventory counts by voice');
     await expect(page.getByTestId('plans-table')).toContainText('$29/month per venue');
@@ -78,7 +78,7 @@ test.describe('Pages linked from the homepage', () => {
     await page.goto('/vs/backbar');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Shakewise vs Backbar');
     await expect(page.getByTestId('vs-table')).toContainText('Essential $99/month');
-    await expect(page.getByText('When Backbar is the better fit')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'When is Backbar the better fit?' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'its pricing page' })).toHaveAttribute('href', 'https://getbackbar.com/pricing');
     await expect(page.getByTestId('vs-table')).toContainText('Connect Toast');
     await expect(page.getByText('No direct POS connection')).toHaveCount(0);

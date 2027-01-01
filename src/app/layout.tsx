@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/' },
   title: 'Shakewise · Free pour cost calculator and bar inventory app',
   description:
-    'Free pour cost calculator for bars: cost spirits, wine, sake, beer and cocktails, count bar inventory by voice, scan invoices and price your menu to your target pour cost %.',
+    'Free pour cost calculator for bars: cost spirits, wine, beer and cocktails, count inventory by voice, scan invoices and price to your target cost %.',
   keywords: ['pour cost calculator', 'bar inventory app', 'cocktail costing', 'liquor cost calculator', 'beverage cost', 'bar inventory', 'pour cost'],
   applicationName: 'Shakewise',
   // On the home screen (iPhone): opens full screen, with its own name under the icon.

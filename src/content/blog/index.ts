@@ -27,7 +27,8 @@ const ALL: Post[] = [
     title: 'How to calculate pour cost, step by step',
     description: 'The pour cost formula in plain words, worked through for one spirit pour and one margarita, plus the mistakes that throw the number off.',
     published: '2026-12-30',
-    minutes: 4,
+    updated: '2027-01-01',
+    minutes: 6,
     Body: HowToCalculatePourCost,
   },
   {
@@ -35,7 +36,8 @@ const ALL: Post[] = [
     title: 'How to price a cocktail to hit a 20% pour cost',
     description: 'Turn what a cocktail costs you into a menu price that hits your target pour cost, and know what to do when that price looks wrong for your room.',
     published: '2026-12-30',
-    minutes: 3,
+    updated: '2027-01-01',
+    minutes: 5,
     Body: HowToPriceACocktail,
   },
 ];
