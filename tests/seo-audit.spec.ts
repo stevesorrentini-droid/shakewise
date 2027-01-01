@@ -43,6 +43,9 @@ test.describe('What search and AI tools read on each page', () => {
     expect(headers['x-frame-options']).toBe('SAMEORIGIN');
     expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
     expect(headers['content-security-policy']).toContain("frame-ancestors 'self'");
+    // Voice counting needs the microphone; nothing else sensitive is allowed.
+    expect(headers['permissions-policy']).toContain('microphone=(self)');
+    expect(headers['permissions-policy']).toContain('geolocation=()');
   });
 
   test('the blog opens by saying what it is', async ({ page }) => {
